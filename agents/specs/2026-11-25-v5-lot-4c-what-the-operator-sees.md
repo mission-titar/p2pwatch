@@ -159,7 +159,8 @@ candidate.
 | 140 | `fix/start-refusals-one-line` | one-line start refusals | ~165 lines, ~10 files |
 | 150 | `feat/download-rejected-notification` | a rejected download notified | ~145 lines, ~8 files |
 | 160 | `fix/reevaluation-per-file` | the reevaluation file by file | 405 lines, 15 files (Corrected: measured) |
-| 165 | `refactor/policy-fingerprint-removed` | the policy fingerprint removed, every start reevaluating (Corrected: added) | |
+| 165 | `refactor/policy-fingerprint-removed` | every start reevaluating, the fingerprint's store removed (Corrected: added) | 343 lines, 18 files (measured) |
+| 167 | `refactor/policy-fingerprint-computation-removed` | the fingerprint's computation and table removed (Corrected: cut out of 165) | 192 lines, 15 files (measured) |
 | 170 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | ~100 lines, ~12 files |
 | 180 | `docs/lot-4c-wrap` | closing block | |
 
@@ -450,16 +451,16 @@ raise is logged in one line, with its trace when it is a bug.)
   started. The scan's rows come from a generator that a raise finishes, so no later file can be read. The operator
   asked the "not needed" message too, so that each start says what it did.
 
-### Block 165, the policy fingerprint removed
+### Blocks 165 and 167, the policy fingerprint removed
 
 (Corrected: added on 2026-11-28. Block 160's teammate found that a refused write of the fingerprint after the pass
 still fails the start, in a loop; the operator judged the fingerprint itself a design defect, state about
 `catalog.db`'s decisions kept in `local.db`, with no transaction across both and no tie to the catalog it describes.)
 
-(Corrected: some 25 files once inventoried, cut in two. This block: every start runs the pass,
+(Corrected: 535 lines and 31 files once built, cut in two. Block 165: every start runs the pass,
 `CatalogReevaluator.reevaluate()` taking no fingerprint, and the fingerprint's ports, `SqlitePolicyFingerprintStore`, its
-fake and contract removed. The next: the config's computation, the "not needed" kind and the `reevaluation_state`
-table, which this block leaves computed, planned and kept but unread.)
+fake and contract removed. Block 167: the config's computation, the "not needed" kind and the `reevaluation_state`
+table, which block 165 leaves computed, planned and kept but unread. The lot holds 22 blocks, the operator's ceiling.)
 
 - **Every start runs the pass**: the reevaluation no longer reads or writes a fingerprint; a pass with an unchanged
   policy writes nothing, since only the decisions that change are recorded. `ReevaluationReported` keeps two kinds,
