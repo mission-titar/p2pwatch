@@ -25,15 +25,17 @@ replace every lot 4c part of `agents/specs/2026-11-09-v5-fault-isolation.md` (it
   refused`.
 - **A notification service refusing our sends is alerted through the others** (D37): `discord community refuses our
   notifications`, `impact: the notifications sent to it are lost`, its end `... accepts our notifications again`, both
-  left for every service of the operations audience but the refusing one (`ObservabilityPlan.skipped_service`,
+  left for every service of the operations audience but the refusing one (`ObservabilityPlan.skipped_service_name`,
   compared as `str(service)` with the event's text, the events module unable to import `NotificationService`). With
   the deploy template's single operations service, its own refusals reach the log alone.
 - **The stalls** (D38): `FunctionProgress`, built once per client beside its dependencies, keeps each
   `WatchedFunction`'s latest progress on the monotonic clock; `StallWatch`, one more work per client (`stall watch
   amuled`, no function, the margin as its time limit), looks every minute and alerts after `STALL_AFTER`, 15 minutes
-  from the latest progress or the first look. `WatchedFunction` is `WatchedCrawl | WatchedDownloads`. A Kad or eD2k
-  search progresses once a file of its answer is recorded, or its answer is empty (`Cataloguer.catalog` returns the
-  rows written, `None` once a `StoreError` was absorbed); the downloads on a client progress once a round ends with
+  from the latest progress or the watch's start, which its first look sets (`FunctionProgress.start_watching`, a
+  reading moving nothing). `WatchedFunction` is `WatchedCrawl | WatchedDownloads`. A Kad or eD2k search progresses
+  once a file of its answer is recorded, or its answer held no result, one whose every result the client could not
+  read being no progress (`Cataloguer.catalog` returns the rows written, `None` once a `StoreError` was absorbed;
+  `SearchWorker.search` returns whether it progressed); the downloads on a client progress once a round ends with
   every step done, a candidate skipped or deferred included (`DownloadTracker` returns whether its writes passed).
   Texts: `search stalled on amuled kad for 15 min` / `downloads stalled on amuled for 15 min`, `cause: see the other
   alerts or the log`, ends `search on amuled kad moving again` / `downloads on amuled moving again`.
@@ -71,8 +73,9 @@ replace every lot 4c part of `agents/specs/2026-11-09-v5-fault-isolation.md` (it
   `LoadedDocument.content`); `local.db` migration `0018`, `copy-before`, drops `reevaluation_state`. A pass on an
   unchanged policy writes nothing.
 - **A download amuled rejects is notified once** (D40): `DownloadRejected`, dispatched by the starter right after it
-  marks the download failed, `download rejected by amuled: Keroro 062.avi (POST /downloads refused the link: invalid
-  link)`, a warning with no second line.
+  marks the download failed, ``download rejected by amuled: `Keroro 062.avi` (POST /downloads refused the link:
+  invalid link)``, a warning with no second line, its filename a Markdown code span (`code_span`, in the policy,
+  which the community notifications share).
 - **`p2pwatch_crawler_up` is removed** (D44): it was set to 1 at "node online" and never to 0.
 - **The open alerts and the progress start from nothing at each start** (D47).
 
@@ -117,12 +120,14 @@ The spec's section 6, each reached by this lot:
 | 165 | #864 | `refactor/policy-fingerprint-removed` | every start reevaluating, the fingerprint's store removed | 343, 18 |
 | 167 | #865 | `refactor/policy-fingerprint-computation-removed` | the fingerprint's computation and table removed | 192, 15 |
 | 170 | #866 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | 43, 11 |
-| 180 | | `docs/lot-4c-wrap` | closing block: this handoff, the spec's corrections, `BACKLOG.md` | |
+| 180 | | `docs/lot-4c-wrap` | closing block: the holistic findings fixed, this handoff, the spec's corrections, `BACKLOG.md` | 201, 26 |
 
 - **22 blocks, past the workflow's 19**, the operator's ceiling set on 2026-11-28 when block 95's cut took the lot to
   20; blocks 165 and 167's cut reached it. The lot as a whole, at `317487a1`: 149 files, +3 958 / -1 227 outside the
-  dated directories (`git diff --shortstat origin/main...HEAD`, 2026-11-28). Every block within both bounds; none
-  flagged mechanical.
+  dated directories (`git diff --shortstat origin/main...HEAD`, 2026-11-28). Every block before the closing one within
+  both bounds; none flagged mechanical. The closing block measured 201 lines and 26 files against
+  `refactor/crawler-up-removed` (2026-11-28), past the file bound: its first six commits (to `e504daf7`, 165 lines,
+  17 files) and the rest (36 lines, 12 files) are each green, for the lead to cut.
 - **Cut once built, by the lead**: 80 into 80 and 85 (22 files); 90 into 90 and 95 (564 lines); 165 into 165 and 167
   (535 lines, 31 files once inventoried). Each cut written as `(Corrected: ...)` in the spec.
 - **Departures, per block** (each as its report states it, the lasting ones written `(Corrected: ...)` in the spec):
@@ -143,7 +148,7 @@ The spec's section 6, each reached by this lot:
     (`agents/reference/2026-11-04-v5-audit-instruments/fault-isolation/test_fault_isolation.py:293`) expects the new
     body.
   - **80**: `No alert open.` with a period; `_open_alert_display`'s `case _` shows the log line alone for an opening
-    that relays no `RelayedLogLine`.
+    that relays no `RelayedLogLine`, its reason written in the spec's block 80 by the closing block.
   - **85**: the shared test alerts became `OpenAlert` values; `architecture.md` left as block 80 wrote it, to stay
     under 20 files.
   - **90**: the `/health` stall case written in `test_app.py`; `crawler_composition.py`'s header lists the stall watch.
@@ -159,7 +164,7 @@ The spec's section 6, each reached by this lot:
     functions as callback Protocols, so its own tests run on the virtual loop; a third subprocess test (disarmed, then
     frozen); `ports-imports.yml` gains `contextlib`.
   - **140**: the subprocess acceptance test logs from `WARNING` up, since at the shipped `INFO` the version line
-    precedes the refusal; it covers a `local.db` of random bytes too.
+    precedes the refusal; it covers a `local.db` of random bytes too. The closing block runs it at `INFO`.
   - **150**: `DownloadRejected` carries the client's name and the node.
   - **160**: `ReevaluationSummary` moves to `events.py`; the notification's line replaces the reevaluator's closing
     lines; a scan's raise logged in one line.
@@ -167,11 +172,18 @@ The spec's section 6, each reached by this lot:
   - **167**: `LoadedDocument.content` and the test proving each policy file is read once removed with the computation.
   - **170**: none; the migration guide's metrics line names v4.1.0's `emule_crawler_up`, and the glossary's node
     metric example drops "the crawler up".
+  - **180**: the reevaluation's progress line moves to `reevaluation` with the lines the review named, so that one
+    pass reads one word; `code_span` lives in the policy, the notifier's `_code_name` removed; the `local.db` case of
+    the start refusals opens beside a current catalog, a new one logging its 16 migration lines at `INFO` before the
+    refusal; Serena's rename of `skipped_service` reached its declaration alone, the rest renamed by a word-bounded
+    `sed` over `git grep -w`'s list; one edit by an inline `python3 -c`, against the brief (the fake's new
+    parameter).
 - **Class 1**: block 40, `_alert_of` typed `HealthAlert`, a test rule mapped to `None` replaced, the disk's test
   expecting its end; 100, `download_cycle.py`'s header and
   `architecture.md` §10.2 (the stall watch serves no function either); 120, `.dockerignore`'s `*.db` patterns matched
   only at the context's root, so local builds copied `.e2e/` (7.9 GB), now `**/`-prefixed in their own commit; 140,
-  the newer-than-the-code reason drops `, refusing to start (spec §3)`, three opener tests renamed. None elsewhere.
+  the newer-than-the-code reason drops `, refusing to start (spec §3)`, three opener tests renamed; 180, the
+  reevaluation's progress line on the glossary's word. None elsewhere.
 - **Class 2 questions**: block 160, a refused write of the fingerprint after the pass still stopping the start: the
   operator judged the fingerprint itself the defect (state about `catalog.db` kept in `local.db`) and had it removed,
   blocks 165 and 167, D46 corrected (2026-11-28). None in the other blocks.
@@ -180,8 +192,28 @@ The spec's section 6, each reached by this lot:
 
 ## The holistic review's findings, and their exits
 
-(Closing block: over `git diff origin/main...origin/refactor/crawler-up-removed`, its counts by severity, each finding
-and its exit.)
+`lot4c-holistic` over `git diff origin/main...origin/refactor/crawler-up-removed` (base `840b4fbb`, top `72dfbad2`,
+`.reviews/v5-lot4c-holistic.md`, gitignored): CRITICAL 0, MAJOR 1, MINOR 15. Every finding fixed in the lot, the
+closing block, but one MINOR whose exit is a written reason (the `case _`).
+
+| Finding | Exit |
+|---|---|
+| MAJOR: an answer whose every result is unreadable counted as progress, so an amuleapi drift stalled nothing | fixed: progress on a file recorded or on an answer with no result (the operator, 2026-11-28); `test_keyword_search.py`'s unreadable case; D38, block 95 and a section 4 row corrected |
+| Five dated instruments broken by the lot | left as they are, each listed under "Not validated" with what it needs at the release candidate |
+| Block 140's subprocess test at `WARNING` | fixed: run at the shipped `INFO`, the version line then the refusal; block 140's correction reworded |
+| A network filename relayed as Markdown | fixed: `code_span` in the policy, shared with the community notifications; the hostile name in `test_policy.py`; appendix D corrected |
+| No test with two alike operations services | fixed: `test_observability_dispatcher.py`, `ntfy operations 2` refusing, the alert left for `ntfy operations` alone |
+| The second line's rendering on no rc row, the handoff contrary to the measure | fixed: "Not validated" corrected to the measure; an rc row, an alert on the operator's Discord in two lines; the separator unchanged |
+| `start_interval` needs Docker Engine 25.0 | an rc row, the operator's engine version; an item for lot 7, the install page's prerequisites |
+| `_open_alert_display`'s `case _` reached by no `src` | its reason written in the spec's block 80: making it unreachable by construction takes a union of the openings and a plan typed per opening, every alert's arm in the policy |
+| The compose port test reading no compose | fixed: reads the container side of `ports` |
+| `skipped_service` holding a name | fixed: `skipped_service_name` |
+| `reevaluation` spelled three ways | fixed: the reevaluator's lines on `reevaluation`, its progress line included; `files_evaluated` untouched |
+| `NodeHealth.end_alert`'s local `open_alert` | fixed: `ending`; the method's name stays the spec's |
+| `FunctionProgress`'s origin set by its first reader | fixed: `start_watching`, called by the stall watch, a reading moving nothing; three tests |
+| `architecture.md` §12's table | fixed: `stall_watch.py` among the works, `check_health.py` among the use cases |
+| Three comments | fixed: the beat's 30, "(D40)" dropped, the health client's module docstring |
+| The handoff's `docs/install.md:105` | fixed: 109 |
 
 ## The tests watched failing
 
@@ -210,6 +242,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 165 | two starts on the same policy, against the fingerprint | the removal proven by the gate; a reevaluator skipping its pass fails 6 tests |
 | 167 | the migration `0018`, `local.db`'s tables | the removals proven by the gate |
 | 170 | 5, against the gauge present: `/metrics` after a real start, `CrawlerStarted`'s plan, the gauges' catalog, the 4.x fixtures less the removed series | four tests rewritten on another gauge, each proven by breaking what it protects |
+| 180 | the unreadable answers (`assert [] == [RelayedLogLi...]`), the rejected filename as code and the hostile name, `FunctionProgress`'s start over a no-op stub (`840 s == 240 s`), the reevaluation's five texts | proven by breaking: the refusal at `INFO` (an extra `INFO` line), the alike services (a prefix comparison), compose's port (`8081`) |
 
 ## Section 4's rows, where each is held
 
@@ -218,6 +251,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | Kad's searches never complete for 15 min | `test_stall_watch.py::test_kad_searches_never_completing_alert_at_15_min_once_until_one_completes` |
 | Every catalog write refused | `test_keyword_search.py::test_searches_whose_every_file_is_refused_stall_the_crawl_on_their_channel_at_15_min` |
 | One file refused per search | `test_keyword_search.py::test_searches_answered_empty_or_recording_a_file_of_each_answer_stall_nothing[one-file-refused]` |
+| Every result of each answer unreadable | `test_keyword_search.py::test_searches_whose_every_result_is_unreadable_stall_the_crawl_on_their_channel_at_15_min` |
 | Kad without contact | `test_amule_client_works.py::test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_stalling_not` |
 | amuled unreachable for 15 min | `test_amule_client_works.py::test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_until_it_answers`, `::test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_too` |
 | The client rebuilt during a stall | `test_amule_client_works.py::test_a_client_built_anew_during_a_stall_keeps_it_open_until_a_search_completes` |
@@ -228,7 +262,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | eD2k refusing every search | `test_keyword_search.py::test_the_third_refused_search_in_a_row_alerts_and_the_ninth_that_ran_ends_it` |
 | `connected to no network` removed | `test_status_watcher.py::test_no_channel_connected_fails_each_channel_and_nothing_of_the_client` |
 | A community service refusing | `test_notification_sender.py::test_a_community_service_refusing_is_alerted_through_the_operations_one_then_ended` |
-| Two operations services, one refusing | `test_notification_sender.py::test_two_operations_services_one_refusing_its_alert_is_left_for_the_other_alone` |
+| Two operations services, one refusing | `test_notification_sender.py::test_two_operations_services_one_refusing_its_alert_is_left_for_the_other_alone`, `test_observability_dispatcher.py::test_two_alike_operations_services_the_second_refusing_alert_the_first_alone` |
 | The one operations service refusing | `test_notification_sender.py::test_the_one_operations_service_refusing_every_send_is_alerted_in_the_log_alone` |
 | A rule without an alert, an alert without an end | `test_external_dependency.py::test_the_type_refuses_a_rule_without_an_alert_and_an_alert_without_an_end` (mypy) |
 | The Node page, amuled unreachable and Kad stalled | `test_describe_node.py::test_describing_the_node_returns_the_alerts_its_health_keeps_open_since_each_opened`, `test_app.py::test_node_page_lists_each_alert_open_in_its_two_lines_since_its_opening_in_utc` |
@@ -240,14 +274,14 @@ Each block's report lists every red step with its failure line, in its pull requ
 | The event loop blocked past the watchdog's timeout | `test_faulthandler_loop_watchdog.py::test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack` (a child process) |
 | The watchdog armed after the databases | `test_crawler_lifecycle.py`'s start tests over `FakeLoopWatchdog`, then the rc row |
 | `/metrics` | `test_crawler_composition_wiring.py::test_full_mode_catalogues_queues_serves_the_webui_and_metrics_and_stops_on_restart`; `git grep -n crawler_up -- packages/crawler/src` empty |
-| A catalog newer than the code, of random bytes | `tests/test_main.py::test_a_database_the_start_cannot_open_refuses_it_in_one_line_naming_the_file` (a child `python -m p2pwatch crawl`, three cases) |
+| A catalog newer than the code, of random bytes | `tests/test_main.py::test_a_database_the_start_cannot_open_refuses_it_in_one_line_naming_the_file` (a child `python -m p2pwatch crawl` at `INFO`, three cases, its stderr the version line then the refusal) |
 | A bug on one file of the reevaluation | `test_catalog_reevaluator.py::test_a_bug_on_a_file_skips_it_alone_its_trace_logged_for_the_first_bug_only` |
 | A refused write on one file of the reevaluation | `test_catalog_reevaluator.py::test_a_refused_write_on_one_file_skips_it_in_one_line_and_the_pass_runs_again` |
 | The scan raising midway | `test_catalog_reevaluator.py::test_a_scan_raising_after_two_files_ends_the_pass_the_file_left_skipped` |
 | The policy unchanged | `test_catalog_reevaluator.py::test_each_start_runs_the_pass_the_second_with_the_same_policy_writing_nothing` |
 | A pass completed | `test_catalog_reevaluator.py`'s notification tests; through the node, `test_crawler_composition_wiring.py::test_a_restart_on_the_same_policy_re_evaluates_the_catalogue_again` |
 | A download amuled rejects | `test_download_starter.py::test_a_rejected_download_is_notified_once_over_two_rounds` |
-| rc: the longest gap per channel, the first start on the v4 catalog, `healthy` | at the release candidate |
+| rc: the longest gap per channel, the first start on the v4 catalog, `healthy`, two lines on Discord, the Docker Engine | at the release candidate |
 
 ## What must not change
 
@@ -255,21 +289,24 @@ Each block's report lists every red step with its failure line, in its pull requ
 |---|---|
 | The matching decisions on the real catalog | not run: the umbrella's comparison reads the operator's `catalog.db`. The lot touches no matching code: `git diff --stat origin/main...HEAD -- packages/crawler/src/p2pwatch/domain/matching` empty; the config adapter changes only by the fingerprint's removal (`crawler_config.py`, `yaml_loader.py`); the gate's golden corpus passes (2026-11-28) |
 | `deploy/matcher.yml` | unchanged (`git diff --stat origin/main...HEAD -- deploy/` lists `compose.yml` alone); `python -m p2pwatch validate-config` on `deploy/`'s three files, `AMULE_API_PASSWORD` a placeholder: `Config valid`, exit 0 (2026-11-28) |
-| The community notifications | `test_apprise_notifier.py` only gains the second line's test (+16, no line removed: `git diff --stat origin/main...HEAD`, 2026-11-28) |
+| The community notifications | `test_apprise_notifier.py` only gains the second line's test (+16, no line removed: `git diff --stat origin/main...HEAD`, 2026-11-28); its backtick tests pass over `code_span`, moved to the policy (180) |
 | The supervisor's rebuilds and the crawler's restart | lot 4b6's tests pass, their construction changed (60) and their texts gaining a second line (10) |
 | A healthy node | at the release candidate: no alert during an hour of searches |
 
 ## The lot's counts
 
-(Closing block: the fix-backs, the cascaded rebases and the runs they re-triggered, from the lead's record.)
-
+- **0 fix-backs, 0 cascaded rebases, 1 run re-triggered**: block 170's, cancelled by the push of the handoff's draft on
+  its branch. No pull request body the operator called unreadable. Fewer runs re-triggered than blocks: stacking cost
+  no more than pull requests in series.
+- **22 blocks against a ceiling of 22**, which the operator raised from the workflow's 19 (2026-11-28); the closing
+  block's cut, if the lead makes it, takes the stack to 23.
 - **Runs**: one per pull request, each at its branch's tip, #845 to #865 green and #866's started (`gh run list --event
   pull_request`, 2026-11-28); the tips of 85 (`90ca1bda`), 95 (`778e6414`) and 167 (`624a8f5b`) are the lead's spec
   corrections.
 - **`main` did not move during the lot**: its tip is the lot's base, `840b4fbb` (2026-11-25), at 2026-11-28.
 - **The operator's choices**: the spec's decisions (2026-11-25, 2026-11-26); the lot up to 22 blocks (2026-11-28); the
   fingerprint removed, blocks 165 and 167 (2026-11-28); CI deciding the compose smoke (2026-11-28); the backlog's new
-  Debt entry (2026-11-28).
+  Debt entry (2026-11-28); the holistic MAJOR's fix, progress on an answer with no result alone (2026-11-28).
 
 ## For lot 7 (the operator pages)
 
@@ -281,8 +318,11 @@ The spec's appendix D, and the pages this lot leaves inexact:
   notifications and the rejected download.
 - `docs/troubleshooting-start.md:89, 97, 118, 132` quote `MigrationError: ...` lines, now one `Database refused,
   refusing to start: ...` line.
-- `docs/troubleshooting.md:83` ("Le crawler n'a pas de healthcheck"), `docs/install.md:105` (only `ed2k` turning
+- `docs/troubleshooting.md:83` ("Le crawler n'a pas de healthcheck"), `docs/install.md:109` (only `ed2k` turning
   `healthy`) and `docs/migration-4x.md:113` (`p2pwatch Up`), since compose's healthcheck.
+- `docs/install.md:46` asks only `Docker Compose version v2.x.x`, while compose's `start_interval` needs Docker
+  Engine 25.0 or later (Docker's reference): the install page's prerequisites name the engine.
+- A rejected download's filename between backticks in its notification and its log line.
 - `docs/troubleshooting-start.md:162` quotes `amuled ed2k: off its network for 5 min`, still the start of its log line,
   now followed by `: impact: ...`.
 - Every alert's two lines and its end, the stall alerts, a service's refusals alerting the other operations services,
@@ -328,19 +368,34 @@ The spec's appendix D, and the pages this lot leaves inexact:
   name still existed (165).
 - **The migrations already applied keep their mentions** of a removed concept (`local/0003`, `0009`, `0015`; 167).
 - **v4.1.0 exposed the gauge as `emule_crawler_up`**, while the 4.x Prometheus fixtures carry the renamed series (170).
-- **Inline heredocs against the brief**: blocks 10 (one edit), 60, 80, 90 (empty ones), 100 (a no-op and a `cat >>`
-  stub).
-- **A dated instrument calls `build_command_line` without `webui_port`**
-  (`agents/reference/2026-11-04-v5-audit-instruments/migration-e2e/crawl_with_trim.py`): run again, it needs
-  `webui_port=WEBUI_PORT` (110).
+- **The lot breaks five dated instruments**, left as they are: "Not validated" lists them (110, 165, 167).
+- **A new catalog logs its migrations at `INFO`**, 16 lines before a refusal of `local.db` on a first start; on a
+  node whose catalog is current, the version line alone precedes it (180).
+- **Serena's `rename_symbol` on a dataclass field reached its declaration alone**: the keyword arguments and the
+  reads were renamed by hand over `git grep -w` (180).
 
 ## Not validated
 
 - **Every rc row**: the longest gap between two searches per channel over 24 h, no watchdog exit during the first
-  start upgrading the operator's v4 catalog, `docker compose ps` reading `healthy` once the node started, no alert
-  during an hour of a healthy node's searches.
+  start upgrading the operator's v4 catalog, `docker compose ps` reading `healthy` once the node started, an alert on
+  the operator's Discord in two lines, the operator's Docker Engine at 25.0 or later, no alert during an hour of a
+  healthy node's searches.
 - **Apprise's rendering of the second line** on a real Discord or ntfy: a single newline in Markdown, as the community
-  bodies use; a service apprise converts to HTML may join the two lines (10).
+  bodies use. Measured by the holistic review on apprise 2.1.0's `convert_between`: to HTML, `nl2br` keeps the break
+  (`<br />`), to TEXT the body passes unchanged (ntfy by default); Discord takes the Markdown as is, and its embed
+  and ntfy's Markdown mode (`?format=markdown`) rest on their own renderers, which may join the lines (10).
+- **`start_interval` on an engine before 25.0**: Docker's reference lists it from Engine 25.0; whether an older one
+  refuses the service or ignores the key is not verified (120).
+- **Five dated instruments the lot broke**, left untouched, under
+  `agents/reference/2026-11-04-v5-audit-instruments/`; the umbrella reruns them at the release candidate:
+  - `fault-isolation/test_fault_isolation.py:33, 265-277` imports `FakePolicyFingerprintStore` and calls
+    `reevaluate_if_policy_changed(NodeId(...))`: it needs the fingerprint gone and `reevaluate()` (165).
+  - `schema-migrations/main_check.py:27, 184` and `main_check_negative.py:27, 184` import and read
+    `SqlitePolicyFingerprintStore`: their fingerprint check removed (165).
+  - `migration-e2e/compare.py:153, 158` expects and reads `reevaluation_state`, which `local/0018` drops: it crashes
+    where it printed a DIFF; the table removed from its expected list and its read (167).
+  - `migration-e2e/crawl_with_trim.py:26` calls `build_command_line` without `webui_port`: it needs
+    `webui_port=WEBUI_PORT` (110).
 - **The watchdog's exit in the container**: the stacks in `docker compose logs p2pwatch`, the restart by
   `unless-stopped`, "node online" after it (130).
 - **The compose smoke suite never green locally**: watched red locally on block 120's two tests, then the build failed
@@ -353,9 +408,22 @@ The spec's appendix D, and the pages this lot leaves inexact:
 
 ## `BACKLOG.md`
 
-(Closing block: reconciled. The sub-entry "Lot 4c" of "v5 release readiness" deleted, the lot shipping with this
+Reconciled by the closing block: the sub-entry "Lot 4c" of "v5 release readiness" deleted, the lot shipping with this
 stack; under Debt, "No wait left unarmed in a session", agreed by the operator on 2026-11-28: an agent waiting on a
-background task is woken by a mechanism, not by an instruction, block 120 having waited 7 hours with nothing running.)
+background task is woken by a mechanism, not by an instruction, block 120 having waited 7 hours with nothing running.
+"The in-memory stores without a fake" stays, its fakes untouched by the lot. No holistic finding went to the backlog.
+
+## Friction
+
+- **Serena's index stale from block 70 on**: every teammate cross-checked its reference lists with `git grep`, and
+  the closing block's one rename reached its declaration alone.
+- **Inline code against the brief**: blocks 10 (one edit), 60, 80, 90 (empty heredocs), 100 (a no-op and a `cat >>`
+  stub), 180 (one `python3 -c` edit).
+- **Splits once built**: 80 into 80 and 85 (22 files), 90 into 90 and 95 (564 lines), 165 into 165 and 167 (535
+  lines, 31 files); the operator allowed up to 22 blocks. The closing block, 26 files, passes the file bound too.
+- **A wait unarmed**: block 120 ended its turn on a background task and waited 7 hours (the backlog's Debt entry).
+- **A page the lot made inexact without a test to say so**: `docs/operate.md`'s "Ré-évaluation du catalogue au
+  démarrage" (blocks 165, 167), left to lot 7.
 
 ## Next step
 
