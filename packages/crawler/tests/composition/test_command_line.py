@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 from p2pwatch.composition.command_line import WEBUI_PORT, build_command_line
 from tests.fakes.fake_health_endpoint_server import FakeHealthEndpointServer
@@ -137,7 +138,9 @@ def test_health_asks_the_webui_s_health_on_the_port_given(tmp_path: Path) -> Non
 
 
 def test_the_webui_is_served_on_the_port_compose_publishes() -> None:
-    assert WEBUI_PORT == 8080
+    compose = yaml.safe_load((_DEPLOY / "compose.yml").read_text(encoding="utf-8"))
+    [published] = compose["services"]["p2pwatch"]["ports"]
+    assert int(published.rpartition(":")[2]) == WEBUI_PORT
 
 
 def test_merge_of_two_catalogs_named_under_cwd_into_a_new_one_holds_both(
