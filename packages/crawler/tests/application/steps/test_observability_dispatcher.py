@@ -229,6 +229,19 @@ async def test_a_notification_is_left_for_every_service_of_its_audience_but_the_
 
 
 @pytest.mark.asyncio
+async def test_two_alike_operations_services_the_second_refusing_alert_the_first_alone() -> None:
+    left = _Left()
+    second_ntfy = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS, ordinal=2)
+    dispatcher = _dispatcher(FakeNodeMetricStore(), left=left, services=(_NTFY, second_ntfy))
+
+    await dispatcher.dispatch(
+        ev.NotificationServiceSendsFailing(service_name="ntfy operations 2", node_id=_NODE_ID)
+    )
+
+    assert [services for _, services in left.notifications] == [(_NTFY,)]
+
+
+@pytest.mark.asyncio
 async def test_a_notification_whose_audience_has_no_service_is_left_for_none() -> None:
     left = _Left()
 
