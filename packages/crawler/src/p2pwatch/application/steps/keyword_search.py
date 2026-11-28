@@ -64,7 +64,8 @@ class KeywordSearch(Work):
     async def run_once(self) -> None:
         """Searches the keyword once, then saves the backoff if the search changed it, a failed
         search included, records on the channel whether the network refused the search, and the
-        crawl's progress on the channel once a file of its answer is recorded, or none is in it."""
+        crawl's progress on the channel once a file of its answer is recorded, or no result is in
+        it."""
         # aMule unreachable or refusing our password records nothing: the network said nothing.
         try:
             with self._backoff_saver.saving():

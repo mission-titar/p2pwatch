@@ -957,8 +957,9 @@ Une règle n'attrape que les pannes que quelqu'un a listées ; le nœud surveill
 progrès de chaque fonction surveillée (`WatchedFunction`) : le crawl sur chaque canal d'un client
 (`WatchedCrawl`) et, sur un nœud qui télécharge, les téléchargements d'un client
 (`WatchedDownloads`). Une recherche fait progresser le crawl sur son canal dès qu'un fichier de sa
-réponse est enregistré, ou quand sa réponse est vide, si bien qu'un nœud qui ne trouve rien n'alerte
-pas. Un tour de téléchargement fait progresser les téléchargements quand chacune de ses étapes est
+réponse est enregistré, ou quand sa réponse ne contient aucun résultat, si bien qu'un nœud qui ne
+trouve rien n'alerte pas ; une réponse dont chaque résultat est illisible, une dérive du protocole du
+client, ne le fait pas progresser. Un tour de téléchargement fait progresser les téléchargements quand chacune de ses étapes est
 faite : la liste du client lue, chaque écriture du suivi passée, l'espace libre mesuré et les
 candidats écrits, les téléchargements démarrés. Un candidat sauté pour une cible complète, ou
 différé faute d'espace, laisse le tour fait. `FunctionProgress`, construit une fois par client à

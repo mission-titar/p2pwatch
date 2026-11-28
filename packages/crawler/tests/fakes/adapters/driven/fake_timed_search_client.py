@@ -16,6 +16,7 @@ class FakeTimedSearchClient(SearchClient):
         *,
         search_failures: list[Exception] | None = None,
         reported_files: tuple[ReportedFile, ...] = (),
+        skipped_result_count: int = 0,
         broken_keywords: frozenset[Keyword] = frozenset(),
         broken_channels: frozenset[Channel] = frozenset(),
     ) -> None:
@@ -23,6 +24,7 @@ class FakeTimedSearchClient(SearchClient):
         self._durations = durations
         self._search_failures = search_failures or []
         self._reported_files = reported_files
+        self._skipped_result_count = skipped_result_count
         self._broken_keywords = broken_keywords
         self._broken_channels = broken_channels
         self.searches: list[tuple[float, Keyword, Channel]] = []
@@ -39,4 +41,6 @@ class FakeTimedSearchClient(SearchClient):
         await asyncio.sleep(self._durations[channel])  # noqa: TID251
         if keyword in self._broken_keywords or channel in self._broken_channels:
             raise RuntimeError("an answer the mapper cannot read")
-        return SearchAnswer(reported_files=self._reported_files, skipped_result_count=0)
+        return SearchAnswer(
+            reported_files=self._reported_files, skipped_result_count=self._skipped_result_count
+        )

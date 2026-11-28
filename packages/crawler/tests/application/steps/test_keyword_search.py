@@ -410,11 +410,13 @@ _REFUSED = _reported_file("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", source_count=13)
 
 
 def _alerts_over_a_quarter_hour(
-    searches: _Searches, *, answer: tuple[ReportedFile, ...]
+    searches: _Searches, *, answer: tuple[ReportedFile, ...], unreadable: int = 0
 ) -> list[Notification]:
-    """The alerts sent while Kad searches "keroro" for 15 min, each search answered ``answer`` in
-    30 s, the stall watch looking before each."""
-    client = FakeTimedSearchClient({Channel("kad"): 30.0}, reported_files=answer)
+    """The alerts sent while Kad searches "keroro" for 15 min, each search answered ``answer``
+    and ``unreadable`` results in 30 s, the stall watch looking before each."""
+    client = FakeTimedSearchClient(
+        {Channel("kad"): 30.0}, reported_files=answer, skipped_result_count=unreadable
+    )
     [search] = searches.works(client, keywords=["keroro"])
     watch = searches.stall_watch(client)
     while searches.loop.time() <= 900.0:
@@ -436,19 +438,26 @@ def test_searches_answered_empty_or_recording_a_file_of_each_answer_stall_nothin
     assert _alerts_over_a_quarter_hour(searches, answer=answer) == []
 
 
+_KAD_STALLED = RelayedLogLine(
+    message="search stalled on amuled kad for 15 min",
+    detail="cause: see the other alerts or the log",
+    severity=Severity.WARNING,
+    node_id=_NODE_ID,
+)
+
+
 def test_searches_whose_every_file_is_refused_stall_the_crawl_on_their_channel_at_15_min(
     searches: _Searches, *, catalog_connection: sqlite3.Connection
 ) -> None:
     catalog_connection.execute(_REFUSE_THIRTEEN_SOURCES)
 
-    assert _alerts_over_a_quarter_hour(searches, answer=(_REFUSED,)) == [
-        RelayedLogLine(
-            message="search stalled on amuled kad for 15 min",
-            detail="cause: see the other alerts or the log",
-            severity=Severity.WARNING,
-            node_id=_NODE_ID,
-        )
-    ]
+    assert _alerts_over_a_quarter_hour(searches, answer=(_REFUSED,)) == [_KAD_STALLED]
+
+
+def test_searches_whose_every_result_is_unreadable_stall_the_crawl_on_their_channel_at_15_min(
+    searches: _Searches,
+) -> None:
+    assert _alerts_over_a_quarter_hour(searches, answer=(), unreadable=1) == [_KAD_STALLED]
 
 
 def test_a_failed_channel_sleeps_until_its_backoff_ends(searches: _Searches) -> None:
