@@ -261,7 +261,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
         _relayed(
             Severity.WARNING,
-            message="download rejected by amuled: Keroro 062.avi "
+            message="download rejected by amuled: `Keroro 062.avi` "
             "(POST /downloads refused the link: invalid link)",
         ),
     ),
@@ -613,6 +613,24 @@ def test_a_completed_download_notifies_its_targets_and_file() -> None:
         notification=CompletedDownload(
             target_titles=_062A_062B, filename="Keroro `062`.avi", node_id=_NODE_ID
         ),
+    )
+
+
+def test_a_rejected_download_relays_its_filename_as_code_none_of_its_backticks_closing_it() -> None:
+    plan = plan_observability(
+        ev.DownloadRejected(
+            client_name=ClientName("amuled"),
+            file=_FILE,
+            filename="[Keroro `062`](https://example.org) *_||.avi",
+            reason="invalid link",
+            node_id=_NODE_ID,
+        )
+    )
+    assert plan.notification == RelayedLogLine(
+        message="download rejected by amuled: `[Keroro '062'](https://example.org) *_||.avi` "
+        "(invalid link)",
+        severity=Severity.WARNING,
+        node_id=_NODE_ID,
     )
 
 

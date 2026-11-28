@@ -789,7 +789,8 @@ Une notification à la communauté y est une valeur typée (`TierRise`, `SourceA
 le Markdown. Aux opérations, la notification relaie la ligne de log (`RelayedLogLine`). Celle d'une
 alerte a deux lignes : ce qui échoue, puis un texte fixe, ce que la panne coûte (`impact: ...`) ou
 où chercher sa cause (`cause: ...`) ; le journal les joint par `: `, apprise écrit la seconde sous
-la première. Un événement qui notifie porte son `node_id`, que sa notification reprend.
+la première. Un nom de fichier venu du réseau y est entre accents graves (`code_span`), du code que
+Markdown montre tel quel, comme dans les notifications à la communauté. Un événement qui notifie porte son `node_id`, que sa notification reprend.
 Une notification déjà décidée part même quand son tour est coupé : le juge des fichiers, après
 l'écriture d'une décision, le suivi des téléchargements, après celle d'une complétion, le suivi des
 sources, après celle de ses points, et `NodeHealth`, une fois l'état de sa règle changé, la laissent
