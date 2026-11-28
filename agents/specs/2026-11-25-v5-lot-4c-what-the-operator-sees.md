@@ -42,8 +42,10 @@ Every exact text is in appendix D, for lot 7's operator pages.
 - **D37. A notification service refusing our sends is alerted through the other operations services.** *The failing
   service cannot carry its own alert; the others can.* Block 20.
 - **D38. The crawl of each channel and the downloads of each client alert after 15 minutes without progress; a search
-  answered empty is progress.** *A rule catches only the outages someone listed, a stall catches the rest; counting
-  results alone would alert a node that finds nothing.* Blocks 90, 95, 100.
+  whose answer holds no result is progress.** *A rule catches only the outages someone listed, a stall catches the
+  rest; counting results alone would alert a node that finds nothing.* Blocks 90, 95, 100. (Corrected: "a search
+  answered empty", which counted an answer whose every result the client could not read, a drift of amuleapi that then
+  recorded nothing and stalled nothing; the holistic review, the operator, 2026-11-28.)
 - **D39. An alert's second line is a fixed text: what the outage costs, or where its cause may lie.** *The other open
   alerts and the log name the cause; nothing computes it.* Block 10.
 - **D40. A download amuled rejects is notified once.** *The node never tries it again, and it may be an episode.*
@@ -84,12 +86,14 @@ candidate.
 | Kad's searches never complete for 15 min, every rule healthy | a stall alert, its end once a search completes | nothing |
 | Every catalog write refused | a stall alert per channel | a log line per file |
 | One file refused per search, the others recorded | no alert | a log line per search |
+| Every result of each answer unreadable (Corrected: added, D38) | a stall alert per channel | nothing |
 | Kad without contact, its searches answered empty | Kad's off-network alert, no stall | its alert |
 | amuled unreachable for 15 min | its alert at 2 min, a stall per function at 15, each ending once amuled answers | its alert alone |
 | The client rebuilt during a stall | no second alert | n/a |
 | The download directory removed | the downloads' stall | a log line per round |
 | A target complete, a candidate deferred for disk space | no alert | no alert |
 | Today's alerts | a second line each | one line |
+| rc: an alert on the operator's Discord (Corrected: added) | in two lines | one line |
 | The disk back above its floor | its alert's end | no end |
 | eD2k refusing every search | its alert at the third refusal, its end | a log line |
 | `connected to no network` | removed | a log line |
@@ -105,13 +109,14 @@ candidate.
 |---|---|---|
 | The Node page, amuled unreachable and Kad stalled | both alerts, since when | no alert shown |
 | The Node page, an object left unrepaired | its alert | n/a |
-| The Node page, no alert open | `No alert open` | n/a |
+| The Node page, no alert open | `No alert open.` (Corrected: with a period) | n/a |
 | `/health`, an object left unrepaired | 503, the object named | 200 |
 | `/health`, other alerts open, or none | 200 | 200 |
 | `python -m p2pwatch health` | exit 0 on 200, 1 otherwise or past 2 s | no such command |
 | The event loop blocked past the watchdog's timeout | every thread's stack in the log, exit 1 | the crawler frozen |
 | rc: the first start upgrading the v4 catalog | no watchdog exit | n/a |
 | rc: `docker compose ps` once the node started | `healthy` | no healthcheck |
+| rc: the operator's Docker Engine (Corrected: added) | 25.0 or later, which reads `start_interval` | n/a |
 | `/metrics` | no `p2pwatch_crawler_up` | `p2pwatch_crawler_up 1` |
 
 ### The start
@@ -141,27 +146,27 @@ candidate.
 
 | Block | Branch | Content | Size |
 |---|---|---|---|
-| 10 | `feat/alert-second-line` | an alert's second line | ~320 lines, ~18 files |
-| 20 | `feat/sends-failed-alert` | a service's refused sends alerted | ~235 lines, ~11 files |
-| 30 | `feat/searches-failed-alert` | `searches failed` alerting, `connected to no network` removed | ~275 lines, ~13 files |
-| 40 | `refactor/every-rule-alerts` | every rule alerting and ending, by type | ~270 lines, ~16 files |
-| 50 | `refactor/node-health-test-builder` | the tests' `NodeHealth` built by one helper | ~70 lines, ~12 files |
-| 60 | `refactor/alerts-open-and-end-through-node-health` | the node's health opening and ending every alert | ~290 lines, ~14 files |
-| 70 | `feat/health-endpoint` | the open alerts published, `/health` | ~415 lines, ~19 files |
+| 10 | `feat/alert-second-line` | an alert's second line | 282 lines, 19 files (Corrected: measured) |
+| 20 | `feat/sends-failed-alert` | a service's refused sends alerted | 253 lines, 16 files (Corrected: measured) |
+| 30 | `feat/searches-failed-alert` | `searches failed` alerting, `connected to no network` removed | 218 lines, 12 files (Corrected: measured) |
+| 40 | `refactor/every-rule-alerts` | every rule alerting and ending, by type | 172 lines, 18 files (Corrected: measured) |
+| 50 | `refactor/node-health-test-builder` | the tests' `NodeHealth` built by one helper | 77 lines, 11 files (Corrected: measured) |
+| 60 | `refactor/alerts-open-and-end-through-node-health` | the node's health opening and ending every alert | 163 lines, 15 files (Corrected: measured) |
+| 70 | `feat/health-endpoint` | the open alerts published, `/health` | 311 lines, 18 files (Corrected: measured) |
 | 80 | `feat/open-alerts-on-node-page` | the open alerts on the Node page | 165 lines, 12 files (Corrected: measured) |
 | 85 | `feat/open-alerts-since` | each open alert since when (Corrected: cut out of 80) | 149 lines, 19 files (measured) |
 | 90 | `feat/crawl-stall-alert` | the crawl's stall | 489 lines, 16 files (Corrected: measured) |
 | 95 | `feat/crawl-progress-on-recorded-files` | a search progressing only on a file recorded (Corrected: cut out of 90) | 80 lines, 6 files (measured) |
-| 100 | `feat/downloads-stall-alert` | the downloads' stall | ~265 lines, ~12 files |
-| 110 | `feat/health-command` | `python -m p2pwatch health` | ~350 lines, ~13 files |
-| 120 | `feat/compose-healthcheck` | compose's healthcheck | ~75 lines, ~7 files |
-| 130 | `feat/loop-watchdog` | the watchdog | ~240 lines, ~10 files |
-| 140 | `fix/start-refusals-one-line` | one-line start refusals | ~165 lines, ~10 files |
-| 150 | `feat/download-rejected-notification` | a rejected download notified | ~145 lines, ~8 files |
+| 100 | `feat/downloads-stall-alert` | the downloads' stall | 387 lines, 19 files (Corrected: measured) |
+| 110 | `feat/health-command` | `python -m p2pwatch health` | 359 lines, 16 files (Corrected: measured) |
+| 120 | `feat/compose-healthcheck` | compose's healthcheck | 84 lines, 8 files (Corrected: measured) |
+| 130 | `feat/loop-watchdog` | the watchdog | 371 lines, 13 files (Corrected: measured) |
+| 140 | `fix/start-refusals-one-line` | one-line start refusals | 215 lines, 14 files (Corrected: measured) |
+| 150 | `feat/download-rejected-notification` | a rejected download notified | 119 lines, 7 files (Corrected: measured) |
 | 160 | `fix/reevaluation-per-file` | the reevaluation file by file | 405 lines, 15 files (Corrected: measured) |
 | 165 | `refactor/policy-fingerprint-removed` | every start reevaluating, the fingerprint's store removed (Corrected: added) | 343 lines, 18 files (measured) |
 | 167 | `refactor/policy-fingerprint-computation-removed` | the fingerprint's computation and table removed (Corrected: cut out of 165) | 192 lines, 15 files (measured) |
-| 170 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | ~100 lines, ~12 files |
+| 170 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | 43 lines, 11 files (Corrected: measured) |
 | 180 | `docs/lot-4c-wrap` | closing block | |
 
 One stack from `main`. Every rule alerts (10 to 40) before the node's health keeps the alerts (60), which `/health`
@@ -308,7 +313,7 @@ A name a teammate derives from the Naming rules is the teammate's; this table fi
 
 - **`NodeHealth`** opens an alert (dispatches its opening, keeps it) and ends it (dispatches its end, drops it), keyed
   by what it is about. Opening an alert already open, or ending one not open, does nothing. `record` opens and ends
-  its rules' alerts through them.
+  its rules' alerts through them. (Corrected: `HealthTransition.alert_event` removed, no caller left.)
 - **The supervisor** opens the unrepaired object's alert and ends it through `NodeHealth`, in place of its dispatcher,
   the object's name as what it is about.
 - **The glossary's `open alert`**.
@@ -322,6 +327,8 @@ A name a teammate derives from the Naming rules is the teammate's; this table fi
   block records that rule in `.claude/CLAUDE.md`, the first to apply it.
 - **The handler** reads the alerts open through its use case: `{"status": "UP" | "DOWN", "checks": [{"name": "client
   amuled", "status": "DOWN"}]}`, one check per object whose unrepaired alert is open, `DOWN` and 503 when one is.
+  (Corrected: an unrepaired alert is told by its opening event's type, `WorksStillFailing`; `HealthAlert` gains no
+  field.)
 - **Why**: the webui runs on its own thread, and a tuple swapped whole and never mutated needs no lock, as the status
   reading's store. MicroProfile Health's `/health` is the conjunction of every check, so one path follows it. An
   unrepaired object is the one lasting state a crawler restart may repair; a function lost restarts at once, and an
@@ -333,7 +340,12 @@ A name a teammate derives from the Naming rules is the teammate's; this table fi
 
 - **`DescribeNode`** (80) reads the alerts open beside `NodeStateReader`; `NodeDescription` gains them; `node.html`
   gains a section `Alerts`, each alert's two lines from the policy's plan of its opening event, and `No alert open`;
-  its existing tests' `<td>` matchers kept exact; `architecture.md` describes the alerts open.
+  its existing tests' `<td>` matchers kept exact; `architecture.md` describes the alerts open. (Corrected: `No alert
+  open.` with a period, as the page's other empty rows. An opening whose plan relays no line shows its log line
+  alone, `_open_alert_display`'s `case _`, which no `src` construction reaches today: the plan's notification is
+  typed `Notification | None` for every event, so mypy cannot tell an alert's opening from another event, and the arm
+  keeps the page rendering where a raise would fail it; unreachable by construction would take a union of the
+  openings and a plan typed per opening, a change of every alert's arm in the policy.)
 - **`NodeHealth`** (85) takes a `WallClock`, which stamps each alert it opens: an `OpenAlert`, the alert and the
   instant, which the store, `DescribeHealth` and the page then hold.
 
@@ -347,10 +359,13 @@ log line "N verdict(s) changed", which the troubleshooting pages cite, stays.)
   file judge wrote today, 0 both for a file recorded with no decision changed and for a `StoreError` absorbed);
   `SearchWorker._record_observations` returns whether at least one reported file was recorded, or none was reported;
   `KeywordSearch.run_once` records progress on its channel in the client's `FunctionProgress` only then. In 90, each
-  search completed records it.
+  search completed records it. (Corrected: `SearchWorker.search` returns it, and "none was reported" is "the answer
+  held no result": one whose every result the client could not read, `skipped_result_count` above 0, is no progress,
+  D38.)
 - **`FunctionProgress`** is built once per client by the composition beside the client's dependencies, so a rebuild of
   the client keeps it; it keeps the instant of the node's first watch turn, from which the 15 minutes count, not from a
-  rebuilt object's.
+  rebuilt object's. (Corrected: `start_watching`, which the stall watch calls at each look, sets that instant once; a
+  reading of the time without progress moves nothing, and reads none before it.)
 - **`StallWatch`**, a work over the client, `function=None` like the status reading, every `STATUS_PERIOD`, its time
   limit `TIME_LIMIT_MARGIN` alone, as the webui's watch (`webui_restartable.py:33`), with no new method in
   `work_time_limits.py`: a watched function whose latest progress is older than
@@ -372,7 +387,8 @@ log line "N verdict(s) changed", which the troubleshooting pages cite, stays.)
   starter's. The tracker returns whether its writes passed, where it absorbs `StoreError` today
   (`download_tracker.py:58, 71, 80, 155`); the cycle knows the decider's and the starter's from its own `except`
   clauses (`download_cycle.py:138, 142, 152, 156`).
-- **`StallWatch`** judges the downloads beside the crawl, on a node that downloads.
+- **`StallWatch`** judges the downloads beside the crawl, on a node that downloads. (Corrected: `WatchedFunction` is
+  `WatchedCrawl | WatchedDownloads`, the downloads carrying no channel.)
 - **Wording**: `download_cycle.py:15, 102` ("a stalled download") reworded as a download making no progress;
   `architecture.md` describes both stalls.
 
@@ -416,9 +432,10 @@ child process.)
 
 ### Block 140, the start refusals
 
-(Corrected: appendix B's subprocess logs from `WARNING` up, since at the shipped `INFO` the version line precedes the
-refusal; it checks a `local.db` of random bytes too. The reason for a catalog newer than the code loses its
-", refusing to start (spec §3)", which the line already says.)
+(Corrected: appendix B's subprocess runs at the shipped `INFO`, its stderr the version line then the refusal, nothing
+else; it checks a `local.db` of random bytes too, beside a current catalog, since a new one logs its migrations at
+`INFO` first. The reason for a catalog newer than the code loses its ", refusing to start (spec §3)", which the line
+already says.)
 
 - **The database opener raises a domain error naming its file**, as `HeldDatabaseError` does, for a file it cannot
   open or migrate (today's `PersistenceError` and `MigrationError` at opening); the command line catches it and prints
@@ -430,7 +447,8 @@ refusal; it checks a `local.db` of random bytes too. The reason for a catalog ne
 ### Block 150, a download rejected
 
 (Corrected: `DownloadRejected` also carries the client's name, which its text names, and the node, as every
-notification does.)
+notification does. Its filename, the first a relayed line carries from the network, is a Markdown code span,
+`code_span`, which the community notifications share, so that a hostile name renders as no markup.)
 
 - **`DownloadStarter`** takes the dispatcher and dispatches `DownloadRejected(file, filename, reason)`, an operations
   notification, beside its warning line; the file marked failed is never started again, so it sends once; lot 5's
@@ -485,6 +503,7 @@ table, which block 165 leaves computed, planned and kept but unread. The lot hol
 | A stall's end | the same, a search completing after the alert; fails on no `FunctionMovingAgain` |
 | Every catalog write refused | a `KeywordSearch` and `StallWatch` test whose observation writer raises `StoreError`; fails if any progress is recorded or no alert follows |
 | One file refused per search | the same, one file of each answer refused; fails on a `FunctionStalled` |
+| Unreadable answers (Corrected: added) | `test_keyword_search.py`, each answer one result the client could not read; fails on no `FunctionStalled` at 15 min |
 | Kad without contact | a status watcher and `StallWatch` test, Kad not connected, its fake searches answering empty as amuled does; fails on a `FunctionStalled` or on no `off its network` alert |
 | amuled unreachable | the same, every reading and search unanswered; fails unless one unreachable alert at 2 min and one stall alert per watched function at 15 |
 | The client rebuilt | `test_amule_client_works.py`, the client rebuilt while a stall alert is open; fails on a second `FunctionStalled` or on no end once a search completes |
@@ -503,16 +522,19 @@ table, which block 165 leaves computed, planned and kept but unread. The lot hol
 | `health` subcommand | a command-line test over a fake checker, then the urllib adapter's own test against a server slower than 2 s; fails on exit 0 for a 503 or past 2 s |
 | Watchdog | a subprocess test as block 130's; fails if the process lives or stderr holds no `Thread` stack; the turning case fails on an exit |
 | Watchdog after the databases | `test_crawler_lifecycle.py` over a fake watchdog, then the rc row: fails if it is armed outside the run, or on an exit during the upgrade |
-| Start refusals | a subprocess `python -m p2pwatch crawl` on a catalog at `user_version 999`, then one of random bytes, its real stderr read; fails on more than one line or a line without the path |
+| Start refusals | a subprocess `python -m p2pwatch crawl` on a catalog at `user_version 999`, then one of random bytes, its real stderr read; fails on more than one line or a line without the path (Corrected: at the shipped `INFO`, fails on any line but the version line before the refusal, or a refusal without the path) |
 | Reevaluation | `test_catalog_reevaluator.py`, one file raising `RuntimeError`, then `StoreError`, then a scan raising after two files, then the policy unchanged, then a complete pass; fails if another file is not judged, if the fingerprint is stored after a skip, if the pass raises, or on another text than the row's (Corrected: from block 165, the policy unchanged runs the pass, and no fingerprint is read or stored) |
 | A download rejected | `test_download_starter.py` over two rounds; fails on no `DownloadRejected` or on a second for the same file |
 | `/metrics` | `git grep -n crawler_up -- packages/crawler/src` empty, a `/metrics` test; fails on the series present |
 | rc: the longest gap | the completed-search log line per channel (`search_worker.py:123-129`) over 24 h of `docker compose logs p2pwatch`; fails at half of `STALL_AFTER` or more |
 | rc: `healthy` | `docker compose ps` once "node online" is notified; fails on another state |
+| rc: two lines on Discord (Corrected: added) | an alert on the operator's Discord, amuled stopped for 2 min; fails on its second line joined to the first. apprise 2.1.0 keeps the break to HTML and to text; Discord's embed and ntfy's Markdown mode rest on their own renderers |
+| rc: Docker Engine (Corrected: added) | `docker version` on the operator's node; fails under 25.0, below which Docker's reference does not list `start_interval` |
 
 The umbrella's audit instrument expects `/health`'s old body
 (`agents/reference/2026-11-04-v5-audit-instruments/fault-isolation/test_fault_isolation.py:293`); at the release
-candidate it reads `{"status": "UP", "checks": []}`.
+candidate it reads `{"status": "UP", "checks": []}`. (Corrected: since block 165 it no longer imports, with four other
+dated instruments the lot broke, left as they are; the lot's handoff, "Not validated", names what each needs.)
 
 ## Appendix C. Facts
 
@@ -561,7 +583,8 @@ inventory-alerts.md`, `-webui.md`, `-faults.md`, gitignored); re-checked by the 
 - `queue_new_candidates` skips a candidate without observation and one whose verdict is not `DOWNLOAD`:
   `SKIP_COMPLETE` for a target marked complete, forever, `SKIP_DISK_CAP` while the downloads in progress would take the
   disk under its floor (`download_decider.py:85-107`, `domain/download/policy.py:52-57`): neither is a stall, since
-  its round completes.
+  its round completes. (Corrected: `SKIP_COMPLETE` arises only for a target the config no longer lists, `TargetStatus`
+  being `lost` or `found`; block 100.)
 - Every work over the client is built anew at each rebuild (`composition/amule_client_works.py:214`); the
   dependencies are built once (`:207-212`).
 - The first start on the operator's catalog: the copy 380 s, migration 0007 225 s (umbrella appendix B, 2026-11-04);
@@ -640,7 +663,7 @@ restarts`, then the crawler exits and "node online" follows.
 - (Corrected: `Reevaluation: not needed, policy unchanged` removed by block 165.) `Reevaluation: 2162 files judged, 29 decisions changed`; `Reevaluation:
   2159 of 2162 files judged, 29 decisions changed, 3 skipped (their decisions may be stale)`, a scan that raised
   counting the files it did not reach as skipped.
-- `download rejected by amuled: <filename> (<reason>)`.
+- ``download rejected by amuled: `<filename>` (<reason>)`` (Corrected: the filename a code span).
 
 ### For the operator pages
 
