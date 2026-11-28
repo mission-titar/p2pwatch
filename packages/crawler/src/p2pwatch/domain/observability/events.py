@@ -279,8 +279,8 @@ class ReevaluationSummary:
 
 @dataclass(kw_only=True, frozen=True)
 class ReevaluationReported:
-    # The startup reevaluation's outcome: its pass, or none when the policy is unchanged.
-    summary: ReevaluationSummary | None
+    # The startup reevaluation's pass, run at every start.
+    summary: ReevaluationSummary
     node_id: NodeId
 
 

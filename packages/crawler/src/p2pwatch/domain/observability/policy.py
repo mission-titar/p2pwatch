@@ -294,9 +294,6 @@ def _plan_source(
 
 def _plan_reevaluation(event: ReevaluationReported) -> ObservabilityPlan:
     summary = event.summary
-    if summary is None:
-        message = "Reevaluation: not needed, policy unchanged"
-        return _relayed(Severity.INFO, message=message, node_id=event.node_id)
     changed = f"{summary.rows_written} decisions changed"
     if summary.files_skipped == 0:
         message = f"Reevaluation: {summary.files_evaluated} files judged, {changed}"

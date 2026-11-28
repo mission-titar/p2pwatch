@@ -494,7 +494,6 @@ flowchart LR
     bs["backoff_states"]
     ls["latest_search_starts"]
     pn["pending_notifications"]
-    rs["reevaluation_state"]
   end
 ```
 
@@ -503,10 +502,9 @@ flowchart LR
   (`python -m p2pwatch merge`). Les insertions sont **idempotentes** (`ON CONFLICT DO NOTHING`),
   donc sans danger en cas de redémarrage en pleine écriture ; jamais `INSERT OR IGNORE`, qui
   avalerait aussi une violation de `NOT NULL` ou de `CHECK`.
-- **`local.db`** (version de schéma 17) : l'état d'exécution du nœud (identité, suivi des
+- **`local.db`** (version de schéma 18) : l'état d'exécution du nœud (identité, suivi des
   téléchargements et de leur progression, backoff des recherches, derniers départs de recherche,
-  empreinte de la politique réévaluée, notifications restant à envoyer). **Jamais fusionnée** : elle
-  appartient à un seul nœud.
+  notifications restant à envoyer). **Jamais fusionnée** : elle appartient à un seul nœud.
 
 La migration `catalog/0005` a supprimé `file_verifications` et `local/0004` a supprimé
 `verification_tasks`, en réécrivant en `completed` toute ligne de téléchargement `quarantined`
@@ -563,7 +561,8 @@ de `local.db` est désormais `STRICT`. `local/0016` crée `latest_search_starts`
 le dernier départ de recherche de chaque client par canal et portée, en microsecondes.
 `local/0017` crée `pending_notifications`, `STRICT` aussi : la boîte d'envoi des notifications, une
 ligne par notification et service, dans l'ordre où elles attendent, les champs de la notification en
-objet JSON que `kind` nomme. Chaque table
+objet JSON que `kind` nomme. `local/0018` supprime `reevaluation_state` : chaque démarrage réévalue
+tout le catalogue, et rien hors de lui ne dit si ses décisions sont à jour. Chaque table
 du catalogue l'est aussi, déclarée ainsi là où
 `catalog/0008`, `0010`, `0011` et `0015` la créent, avec un `CHECK` sur chaque quantité (`>= 0`), sur
 `tier` et `connectable`, et sur chaque `*_micros`, entre `datetime.min` et `datetime.max` en UTC.

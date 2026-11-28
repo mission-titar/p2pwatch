@@ -132,9 +132,8 @@ def cross_value_problems(
 
 @dataclass(kw_only=True, frozen=True)
 class LoadedConfig:
-    """The three config files, parsed, and the fingerprint of the two that make the policy."""
+    """The three config files, parsed."""
 
     crawler_config: CrawlerConfig
     targets: tuple[TargetSegment, ...]
     matcher_config: MatcherConfig
-    policy_fingerprint: str
