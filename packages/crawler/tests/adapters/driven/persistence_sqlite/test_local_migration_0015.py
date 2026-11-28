@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from p2pwatch.adapters.driven.persistence_sqlite.errors import MigrationError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
 
@@ -70,7 +70,7 @@ def test_0015_refuses_a_node_id_without_its_created_at(tmp_path: Path) -> None:
     _local_at_14(path, node_runtime=[("node_id", _NODE_ID)])
 
     with pytest.raises(
-        MigrationError, match="NOT NULL constraint failed: node_identity.created_at_micros"
+        RefusedDatabaseError, match="NOT NULL constraint failed: node_identity.created_at_micros"
     ):
         open_local_at(path, version=15)
 

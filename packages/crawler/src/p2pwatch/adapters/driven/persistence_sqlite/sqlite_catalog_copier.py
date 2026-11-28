@@ -37,9 +37,6 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from p2pwatch.adapters.driven.persistence_sqlite.errors import (
-    PersistenceError,
-)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
     SqliteDatabaseOpener,
     read_only_uri,
@@ -58,6 +55,7 @@ from p2pwatch.domain.identifiers import SourceId
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.matching.validation import has_control_character
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 
 _logger = logging.getLogger(__name__)
 
@@ -271,9 +269,9 @@ def _copy_catalogs(
     ``destination`` is opened via ``open_catalog``: a new file gets the schema + the triggers, an
     existing older catalog is first migrated in place, and the copy APPENDS (never a truncate).
 
-    ``open_catalog``'s ``PersistenceError`` or ``OutOfSpaceError`` raises ``CatalogCopyError``, and
-    so does the first source whose copy fails (a row the destination's schema refuses, FK…), a new
-    ``destination`` then removed; a later one raises ``PartialCopyError``, naming the sources
+    ``open_catalog``'s ``RefusedDatabaseError`` or ``OutOfSpaceError`` raises ``CatalogCopyError``,
+    and so does the first source whose copy fails (a row the destination's schema refuses, FK…), a
+    new ``destination`` then removed; a later one raises ``PartialCopyError``, naming the sources
     merged, which stay; a new ``destination`` it cannot remove is logged.
     """
     try:
@@ -285,7 +283,9 @@ def _copy_catalogs(
         raise CatalogCopyError(
             f"destination {destination} is held by another process: stop the node first"
         ) from error
-    except (PersistenceError, OutOfSpaceError) as error:
+    except RefusedDatabaseError as error:
+        raise CatalogCopyError(f"cannot open output {destination}: {error.reason}") from error
+    except OutOfSpaceError as error:
         raise CatalogCopyError(f"cannot open output {destination}: {error}") from error
     merged_catalogs: list[str] = []
     try:

@@ -52,6 +52,7 @@ from p2pwatch.domain.gigabytes import gigabytes
 from p2pwatch.domain.held_database_error import HeldDatabaseError
 from p2pwatch.domain.inaccessible_path_error import InaccessiblePathError
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 
 _logger = logging.getLogger(__name__)
 
@@ -105,11 +106,19 @@ class SqliteDatabaseOpener:
     ) -> sqlite3.Connection:
         """Opens ``path`` and applies the ``scripts`` above its version, after its pre-migration
         copy, then opens it again and releases the memory the block took; gives back its free
-        pages once they are a quarter of the file. A database newer than the ``scripts`` raises
-        ``MigrationError``, a lack of disk space ``OutOfSpaceError``, a requested shutdown
-        ``OpeningInterruptedError`` during any of its steps or between them. ``exclusive``, each
-        connection holds ``path`` until it closes, and another one raises ``HeldDatabaseError``, at
-        the reopen too, the database then migrated."""
+        pages once they are a quarter of the file. A file SQLite cannot read, a database newer than
+        the ``scripts`` or a step that fails raises ``RefusedDatabaseError``, a lack of disk space
+        ``OutOfSpaceError``, a requested shutdown ``OpeningInterruptedError`` during any of its
+        steps or between them. ``exclusive``, each connection holds ``path`` until it closes, and
+        another one raises ``HeldDatabaseError``, at the reopen too, the database then migrated."""
+        try:
+            return self._open(path, scripts=scripts, exclusive=exclusive)
+        except PersistenceError as error:
+            raise RefusedDatabaseError(str(error), path=path) from error
+
+    def _open(
+        self, path: Path, *, scripts: tuple[Migration, ...], exclusive: bool
+    ) -> sqlite3.Connection:
         failures = SqlFunctionFailures()
         connection = self._connect(path, exclusive=exclusive, failures=failures)
         try:
@@ -263,8 +272,7 @@ def _pending_migrations(
     latest = _latest_version(scripts)
     if current_version > latest:
         raise MigrationError(
-            f"db at version {current_version}, code at version {latest}: "
-            "db newer than the code, refusing to start (spec §3)"
+            f"db at version {current_version}, code at version {latest}: db newer than the code"
         )
     migrations = tuple(migration for migration in scripts if migration.version > current_version)
     return PendingMigrations(current_version=current_version, migrations=migrations)

@@ -413,6 +413,10 @@ child process.)
 
 ### Block 140, the start refusals
 
+(Corrected: appendix B's subprocess logs from `WARNING` up, since at the shipped `INFO` the version line precedes the
+refusal; it checks a `local.db` of random bytes too. The reason for a catalog newer than the code loses its
+", refusing to start (spec §3)", which the line already says.)
+
 - **The database opener raises a domain error naming its file**, as `HeldDatabaseError` does, for a file it cannot
   open or migrate (today's `PersistenceError` and `MigrationError` at opening); the command line catches it and prints
   `Database refused, refusing to start: <reason> (<path>)`, the trace logged at debug. A `StoreError` met after the

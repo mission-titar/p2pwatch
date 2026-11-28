@@ -12,7 +12,6 @@ import pytest
 
 from p2pwatch.adapters.driven.persistence_sqlite import observation_read
 from p2pwatch.adapters.driven.persistence_sqlite.errors import (
-    MigrationError,
     OpeningInterruptedError,
     PersistenceError,
 )
@@ -24,6 +23,7 @@ from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMete
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.gigabytes import gigabytes
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.fakes.adapters.driven.fake_free_bytes import FakeFreeBytes
 from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
 from tests.fakes.adapters.driven.fake_ticker import FakeTicker
@@ -266,7 +266,7 @@ def test_a_refused_open_closes_its_connection(tmp_path: Path) -> None:
     raw.close()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(MigrationError, match="99"):
+        with pytest.raises(RefusedDatabaseError, match="99"):
             database_opener().open_catalog(path)
         # A connection left open warns when it is collected.
         gc.collect()
@@ -561,12 +561,12 @@ def test_open_removes_iso_to_micros_once_migrated(
 
 def test_in_memory_database_is_refused_because_wal_is_required() -> None:
     # :memory: reports journal_mode='memory' (empirically verified) -> flat refusal.
-    with pytest.raises(PersistenceError, match="WAL"):
+    with pytest.raises(RefusedDatabaseError, match="WAL"):
         _open(Path(":memory:"), scripts=())
 
 
-def test_unopenable_path_raises_persistence_error(tmp_path: Path) -> None:
-    with pytest.raises(PersistenceError):
+def test_an_unopenable_path_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(RefusedDatabaseError):
         _open(tmp_path, scripts=())  # a directory is not a database
 
 
@@ -587,8 +587,11 @@ def test_open_refuses_a_database_newer_than_its_scripts(tmp_path: Path) -> None:
     path = tmp_path / "newer.db"
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
         raw.execute("PRAGMA user_version = 99")
-    with pytest.raises(MigrationError, match="99"):
+    with pytest.raises(RefusedDatabaseError) as refusal:
         _open(path, scripts=(Migration(version=1, script="A"),))
+    assert str(refusal.value) == (
+        f"db at version 99, code at version 1: db newer than the code ({path})"
+    )
 
 
 def test_open_with_no_scripts_migrates_nothing(tmp_path: Path) -> None:
@@ -622,7 +625,9 @@ def test_a_failing_second_script_rolls_back_the_first_and_keeps_the_starting_ver
 ) -> None:
     path = tmp_path / "echec.db"
     bad_script = "CREATE TABLE disparait (x INTEGER);\nINSERT INTO inexistante VALUES (1);"
-    with pytest.raises(MigrationError, match="^migration 2 failed: no such table: inexistante"):
+    with pytest.raises(
+        RefusedDatabaseError, match="^migration 2 failed: no such table: inexistante"
+    ):
         _open(
             path,
             scripts=(
@@ -757,9 +762,9 @@ def test_a_shutdown_requested_once_opened_interrupts_no_statement(
 def test_a_migration_over_an_instant_without_a_time_zone_names_it(tmp_path: Path) -> None:
     path = tmp_path / "naive.db"
     with pytest.raises(
-        MigrationError,
+        RefusedDatabaseError,
         match=r"^migration 2 failed: iso_to_micros\('2026-07-04 12:00'\) raised ValueError:"
-        r" instant_to_micros requires an aware datetime$",
+        rf" instant_to_micros requires an aware datetime \({re.escape(str(path))}\)$",
     ):
         _open(
             path,
@@ -798,7 +803,7 @@ def test_a_full_disk_during_the_block_rolls_it_back_and_raises_out_of_space(
     assert _version_and_tables(path) == (0, set())
 
 
-def test_a_full_disk_whose_free_space_cannot_be_measured_raises_a_migration_error(
+def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
     tmp_path: Path,
 ) -> None:
     """The directory moved away under the open connection: ``statvfs`` refuses its old path."""
@@ -814,7 +819,7 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_raises_a_migration_erro
         fill_up_then_move_away,
         free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
     )
-    with pytest.raises(MigrationError) as refusal:
+    with pytest.raises(RefusedDatabaseError) as refusal:
         opener.open(
             path,
             scripts=(
@@ -825,7 +830,7 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_raises_a_migration_erro
     assert str(refusal.value) == (
         f"migrations of {path} (migration 2): out of space in {directory}, free space of "
         f"{directory} unknown: No such file or directory; "
-        "the database left at version 0"
+        f"the database left at version 0 ({path})"
     )
 
 
@@ -903,7 +908,7 @@ def test_stray_commit_in_a_script_is_detected_before_the_version_is_written(
     # stays the starting one, and the earlier scripts' work cannot be taken back.
     path = tmp_path / "commit.db"
     with pytest.raises(
-        MigrationError, match=r"^migration 2: the script closed the migrations' transaction"
+        RefusedDatabaseError, match=r"^migration 2: the script closed the migrations' transaction"
     ):
         _open(
             path,
@@ -921,7 +926,7 @@ def test_stray_commit_followed_by_a_failure_keeps_the_starting_version(tmp_path:
     # be written (otherwise the migration would be marked applied even though it failed).
     path = tmp_path / "commit2.db"
     script = "CREATE TABLE t (x INTEGER);\nCOMMIT;\nINSERT INTO inexistante VALUES (1);"
-    with pytest.raises(MigrationError, match="migration 1"):
+    with pytest.raises(RefusedDatabaseError, match="migration 1"):
         _open(path, scripts=(Migration(version=1, script=script),))
     assert _version_and_tables(path)[0] == 0
 
@@ -931,7 +936,7 @@ def test_open_closes_the_connection_when_configuring_fails(tmp_path: Path) -> No
     path.write_bytes(b"not a database" * 100)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(PersistenceError, match="not a database"):
+        with pytest.raises(RefusedDatabaseError, match="not a database"):
             _open(path, scripts=())
         # A connection left open warns when it is collected.
         gc.collect()
@@ -943,7 +948,7 @@ def test_a_vacuum_in_a_script_fails_inside_the_block(tmp_path: Path) -> None:
     scripts.mkdir()
     (scripts / "0001_vacuum.sql").write_text("VACUUM;", encoding="utf-8")
     path = tmp_path / "vacuum.db"
-    with pytest.raises(MigrationError, match="cannot VACUUM from within a transaction"):
+    with pytest.raises(RefusedDatabaseError, match="cannot VACUUM from within a transaction"):
         _open(path, scripts=load_scripts(scripts))
     assert _version_and_tables(path)[0] == 0
 
@@ -1078,13 +1083,13 @@ def test_an_opening_with_nothing_pending_leaves_less_than_a_quarter_free(tmp_pat
     assert _page_and_free_counts(path) == (17, 4)
 
 
-def test_a_failed_reclaim_raises_a_migration_error(tmp_path: Path) -> None:
+def test_a_failed_reclaim_refuses_the_database(tmp_path: Path) -> None:
     path = tmp_path / "held.db"
     _with_free_pages(path, kept_pages=4, freed_pages=4)
     opener = database_opener_setting("PRAGMA busy_timeout = 0")
     with closing(sqlite3.connect(path, autocommit=True)) as holder:
         holder.execute("BEGIN IMMEDIATE")
-        with pytest.raises(MigrationError, match="^reclaim failed: database is locked"):
+        with pytest.raises(RefusedDatabaseError, match="^reclaim failed: database is locked"):
             opener.open(path, scripts=())
 
 

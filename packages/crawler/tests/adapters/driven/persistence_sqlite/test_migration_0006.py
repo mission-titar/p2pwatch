@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from p2pwatch.adapters.driven.persistence_sqlite.errors import MigrationError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
@@ -43,7 +43,7 @@ def test_a_catalog_holding_ranges_refuses_to_migrate(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
     _write_catalog_at_5(path, with_range=True)
 
-    with pytest.raises(MigrationError, match="file_observation_ranges"):
+    with pytest.raises(RefusedDatabaseError, match="file_observation_ranges"):
         open_catalog(path)
 
     raw = sqlite3.connect(path)

@@ -28,6 +28,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier imp
 )
 from p2pwatch.domain.inaccessible_path_error import InaccessiblePathError
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.fakes.adapters.driven.fake_free_bytes import FakeFreeBytes
 from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
 from tests.fakes.adapters.driven.fake_ticker import FakeTicker
@@ -505,12 +506,12 @@ def test_a_block_failing_after_a_migration_succeeded_is_retried_on_the_same_copy
     _seeded(path, scripts=scripts).close()
     time = FakeTime()
     copier = _copier(time=time)
-    with pytest.raises(MigrationError, match="migration 4"):
+    with pytest.raises(RefusedDatabaseError, match="migration 4"):
         _open(path, scripts=scripts, copier=copier)
     first = (path.parent / _COPY_NAME).stat()
     time.advance(timedelta(minutes=1))
     (path.parent / "catalog.db.pre-0003.partial").write_bytes(b"a copy a stop interrupted")
-    with pytest.raises(MigrationError, match="migration 4"):
+    with pytest.raises(RefusedDatabaseError, match="migration 4"):
         _open(path, scripts=scripts, copier=copier)
     assert _copy_names(path.parent) == [_COPY_NAME]
     again = (path.parent / _COPY_NAME).stat()
@@ -523,13 +524,13 @@ def test_a_changed_database_gets_a_new_copy(tmp_path: Path) -> None:
     _seeded(path, scripts=scripts).close()
     time = FakeTime()
     copier = _copier(time=time)
-    with pytest.raises(MigrationError, match="migration 3"):
+    with pytest.raises(RefusedDatabaseError, match="migration 3"):
         _open(path, scripts=scripts, copier=copier)
     first_bytes = (path.parent / _COPY_NAME).read_bytes()
     with closing(sqlite3.connect(path, autocommit=True)) as writer:
         writer.execute("INSERT INTO t VALUES (3)")
     time.advance(timedelta(minutes=1))
-    with pytest.raises(MigrationError, match="migration 3"):
+    with pytest.raises(RefusedDatabaseError, match="migration 3"):
         _open(path, scripts=scripts, copier=copier)
     second_name = "catalog.db.pre-0003.2026-06-12_00-01-00_UTC"
     assert _copy_names(path.parent) == [_COPY_NAME, second_name]
