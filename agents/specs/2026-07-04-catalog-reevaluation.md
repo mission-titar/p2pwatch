@@ -170,6 +170,9 @@ for the whole catalogue (`last_observation` returns only `filename` + `size_byte
 
 ### 7.1 Startup-skip: policy fingerprint (approved: global marker)
 
+(Corrected 2026-11-28: v5 lot 4c removes the fingerprint, every start running the pass;
+`agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`, block 165.)
+
 Avoid re-evaluating on every restart when the policy has not changed.
 
 - **Policy fingerprint** = `sha256` over the **source bytes of both `matcher.yml` and
