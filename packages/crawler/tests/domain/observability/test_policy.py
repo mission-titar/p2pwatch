@@ -252,6 +252,20 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="amuled accepts the password again"),
     ),
     (
+        ev.DownloadRejected(
+            client_name=ClientName("amuled"),
+            file=_FILE,
+            filename="Keroro 062.avi",
+            reason="POST /downloads refused the link: invalid link",
+            node_id=_NODE_ID,
+        ),
+        _relayed(
+            Severity.WARNING,
+            message="download rejected by amuled: Keroro 062.avi "
+            "(POST /downloads refused the link: invalid link)",
+        ),
+    ),
+    (
         ev.FreeSpaceSampled(free_bytes=5_000),
         ObservabilityPlan(
             severity=Severity.DEBUG,

@@ -79,6 +79,16 @@ class DownloadCompleted:
     node_id: NodeId
 
 
+@dataclass(kw_only=True, frozen=True)
+class DownloadRejected:
+    # A start the client refused: the download marked failed is never started again (D40).
+    client_name: ClientName
+    file: FileKey
+    filename: str  # as the refused link named it
+    reason: str
+    node_id: NodeId
+
+
 type ChannelField = Literal["connected", "connectable"]
 
 
@@ -267,6 +277,7 @@ type Event = (
     | DecisionsRecorded
     | DownloadQueued
     | DownloadCompleted
+    | DownloadRejected
     | ChannelStatusSampled
     | ChannelDegraded
     | ChannelRecovered

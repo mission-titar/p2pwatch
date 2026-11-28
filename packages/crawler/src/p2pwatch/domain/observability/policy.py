@@ -36,6 +36,7 @@ from p2pwatch.domain.observability.events import (
     DiskSpaceSufficientAgain,
     DownloadCompleted,
     DownloadQueued,
+    DownloadRejected,
     Event,
     FreeSpaceSampled,
     FunctionMovingAgain,
@@ -358,6 +359,13 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                     filename=event.filename,
                     node_id=event.node_id,
                 ),
+            )
+        case DownloadRejected():
+            return _relayed(
+                Severity.WARNING,
+                message=f"download rejected by {event.client_name}: "
+                f"{event.filename} ({event.reason})",
+                node_id=event.node_id,
             )
         case ChannelStatusSampled():
             return ObservabilityPlan(
