@@ -47,6 +47,7 @@ from tests.fakes.adapters.driven.fake_held_notifier import FakeHeldNotifier
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
+from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
 from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 from tests.fakes.adapters.driven.fake_policy_fingerprint_store import FakePolicyFingerprintStore
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
@@ -221,11 +222,15 @@ class _Crawl:
                 )
                 for service in self.notifier.services()
             ],
+            loop_watchdog=FakeLoopWatchdog(on_step=self._step),
             logger=self.logger,
         )
 
-    def _work_started(self, name: str) -> None:
+    def _step(self, name: str) -> None:
         self.steps.append(f"{name}, {len(self.observability.logger.lines)} event(s) out")
+
+    def _work_started(self, name: str) -> None:
+        self._step(name)
         self.backoff_states_seen_by_works.append(self.backoff.snapshot())
         self._works_started += 1
         if self._works_started == 2:
@@ -288,9 +293,11 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
         )
     ]
     assert crawl.steps == [
+        "watchdog armed, 0 event(s) out",
         "search, 1 event(s) out",
         "status, 1 event(s) out",
         "bound armed",
+        "watchdog disarmed, 1 event(s) out",
     ]
     assert crawl.catalog_reevaluator_logger.lines == [
         LoggedLine(level="info", message="policy unchanged: catalogue re-evaluation skipped")
@@ -368,9 +375,11 @@ async def test_a_changed_policy_is_re_evaluated_after_the_start(
         f"decisions for {_FILENAME} ({_HASH}): 062A none → download",
     ]
     assert crawl.steps == [
+        "watchdog armed, 0 event(s) out",
         "search, 2 event(s) out",
         "status, 2 event(s) out",
         "bound armed",
+        "watchdog disarmed, 2 event(s) out",
     ]
     assert crawl.fingerprints.stored_fingerprint == _FINGERPRINT
     assert crawl.catalog_reevaluator_logger.lines == [
@@ -483,6 +492,29 @@ def test_a_function_lost_has_its_alert_sent_local_db_refusing_then_raises_its_er
         ]
     ]
     assert crawl.observability.outbox_store.read_pending_notifications() == ()
+
+
+def test_a_function_lost_disarms_the_watchdog_as_its_error_leaves_the_run(
+    virtual_loop: VirtualLoop,
+    *,
+    observation_store: SqliteObservationStore,
+    decision_store: SqliteDecisionStore,
+    catalog_scan_reader: SqliteCatalogScanReader,
+    engine: MatchingEngine,
+) -> None:
+    crawl = _Crawl(
+        observation_store,
+        decision_store=decision_store,
+        catalog_scan_reader=catalog_scan_reader,
+        engine=engine,
+        supervisor_clock=FakeLoopMonotonicClock(virtual_loop),
+    )
+
+    with pytest.raises(CrawlerRestartError):
+        virtual_loop.run_until_complete(crawl.run_a_client_buggy_at_every_turn())
+
+    # The node online, the object left unrepaired, the function lost.
+    assert crawl.steps == ["watchdog armed, 0 event(s) out", "watchdog disarmed, 3 event(s) out"]
 
 
 def test_a_deadline_cutting_the_drain_of_a_function_lost_keeps_its_error(

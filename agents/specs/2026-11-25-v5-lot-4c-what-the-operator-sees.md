@@ -390,6 +390,11 @@ log line "N verdict(s) changed", which the troubleshooting pages cite, stays.)
 
 ### Block 130, the watchdog
 
+(Corrected: `LoopWatchdog.armed()` is a context manager, so that no disarm comes apart from its arm;
+`FaulthandlerLoopWatchdog` also takes `faulthandler`'s two timer functions, the composition passing the
+module's, so that its own tests watch its calls on a virtual loop, the coverage crediting no test of a
+child process.)
+
 - **`LoopWatchdog`**, a driven port the crawler's lifecycle arms at the start of its run and disarms at its end, as it
   arms the shutdown's bound. **`FaulthandlerLoopWatchdog`** takes its timeout (300 s) and its beat (10 s) as
   parameters, the composition passing them: `faulthandler.dump_traceback_later(timeout, exit=True)`, re-armed at each

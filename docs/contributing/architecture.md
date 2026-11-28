@@ -242,9 +242,9 @@ flowchart TB
 - **`composition/`** (`CrawlerComposition`) charge la config par l'adapter de config, qui contrôle
   les trois fichiers et en liste chaque problème, résout le `node_id` dès `local.db` ouverte, câble
   les adapters concrets qu'elle décrit et donne le `node_id` à chaque étape qui l'écrit, puis lance
-  `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : il annonce le
-  démarrage, réévalue le catalogue si la politique a changé, puis le `Supervisor` fait tourner les
-  `Work` des objets qu'il a fait construire (§10.2).
+  `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
+  garde de sa boucle (§13), il annonce le démarrage, réévalue le catalogue si la politique a changé,
+  puis le `Supervisor` fait tourner les `Work` des objets qu'il a fait construire (§10.2).
 - **`composition/command_line.py`** (`build_command_line`) construit les ports `crawl`,
   `validate-config`, `merge` (le cas d'usage `MergeCatalogs`) et `health` (`CheckHealth`, qui lit
   le `/health` de la webui sur `127.0.0.1` en 2 s au plus) et les passe à la ligne de commande,
@@ -999,7 +999,7 @@ deux fois de suite n'alerte pas.
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
 | Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/amule_client_works.py` (`AmuleClientWorks`, les `Work` sur le client aMule ; `DownloadSteps`, les étapes de téléchargement construites une fois), `composition/webui_restartable.py` (`WebuiRestartableBuilder`, la webui telle que le nœud la construit à chaque redémarrage), `composition/notifier_restartable.py` (`NotifierRestartableBuilder`, le notifieur tel que le nœud le construit à chaque redémarrage) |
-| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`), `domain/crawler_function.py` (`CrawlerFunction`, ce que sert chaque `Work`) |
+| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_loop_watchdog.py` (`FaulthandlerLoopWatchdog`, le chien de garde de sa boucle), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`), `domain/crawler_function.py` (`CrawlerFunction`, ce que sert chaque `Work`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
 | Les `Work` | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un `Work`, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un `Work`), `download_cycle.py` (`DownloadCycle`, un `Work`, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un `Work`), `webui_thread_watch.py` (`WebuiThreadWatch`, un `Work`), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
 | Cas d'usage | `application/use_cases/` : les pages (`summarize_crawl.py`, `describe_*.py`, `list_*.py`, `run_console_query.py`), le contrôle de redémarrage (`request_shutdown.py`), `validate_config.py`, `merge_catalogs.py` |
@@ -1029,6 +1029,17 @@ les deux bases ouvertes : le `start_period` de 30 minutes couvre le premier dém
 catalogue v4, dont la copie et les migrations ont pris 10 minutes sur celui de l'opérateur
 (mesuré le 2026-11-04). Un premier succès y met fin, et les sondes y passent toutes les 30 s
 (`start_interval`).
+
+**Une boucle gelée arrête le crawler.** Une boucle d'événements qui ne tourne plus est la seule
+panne que rien sur elle ne voit, le `Supervisor` et les alertes compris, quand le thread de la
+webui répond toujours. `FaulthandlerLoopWatchdog` (`adapters/driven/faulthandler_loop_watchdog.py`)
+règle le minuteur de `faulthandler` à 5 minutes, la marge des limites de temps, et le règle de
+nouveau toutes les 10 s par un rappel de la boucle elle-même : une boucle gelée le laisse partir,
+et `faulthandler`, depuis un thread à lui, écrit la pile de chaque thread sur stderr, dans le
+journal, puis sort en 1 ; `restart: unless-stopped` relance le crawler. Le `CrawlerLifecycle`
+l'arme pour son run seul, donc après la copie et les migrations du démarrage, qui tiennent la
+boucle des minutes, et le désarme à sa fin, une levée comprise. Sa sortie n'envoie aucune alerte,
+le notifieur étant gelé lui aussi : « node online » suit le redémarrage.
 
 **Un service qui sort sans que s6 l'ait demandé arrête le conteneur.** Le `finish` de chaque
 service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sortie
