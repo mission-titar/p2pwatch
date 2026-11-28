@@ -147,7 +147,7 @@ class _Crawl:
         self.notifier = notifier or FakeNotifier()
         self.fingerprints = FakePolicyFingerprintStore(stored_fingerprint=stored_fingerprint)
         self.logger = FakeLogger()
-        self.catalog_reevaluator_logger = FakeLogger()
+        self.reevaluation = ObservabilityOverFakes()
         self.run_state = FakeRunStateStore()
         self.fake_time = FakeTime()
         self.backoff_state_store = FakeBackoffStateStore()
@@ -202,7 +202,10 @@ class _Crawl:
                 progress_every_files=200,
                 run_state_reader=self.run_state,
                 monotonic_clock=self.fake_time.monotonic,
-                logger=self.catalog_reevaluator_logger,
+                # Its own: the lifecycle's tests count the events of the start alone.
+                observability_dispatcher=self.reevaluation.dispatcher,
+                node_id=_NODE_ID,
+                logger=FakeLogger(),
             ),
             backoff=self.backoff,
             download_enabled=download_enabled,
@@ -299,8 +302,8 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
         "bound armed",
         "watchdog disarmed, 1 event(s) out",
     ]
-    assert crawl.catalog_reevaluator_logger.lines == [
-        LoggedLine(level="info", message="policy unchanged: catalogue re-evaluation skipped")
+    assert crawl.reevaluation.logger.lines == [
+        LoggedLine(level="info", message="Reevaluation: not needed, policy unchanged")
     ]
 
 
@@ -382,8 +385,8 @@ async def test_a_changed_policy_is_re_evaluated_after_the_start(
         "watchdog disarmed, 2 event(s) out",
     ]
     assert crawl.fingerprints.stored_fingerprint == _FINGERPRINT
-    assert crawl.catalog_reevaluator_logger.lines == [
-        LoggedLine(level="info", message="catalogue re-evaluated: 1 files, 1 rows written")
+    assert crawl.reevaluation.logger.lines == [
+        LoggedLine(level="info", message="Reevaluation: 1 files judged, 1 decisions changed")
     ]
 
 

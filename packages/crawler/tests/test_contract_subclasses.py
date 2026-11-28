@@ -24,6 +24,10 @@ _EXEMPTIONS: dict[str, str] = {
     "::FakeBlockingMonotonicClock": "sleeps for good and fails the test on any now, by design",
     "crawler/tests/fakes/adapters/driven/fake_observation_reader.py"
     "::FakeObservationReader": "a stub: its reads return what its test gives it",
+    "crawler/tests/fakes/adapters/driven/fake_buggy_observation_reader.py"
+    "::FakeBuggyObservationReader": "raises a bug reading its test's files' filenames, by design",
+    "crawler/tests/fakes/adapters/driven/fake_raising_catalog_scan_reader.py"
+    "::FakeRaisingCatalogScanReader": "a stub: its scan raises its test's error midway",
     "crawler/tests/fakes/adapters/driven/fake_decision_reader.py"
     "::FakeDecisionReader": "a stub: its candidates are what its test gives it",
     "crawler/tests/fakes/adapters/driven/fake_source_point_store.py"

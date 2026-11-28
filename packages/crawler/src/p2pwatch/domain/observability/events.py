@@ -269,6 +269,21 @@ class CrawlerStarted:
     node_id: NodeId
 
 
+@dataclass(kw_only=True, frozen=True)
+class ReevaluationSummary:
+    # One pass: a file is judged or skipped, by a bug, a refused write or a scan that raised.
+    files_evaluated: int
+    files_skipped: int
+    rows_written: int  # by the file judge, a retraction counting as one
+
+
+@dataclass(kw_only=True, frozen=True)
+class ReevaluationReported:
+    # The startup reevaluation's outcome: its pass, or none when the policy is unchanged.
+    summary: ReevaluationSummary | None
+    node_id: NodeId
+
+
 type Event = (
     SearchExecuted
     | ClientUnreachable
@@ -302,4 +317,5 @@ type Event = (
     | SourceFirstUseful
     | SourceReappeared
     | CrawlerStarted
+    | ReevaluationReported
 )

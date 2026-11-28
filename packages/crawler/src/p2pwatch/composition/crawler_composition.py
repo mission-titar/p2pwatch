@@ -651,6 +651,8 @@ class CrawlerComposition(CrawlerRunner):
                     progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
                     run_state_reader=run_state_store,
                     monotonic_clock=monotonic_clock,
+                    observability_dispatcher=observability_dispatcher,
+                    node_id=node_id,
                     logger=StdlibLogger(CatalogReevaluator.__module__),
                 ),
                 backoff=backoff,

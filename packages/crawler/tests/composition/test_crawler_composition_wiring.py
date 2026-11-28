@@ -275,10 +275,7 @@ async def test_full_mode_catalogues_queues_serves_the_webui_and_metrics_and_stop
         "p2pwatch.application.crawler_lifecycle",
         "crawler started: node_id=wired-node",
     ) in named_messages
-    assert (
-        "p2pwatch.application.steps.catalog_reevaluator",
-        "catalogue re-evaluated: 0 files, 0 rows written",
-    ) in named_messages
+    assert "Reevaluation: 0 files judged, 0 decisions changed" in caplog.messages
     assert (
         "p2pwatch.application.steps.download_decider",
         f"candidate file={_HASH} queued for download",
@@ -737,15 +734,11 @@ async def test_a_restart_re_evaluates_the_catalogue_only_once_a_policy_file_chan
         targets_path.write_text(f"{_TARGET_062A}# edited\n", encoding="utf-8")
         await _crawl_until_a_search_is_read(config_path, targets_path=targets_path)
 
-    reevaluations = [
-        message
-        for message in caplog.messages
-        if message.startswith(("catalogue re-evaluated", "policy unchanged"))
-    ]
+    reevaluations = [message for message in caplog.messages if message.startswith("Reevaluation")]
     assert reevaluations == [
-        "catalogue re-evaluated: 0 files, 0 rows written",
-        "policy unchanged: catalogue re-evaluation skipped",
-        "catalogue re-evaluated: 0 files, 0 rows written",
+        "Reevaluation: 0 files judged, 0 decisions changed",
+        "Reevaluation: not needed, policy unchanged",
+        "Reevaluation: 0 files judged, 0 decisions changed",
     ]
 
 

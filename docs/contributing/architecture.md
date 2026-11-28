@@ -243,8 +243,9 @@ flowchart TB
   les trois fichiers et en liste chaque problème, résout le `node_id` dès `local.db` ouverte, câble
   les adapters concrets qu'elle décrit et donne le `node_id` à chaque étape qui l'écrit, puis lance
   `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
-  garde de sa boucle (§13), il annonce le démarrage, réévalue le catalogue si la politique a changé,
-  puis le `Supervisor` fait tourner les `Work` des objets qu'il a fait construire (§10.2).
+  garde de sa boucle (§13), il annonce le démarrage, réévalue le catalogue si la politique a changé
+  depuis la dernière passe qui n'a sauté aucun fichier, et notifie ce qu'il a fait, puis le
+  `Supervisor` fait tourner les `Work` des objets qu'il a fait construire (§10.2).
 - **`composition/command_line.py`** (`build_command_line`) construit les ports `crawl`,
   `validate-config`, `merge` (le cas d'usage `MergeCatalogs`) et `health` (`CheckHealth`, qui lit
   le `/health` de la webui sur `127.0.0.1` en 2 s au plus) et les passe à la ligne de commande,
