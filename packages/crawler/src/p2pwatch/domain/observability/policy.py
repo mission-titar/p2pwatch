@@ -46,6 +46,7 @@ from p2pwatch.domain.observability.events import (
     NotificationsNotSaved,
     NotificationsSavedAgain,
     ObservationRecorded,
+    ReevaluationReported,
     SearchesAcceptedAgain,
     SearchesRefused,
     SearchExecuted,
@@ -288,6 +289,24 @@ def _plan_source(
             filename=event.filename,
             node_id=event.node_id,
         ),
+    )
+
+
+def _plan_reevaluation(event: ReevaluationReported) -> ObservabilityPlan:
+    summary = event.summary
+    if summary is None:
+        message = "Reevaluation: not needed, policy unchanged"
+        return _relayed(Severity.INFO, message=message, node_id=event.node_id)
+    changed = f"{summary.rows_written} decisions changed"
+    if summary.files_skipped == 0:
+        message = f"Reevaluation: {summary.files_evaluated} files judged, {changed}"
+        return _relayed(Severity.INFO, message=message, node_id=event.node_id)
+    files = summary.files_evaluated + summary.files_skipped
+    return _relayed(
+        Severity.WARNING,
+        message=f"Reevaluation: {summary.files_evaluated} of {files} files judged, {changed}, "
+        f"{summary.files_skipped} skipped (their decisions may be stale)",
+        node_id=event.node_id,
     )
 
 
@@ -536,5 +555,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 node_id=event.node_id,
                 node_metrics=(GaugeSetting(gauge=NodeGauge.CRAWLER_UP, labels=None, value=1.0),),
             )
+        case ReevaluationReported():
+            return _plan_reevaluation(event)
         case _:  # pragma: no cover
             assert_never(event)

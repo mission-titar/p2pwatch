@@ -398,6 +398,28 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
+        ev.ReevaluationReported(summary=None, node_id=_NODE_ID),
+        _relayed(Severity.INFO, message="Reevaluation: not needed, policy unchanged"),
+    ),
+    (
+        ev.ReevaluationReported(
+            summary=ev.ReevaluationSummary(files_evaluated=2162, files_skipped=0, rows_written=29),
+            node_id=_NODE_ID,
+        ),
+        _relayed(Severity.INFO, message="Reevaluation: 2162 files judged, 29 decisions changed"),
+    ),
+    (
+        ev.ReevaluationReported(
+            summary=ev.ReevaluationSummary(files_evaluated=2159, files_skipped=3, rows_written=29),
+            node_id=_NODE_ID,
+        ),
+        _relayed(
+            Severity.WARNING,
+            message="Reevaluation: 2159 of 2162 files judged, 29 decisions changed, 3 skipped "
+            "(their decisions may be stale)",
+        ),
+    ),
+    (
         ev.SourceFirstUseful(
             source=_SOURCE,
             source_name="AnimuseeFMR",

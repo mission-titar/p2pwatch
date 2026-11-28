@@ -435,6 +435,11 @@ notification does.)
 
 ### Block 160, the reevaluation
 
+(Corrected: `ReevaluationSummary` moves to `events.py`, since `ReevaluationReported` carries it, `None` when the
+policy is unchanged; the notification's log line, under the dispatcher's logger, replaces the reevaluator's own
+`policy unchanged: catalogue re-evaluation skipped` and `catalogue re-evaluated: N files, M rows written`; a scan's
+raise is logged in one line, with its trace when it is a bug.)
+
 - **`CatalogReevaluator`**: each file under its own `try`; `ExpectedError` skips the file with a line, any other
   exception with its trace for the first, a line for each next; a raise from the scan ends the pass, the files not
   reached counted as skipped; `ReevaluationSummary` gains `files_skipped`; the fingerprint stored only when it is 0;

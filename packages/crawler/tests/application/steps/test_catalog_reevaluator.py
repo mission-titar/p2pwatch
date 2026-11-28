@@ -1,4 +1,5 @@
-"""A changed policy re-judges every catalogued file at the start, then stores its fingerprint.
+"""A changed policy re-judges every catalogued file at the start, then stores its fingerprint
+unless a file was skipped, and notifies what the pass did.
 
 Real engine and SQLite stores, the real file judge and dispatch step over fakes. Each file under
 test is seeded through ``observation_store.record_observation`` so the scan reaches it.
@@ -18,6 +19,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import Sq
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
+from p2pwatch.application.ports.driven.catalog_scan_reader import CatalogScanReader
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.domain.file_key import FileKey, Network
@@ -26,11 +28,18 @@ from p2pwatch.domain.identifiers import Keyword, NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import DecisionRecord, MatchingEngine, to_record
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
+from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.store_error import StoreError
 from p2pwatch.domain.wake_subject import WakeSubject
+from tests.fakes.adapters.driven.fake_buggy_observation_reader import FakeBuggyObservationReader
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_policy_fingerprint_store import FakePolicyFingerprintStore
+from tests.fakes.adapters.driven.fake_raising_catalog_scan_reader import (
+    FakeRaisingCatalogScanReader,
+)
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
@@ -49,31 +58,44 @@ _CAT_NAME = "keroro something.avi"
 _MULTI_NAME = "Keroro 062 teletoon.avi"  # → 062A + 062B download (post-fan-out)
 
 
+def _report(severity: Severity, *, message: str) -> tuple[Audience, Notification]:
+    return (
+        Audience.OPERATIONS,
+        RelayedLogLine(message=message, severity=severity, node_id=_NODE_ID),
+    )
+
+
 class _Reevaluation:
-    """A ``CatalogReevaluator`` over the real stores, its outputs landing in fakes."""
+    """A ``CatalogReevaluator`` over the real stores, its outputs landing in fakes: the file
+    judge's events in ``observability``, the pass's in ``reports``."""
 
     def __init__(
         self,
         observation_store: SqliteObservationStore,
         *,
         decision_store: SqliteDecisionStore,
-        catalog_scan_reader: SqliteCatalogScanReader,
+        catalog_scan_reader: CatalogScanReader,
         engine: MatchingEngine,
         wall_clock: FakeWallClock,
         stored_fingerprint: str | None = "policy-1",
         progress_every_files: int = 200,
+        buggy_files: frozenset[str] = frozenset(),
     ) -> None:
         self.fingerprints = FakePolicyFingerprintStore(stored_fingerprint=stored_fingerprint)
         self.observability = ObservabilityOverFakes()
+        self.reports = ObservabilityOverFakes()
         self.waker = FakeWaker()
         self.logger = FakeLogger()
         self.run_state = FakeRunStateStore()
+        self.observation_reader = FakeBuggyObservationReader(
+            observation_store, buggy_files=buggy_files
+        )
         self.catalog_reevaluator = CatalogReevaluator(
             policy_fingerprint=_FINGERPRINT,
             policy_fingerprint_reader=self.fingerprints,
             policy_fingerprint_writer=self.fingerprints,
             file_judge=FileJudge(
-                observation_reader=observation_store,
+                observation_reader=self.observation_reader,
                 decision_writer=decision_store,
                 decision_reader=decision_store,
                 engine=engine,
@@ -86,6 +108,8 @@ class _Reevaluation:
             progress_every_files=progress_every_files,
             run_state_reader=self.run_state,
             monotonic_clock=FakeTime().monotonic,
+            observability_dispatcher=self.reports.dispatcher,
+            node_id=_NODE_ID,
             logger=self.logger,
         )
 
@@ -131,8 +155,8 @@ async def test_an_unchanged_policy_skips_the_re_evaluation(
 
     await reevaluation.run()
 
-    assert reevaluation.logger.lines == [
-        LoggedLine(level="info", message="policy unchanged: catalogue re-evaluation skipped")
+    assert reevaluation.reports.notifications == [
+        _report(Severity.INFO, message="Reevaluation: not needed, policy unchanged")
     ]
     assert decision_tiers(catalog_connection) == []
     assert reevaluation.fingerprints.set_calls == []
@@ -158,8 +182,8 @@ async def test_without_a_stored_fingerprint_the_catalog_is_re_evaluated_then_it_
 
     await reevaluation.run()
 
-    assert reevaluation.logger.lines == [
-        LoggedLine(level="info", message="catalogue re-evaluated: 0 files, 0 rows written")
+    assert reevaluation.reports.notifications == [
+        _report(Severity.INFO, message="Reevaluation: 0 files judged, 0 decisions changed")
     ]
     assert reevaluation.fingerprints.set_calls == [_FINGERPRINT]
     assert reevaluation.observability.logger.lines == []
@@ -167,7 +191,7 @@ async def test_without_a_stored_fingerprint_the_catalog_is_re_evaluated_then_it_
 
 
 @pytest.mark.asyncio
-async def test_a_failing_scan_propagates_and_leaves_the_fingerprint_unstored(
+async def test_a_catalog_unreadable_before_any_file_fails_the_pass_unfingerprinted(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -189,6 +213,7 @@ async def test_a_failing_scan_propagates_and_leaves_the_fingerprint_unstored(
         await reevaluation.run()
 
     assert reevaluation.fingerprints.set_calls == []
+    assert reevaluation.reports.notifications == []
 
 
 @pytest.mark.asyncio
@@ -226,8 +251,8 @@ async def test_two_changed_rows_are_all_evaluated_and_written(
 
     await reevaluation.run()
 
-    assert reevaluation.logger.lines == [
-        LoggedLine(level="info", message="catalogue re-evaluated: 2 files, 2 rows written")
+    assert reevaluation.reports.notifications == [
+        _report(Severity.INFO, message="Reevaluation: 2 files judged, 2 decisions changed")
     ]
     assert reevaluation.fingerprints.set_calls == [_FINGERPRINT]
     tiers = dict(decision_tiers(catalog_connection))
@@ -285,8 +310,8 @@ async def test_unchanged_row_is_evaluated_but_not_written(
 
     await reevaluation.run()
 
-    assert reevaluation.logger.lines == [
-        LoggedLine(level="info", message="catalogue re-evaluated: 1 files, 0 rows written")
+    assert reevaluation.reports.notifications == [
+        _report(Severity.INFO, message="Reevaluation: 1 files judged, 0 decisions changed")
     ]
     assert count_decisions(catalog_connection) == 1
     assert reevaluation.observability.logger.lines == []
@@ -294,7 +319,7 @@ async def test_unchanged_row_is_evaluated_but_not_written(
 
 
 @pytest.mark.asyncio
-async def test_store_error_on_one_row_is_absorbed_and_sweep_continues(
+async def test_a_refused_write_on_one_file_skips_it_in_one_line_and_the_pass_runs_again(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -339,13 +364,20 @@ async def test_store_error_on_one_row_is_absorbed_and_sweep_continues(
         decision_store.read_latest_decisions(FileKey(network=Network.ED2K, native_id=_HASH_DL))
         == {}
     )
-    assert reevaluation.logger.lines == [
+    assert reevaluation.logger.lines == [  # no trace: a refused write is no bug
         LoggedLine(
             level="error",
-            message=f"persistence failed on file=ed2k:{_HASH_DL} (injected failure):"
-            " re-evaluation skipped, sweep continues",
-        ),
-        LoggedLine(level="info", message="catalogue re-evaluated: 2 files, 1 rows written"),
+            message=f"re-evaluation failed on file=ed2k:{_HASH_DL} (injected failure):"
+            " file skipped, the pass goes on",
+        )
+    ]
+    assert reevaluation.fingerprints.set_calls == []  # the pass runs again at the next start
+    assert reevaluation.reports.notifications == [
+        _report(
+            Severity.WARNING,
+            message="Reevaluation: 1 of 2 files judged, 1 decisions changed, 1 skipped"
+            " (their decisions may be stale)",
+        )
     ]
 
 
@@ -389,8 +421,8 @@ async def test_backfill_retracts_a_legacy_arbitrary_target_row(
 
     await reevaluation.run()
 
-    assert reevaluation.logger.lines == [  # 062A + 062B + retract 001A
-        LoggedLine(level="info", message="catalogue re-evaluated: 1 files, 3 rows written")
+    assert reevaluation.reports.notifications == [  # 062A + 062B + retract 001A
+        _report(Severity.INFO, message="Reevaluation: 1 files judged, 3 decisions changed")
     ]
     assert decision_store.read_latest_decisions(
         FileKey(network=Network.ED2K, native_id=_HASH_MULTI)
@@ -443,8 +475,8 @@ async def test_backfill_ignores_the_legacy_empty_sentinel(
 
     await reevaluation.run()
 
-    assert reevaluation.logger.lines == [  # only 062A + 062B; "" untouched
-        LoggedLine(level="info", message="catalogue re-evaluated: 1 files, 2 rows written")
+    assert reevaluation.reports.notifications == [  # only 062A + 062B; "" untouched
+        _report(Severity.INFO, message="Reevaluation: 1 files judged, 2 decisions changed")
     ]
     assert set(
         decision_store.read_latest_decisions(FileKey(network=Network.ED2K, native_id=_HASH_MULTI))
@@ -493,8 +525,8 @@ async def test_backfill_judges_a_hash_on_all_its_names_not_only_the_latest(
 
     await reevaluation.run()
 
-    assert reevaluation.logger.lines == [
-        LoggedLine(level="info", message="catalogue re-evaluated: 1 files, 1 rows written")
+    assert reevaluation.reports.notifications == [
+        _report(Severity.INFO, message="Reevaluation: 1 files judged, 1 decisions changed")
     ]
     assert decision_store.read_latest_decisions(
         FileKey(network=Network.ED2K, native_id=_HASH_DL)
@@ -547,8 +579,7 @@ async def test_progress_is_logged_at_each_multiple_of_the_cadence_only(
     await reevaluation.run()
 
     assert reevaluation.logger.lines == [
-        LoggedLine(level="info", message="catalogue re-evaluation: 2/3 files, 2 rows written"),
-        LoggedLine(level="info", message="catalogue re-evaluated: 3 files, 2 rows written"),
+        LoggedLine(level="info", message="catalogue re-evaluation: 2/3 files, 2 rows written")
     ]
 
 
@@ -595,3 +626,115 @@ async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_un
     ]
     assert reevaluation.fingerprints.read_policy_fingerprint() == "policy-1"
     assert count_decisions(catalog_connection) == 0
+    assert reevaluation.reports.notifications == []
+
+
+def _record_three_files(
+    observation_store: SqliteObservationStore, *, wall_clock: FakeWallClock
+) -> None:
+    """Three files, scanned in this order: ``_HASH_DL``, ``_HASH_CAT``, ``_HASH_MULTI``."""
+    for native_id, filename in (
+        (_HASH_DL, _DL_NAME),
+        (_HASH_CAT, _CAT_NAME),
+        (_HASH_MULTI, _MULTI_NAME),
+    ):
+        observation_store.record_observation(
+            FileObservation(
+                reported_file=_reported_file(native_id, filename=filename),
+                observed_at=wall_clock.now(),
+                node_id=_NODE_ID,
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_bug_on_a_file_skips_it_alone_its_trace_logged_for_the_first_bug_only(
+    *,
+    observation_store: SqliteObservationStore,
+    catalog_scan_reader: SqliteCatalogScanReader,
+    decision_store: SqliteDecisionStore,
+    catalog_connection: sqlite3.Connection,
+    engine: MatchingEngine,
+    wall_clock: FakeWallClock,
+) -> None:
+    _record_three_files(observation_store, wall_clock=wall_clock)
+    reevaluation = _Reevaluation(
+        observation_store,
+        decision_store=decision_store,
+        catalog_scan_reader=catalog_scan_reader,
+        engine=engine,
+        wall_clock=wall_clock,
+        buggy_files=frozenset({_HASH_DL, _HASH_MULTI}),
+    )
+
+    await reevaluation.run()
+
+    assert decision_tiers(catalog_connection) == [(_HASH_CAT, "catalog")]
+    assert reevaluation.logger.lines == [
+        LoggedLine(
+            level="error",
+            message=f"bug on file=ed2k:{_HASH_DL} (RuntimeError('bug on 31d6')): file skipped,"
+            " the pass goes on",
+            error=reevaluation.observation_reader.bugs[0],  # its trace
+        ),
+        LoggedLine(
+            level="error",
+            message=f"bug on file=ed2k:{_HASH_MULTI} (RuntimeError('bug on dddd')): file skipped,"
+            " the pass goes on",
+        ),
+    ]
+    assert reevaluation.fingerprints.set_calls == []  # the pass runs again at the next start
+    assert reevaluation.reports.notifications == [
+        _report(
+            Severity.WARNING,
+            message="Reevaluation: 1 of 3 files judged, 1 decisions changed, 2 skipped"
+            " (their decisions may be stale)",
+        )
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "traced"),
+    [(StoreError("a stored value cannot be read"), False), (RuntimeError("mapping bug"), True)],
+    ids=["refused", "bug"],
+)
+async def test_a_scan_raising_after_two_files_ends_the_pass_the_file_left_skipped(
+    *,
+    observation_store: SqliteObservationStore,
+    catalog_scan_reader: SqliteCatalogScanReader,
+    decision_store: SqliteDecisionStore,
+    catalog_connection: sqlite3.Connection,
+    engine: MatchingEngine,
+    wall_clock: FakeWallClock,
+    error: Exception,
+    traced: bool,
+) -> None:
+    _record_three_files(observation_store, wall_clock=wall_clock)
+    reevaluation = _Reevaluation(
+        observation_store,
+        decision_store=decision_store,
+        catalog_scan_reader=FakeRaisingCatalogScanReader(catalog_scan_reader, files=2, error=error),
+        engine=engine,
+        wall_clock=wall_clock,
+    )
+
+    await reevaluation.run()
+
+    assert dict(decision_tiers(catalog_connection)) == {_HASH_DL: "download", _HASH_CAT: "catalog"}
+    assert reevaluation.logger.lines == [
+        LoggedLine(
+            level="error",
+            message=f"catalogue re-evaluation: the scan failed at 2/3 files ({error}): the 1 left"
+            " skipped",
+            error=error if traced else None,
+        )
+    ]
+    assert reevaluation.fingerprints.set_calls == []
+    assert reevaluation.reports.notifications == [
+        _report(
+            Severity.WARNING,
+            message="Reevaluation: 2 of 3 files judged, 2 decisions changed, 1 skipped"
+            " (their decisions may be stale)",
+        )
+    ]
