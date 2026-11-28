@@ -5,7 +5,7 @@ Docker + docker compose v2 required. Brings up the TWO services of tests/smoke/c
 the core `p2pwatch` and the aMule container `ed2k`, and asserts the WIRING, NO real download
 (amuled has neither an eD2k server nor a VPN):
   1. `docker compose build` succeeds (both images build).
-  2. both containers run, `ed2k` turns `healthy`, the core reaches amuleapi at `ed2k:4711` and
+  2. both containers run and turn `healthy`, the core reaches amuleapi at `ed2k:4711` and
      shows its first reading of `amuled` on the dashboard, and writes data/ as PUID.
   3. deploy/'s layout renders with `docker compose config`, in both variants.
   4. port-sync stays down with PORT_SYNC unset; started against a stand-in for gluetun, it
@@ -228,11 +228,9 @@ _WEBUI_HEALTH_FROM_ED2K = (
     f"import urllib.request;print(urllib.request.urlopen('http://{_CORE}:8080/health').status)"
 )
 
-# The node metrics on the webui's port: "200 True" once the crawler has started.
-_METRICS_SHOW_THE_CRAWLER_UP = (
-    "import urllib.request;"
-    "response = urllib.request.urlopen('http://localhost:8080/metrics');"
-    "print(response.status, 'p2pwatch_crawler_up 1.0' in response.read().decode().splitlines())"
+# The node metrics on the webui's port.
+_METRICS_ON_8080 = (
+    "import urllib.request;print(urllib.request.urlopen('http://localhost:8080/metrics').status)"
 )
 # No second HTTP server: the 4.x metrics port refuses the connection.
 _NO_METRICS_SERVER_ON_9090 = (
@@ -332,11 +330,15 @@ def test_the_two_containers_work_together(project_files: tuple[Path, ...]) -> No
         files=project_files,
     )
     _wait_for(
+        f"{_CORE} health",
+        probe=lambda: _ps_field(_CORE, field="Health", files=project_files),
+        target="healthy",
+        files=project_files,
+    )
+    _wait_for(
         "node metrics on 8080",
-        probe=lambda: _exec(
-            _CORE, "python", "-c", _METRICS_SHOW_THE_CRAWLER_UP, files=project_files
-        ),
-        target="200 True",
+        probe=lambda: _exec(_CORE, "python", "-c", _METRICS_ON_8080, files=project_files),
+        target="200",
         files=project_files,
     )
     assert _exec(_CORE, "python", "-c", _NO_METRICS_SERVER_ON_9090, files=project_files) == "True"
@@ -644,6 +646,15 @@ def test_the_deploy_layout_renders(*, variant: str, tmp_path: Path) -> None:
     # A dead service restarts the container through this policy alone: the smoke sets none.
     assert ed2k["restart"] == "unless-stopped"
     assert ed2k["healthcheck"]["test"] == ["CMD", "python", "-m", "p2pwatch_amule", "health"]
+    # 30 min: above the 10 min of a first start upgrading a v4 catalog, before the webui serves.
+    assert core.get("healthcheck") == {
+        "test": ["CMD", "python", "-m", "p2pwatch", "health"],
+        "interval": "30s",
+        "timeout": "3s",
+        "retries": 3,
+        "start_period": "30m0s",
+        "start_interval": "30s",
+    }
 
     if variant == "direct":
         assert set(services) == {_CORE, _AMULE}

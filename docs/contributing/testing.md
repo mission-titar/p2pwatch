@@ -270,8 +270,9 @@ contenu n'est jamais téléchargé** (amuled n'a ni serveur eD2k ni VPN ; seule 
 sollicitée). Six choses :
 
 1. `docker compose build` réussit (les deux images se construisent) ;
-2. les deux conteneurs tournent, `ed2k` devient **`healthy`** (amuleapi répond), le cœur joint
-   amuleapi à `ed2k:4711`, sa webui répond à `/health` et son tableau de bord montre une lecture
+2. les deux conteneurs tournent et deviennent **`healthy`** (amuleapi répond ; la webui du cœur
+   répond `200` à `/health`), le cœur joint amuleapi à `ed2k:4711`, sa webui répond depuis `ed2k`
+   et son tableau de bord montre une lecture
    d'`amuled` (interrogés via `docker compose exec`, donc aucun port hôte n'est nécessaire), et
    `data/catalog.db` appartient à `PUID`, lu dans le conteneur ;
 3. le port-sync reste arrêté sans `PORT_SYNC` (`false false false` pour `up`, `wantedup` et

@@ -47,6 +47,14 @@ services:
     mem_limit: 2g
     environment:
       AMULE_API_PASSWORD: ${AMULE_API_PASSWORD:?}
+    # deploy/compose.yml's healthcheck, checked every 5 s.
+    healthcheck:
+      test: ["CMD", "python", "-m", "p2pwatch", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30m
+      start_interval: 5s
     volumes:
       - ./tests/smoke/crawler.yml:/app/config/crawler.yml:ro
       - ./tests/smoke/targets.yml:/app/config/targets.yml:ro

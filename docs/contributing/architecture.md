@@ -1014,12 +1014,21 @@ deux fois de suite n'alerte pas.
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/command_line.py` (`build_command_line`) ; le one-shot : la ligne de commande appelle le port `ContainerBooter`, implémenté par la composition `composition/boot_composition.py` (`BootComposition`), qui lit les variables puis lance le cas d'usage `application/use_cases/boot_container.py` ; le port-sync : la ligne de commande appelle le port `PortSyncLoopRunner`, implémenté par la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui assemble `application/port_sync_lifecycle.py`) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |
 
-## 13. Le healthcheck interroge amuleapi ; un service mort arrête le conteneur
+## 13. Les healthchecks ; un service mort arrête le conteneur
 
 Le healthcheck d'`ed2k` lance `python -m p2pwatch_amule health`, sain quand
 `GET http://127.0.0.1:4711/api/v1/health` répond `200` avec `ec_connected` vrai : quand le crawler
 peut piloter aMule. Avant sa connexion EC à amuled, amuleapi n'écoute pas : un refus est l'état
 normal du démarrage, que couvre `start_period`.
+
+Celui du cœur lance `python -m p2pwatch health`, sain quand le `/health` de sa webui répond `200`
+en 2 s, sous les 3 s de son `timeout` : `503` tant qu'un objet reste non réparé (§10.2), le seul
+état durable qu'un redémarrage du crawler puisse réparer, chaque panne ayant son alerte. Une webui
+qui ne répond plus le fait échouer aussi, rien d'autre ne la voyant. La webui ne sert qu'une fois
+les deux bases ouvertes : le `start_period` de 30 minutes couvre le premier démarrage sur un
+catalogue v4, dont la copie et les migrations ont pris 10 minutes sur celui de l'opérateur
+(mesuré le 2026-11-04). Un premier succès y met fin, et les sondes y passent toutes les 30 s
+(`start_interval`).
 
 **Un service qui sort sans que s6 l'ait demandé arrête le conteneur.** Le `finish` de chaque
 service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sortie
@@ -1029,8 +1038,8 @@ service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sort
 `s6-svc -d` laissent `wantedup` à `false` et n'arrêtent que ce qu'ils visent. Une sonde autour de
 `s6-svstat` teste ce qu'il imprime, jamais son code de retour, qui vaut 0 pour un service arrêté.
 
-**Ce que `unhealthy` signifie, et ne signifie pas.** amuleapi n'est pas un service s6 mais l'enfant
-d'amuled : tombé seul, il fait passer `ed2k` `unhealthy`, et rien ne le relance, Docker ne relançant
-pas un conteneur `unhealthy` ; `docker compose restart ed2k` le ramène. Le cœur n'a pas de healthcheck : Docker le relance déjà
-après toute sortie, et l'état d'amuled qu'un healthcheck lui aurait fait rapporter, sa boucle de
-statut le rapporte et l'alerte.
+**Ce que `unhealthy` signifie, et ne signifie pas.** Docker ne relance pas un conteneur
+`unhealthy` : l'état est pour le `docker compose ps` de l'opérateur. amuleapi n'est pas un service
+s6 mais l'enfant d'amuled : tombé seul, il fait passer `ed2k` `unhealthy`, et rien ne le relance ;
+`docker compose restart ed2k` le ramène. Le cœur `unhealthy` tient un objet non réparé, que nomme
+son alerte, ou une webui qui ne répond plus : `docker compose restart p2pwatch` renouvelle les deux.
