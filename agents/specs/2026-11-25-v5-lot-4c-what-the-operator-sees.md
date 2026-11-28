@@ -167,7 +167,7 @@ candidate.
 | 165 | `refactor/policy-fingerprint-removed` | every start reevaluating, the fingerprint's store removed (Corrected: added) | 343 lines, 18 files (measured) |
 | 167 | `refactor/policy-fingerprint-computation-removed` | the fingerprint's computation and table removed (Corrected: cut out of 165) | 192 lines, 15 files (measured) |
 | 170 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | 43 lines, 11 files (Corrected: measured) |
-| 180 | `docs/lot-4c-wrap` | closing block | |
+| 180 | `docs/lot-4c-wrap` | closing block | 201 lines, 26 files (Corrected: measured, kept whole past the file bound by the operator's decision, 2026-11-28, one operation semantically) |
 
 One stack from `main`. Every rule alerts (10 to 40) before the node's health keeps the alerts (60), which `/health`
 (70) and the Node page (80) read; the stalls and the healthcheck come next, the five independent pieces last. How the
