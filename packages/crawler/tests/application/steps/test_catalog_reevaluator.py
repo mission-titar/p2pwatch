@@ -356,7 +356,7 @@ async def test_a_refused_write_on_one_file_skips_it_in_one_line_and_the_pass_run
     assert reevaluation.logger.lines == [  # no trace: a refused write is no bug
         LoggedLine(
             level="error",
-            message=f"re-evaluation failed on file=ed2k:{_HASH_DL} (injected failure):"
+            message=f"reevaluation failed on file=ed2k:{_HASH_DL} (injected failure):"
             " file skipped, the pass goes on",
         )
     ]
@@ -567,7 +567,7 @@ async def test_progress_is_logged_at_each_multiple_of_the_cadence_only(
     await reevaluation.run()
 
     assert reevaluation.logger.lines == [
-        LoggedLine(level="info", message="catalogue re-evaluation: 2/3 files, 2 rows written")
+        LoggedLine(level="info", message="reevaluation: 2/3 files, 2 rows written")
     ]
 
 
@@ -608,7 +608,7 @@ async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_un
     assert reevaluation.logger.lines == [
         LoggedLine(
             level="info",
-            message="catalogue re-evaluation stopped by the shutdown at 0/2 files: the pass "
+            message="reevaluation stopped by the shutdown at 0/2 files: the pass "
             "runs again at the next start",
         )
     ]
@@ -711,8 +711,7 @@ async def test_a_scan_raising_after_two_files_ends_the_pass_the_file_left_skippe
     assert reevaluation.logger.lines == [
         LoggedLine(
             level="error",
-            message=f"catalogue re-evaluation: the scan failed at 2/3 files ({error}): the 1 left"
-            " skipped",
+            message=f"reevaluation: the scan failed at 2/3 files ({error}): the 1 left skipped",
             error=error if traced else None,
         )
     ]
