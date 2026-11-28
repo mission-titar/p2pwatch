@@ -757,12 +757,12 @@ async def test_a_re_evaluation_logs_its_progress_under_its_module_s_name(
 
     assert (
         "p2pwatch.application.steps.catalog_reevaluator",
-        "catalogue re-evaluation: 200/200 files, 0 rows written",
+        "reevaluation: 200/200 files, 0 rows written",
     ) in [(record.name, record.getMessage()) for record in caplog.records]
 
 
 _STOPPED_PASS = re.compile(
-    r"^catalogue re-evaluation stopped by the shutdown at (\d+)/400 files: the pass runs again at"
+    r"^reevaluation stopped by the shutdown at (\d+)/400 files: the pass runs again at"
     r" the next start$"
 )
 
@@ -783,7 +783,7 @@ async def test_a_sigterm_during_a_re_evaluation_stops_its_pass_and_the_run_at_on
     targets_path.write_text(_TARGET_062A, encoding="utf-8")
     reevaluator_logger = logging.getLogger(CatalogReevaluator.__module__)
     sigterm = _SigtermAtRecord(
-        "catalogue re-evaluation: 200/400 files, 0 rows written",
+        "reevaluation: 200/400 files, 0 rows written",
         default_handler=signal.getsignal(signal.SIGTERM),
     )
     reevaluator_logger.addHandler(sigterm)

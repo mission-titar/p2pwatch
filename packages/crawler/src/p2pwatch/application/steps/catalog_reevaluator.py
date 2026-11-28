@@ -13,8 +13,8 @@ from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import ReevaluationReported, ReevaluationSummary
 
-_SCAN_FAILED = "catalogue re-evaluation: the scan failed at %d/%d files (%s): the %d left skipped"
-_FILE_FAILED = "re-evaluation failed on file=%s:%s (%s): file skipped, the pass goes on"
+_SCAN_FAILED = "reevaluation: the scan failed at %d/%d files (%s): the %d left skipped"
+_FILE_FAILED = "reevaluation failed on file=%s:%s (%s): file skipped, the pass goes on"
 _FILE_BUG = "bug on file=%s:%s (%r): file skipped, the pass goes on"
 
 
@@ -81,7 +81,7 @@ class CatalogReevaluator:
             await self._monotonic_clock.sleep(timedelta(0))
             if self._run_state_reader.is_shutdown_requested():
                 self._logger.info(
-                    "catalogue re-evaluation stopped by the shutdown at %d/%d files: the pass "
+                    "reevaluation stopped by the shutdown at %d/%d files: the pass "
                     "runs again at the next start",
                     files_reached,
                     total,
@@ -107,7 +107,7 @@ class CatalogReevaluator:
                 files_evaluated += 1
             if files_reached % self._progress_every_files == 0:
                 self._logger.info(
-                    "catalogue re-evaluation: %d/%d files, %d rows written",
+                    "reevaluation: %d/%d files, %d rows written",
                     files_reached,
                     total,
                     rows_written,
