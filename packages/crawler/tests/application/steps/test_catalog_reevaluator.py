@@ -1,5 +1,5 @@
-"""A changed policy re-judges every catalogued file at the start, then stores its fingerprint
-unless a file was skipped, and notifies what the pass did.
+"""Each start re-judges every catalogued file, skipping one it fails on, and notifies what the
+pass did.
 
 Real engine and SQLite stores, the real file judge and dispatch step over fakes. Each file under
 test is seeded through ``observation_store.record_observation`` so the scan reaches it.
@@ -36,7 +36,6 @@ from p2pwatch.domain.store_error import StoreError
 from p2pwatch.domain.wake_subject import WakeSubject
 from tests.fakes.adapters.driven.fake_buggy_observation_reader import FakeBuggyObservationReader
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
-from tests.fakes.adapters.driven.fake_policy_fingerprint_store import FakePolicyFingerprintStore
 from tests.fakes.adapters.driven.fake_raising_catalog_scan_reader import (
     FakeRaisingCatalogScanReader,
 )
@@ -49,7 +48,6 @@ from tests.support.application.steps.observability_dispatcher import Observabili
 from tests.support.catalog_rows import count_decisions, decision_node_ids, decision_tiers
 
 _NODE_ID = NodeId("n1")
-_FINGERPRINT = "policy-2"
 _HASH_DL = "31d6cfe0d16ae931b73c59d7e0c089c0"
 _HASH_CAT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 _HASH_MULTI = "dddddddddddddddddddddddddddddddd"
@@ -77,11 +75,9 @@ class _Reevaluation:
         catalog_scan_reader: CatalogScanReader,
         engine: MatchingEngine,
         wall_clock: FakeWallClock,
-        stored_fingerprint: str | None = "policy-1",
         progress_every_files: int = 200,
         buggy_files: frozenset[str] = frozenset(),
     ) -> None:
-        self.fingerprints = FakePolicyFingerprintStore(stored_fingerprint=stored_fingerprint)
         self.observability = ObservabilityOverFakes()
         self.reports = ObservabilityOverFakes()
         self.waker = FakeWaker()
@@ -91,9 +87,6 @@ class _Reevaluation:
             observation_store, buggy_files=buggy_files
         )
         self.catalog_reevaluator = CatalogReevaluator(
-            policy_fingerprint=_FINGERPRINT,
-            policy_fingerprint_reader=self.fingerprints,
-            policy_fingerprint_writer=self.fingerprints,
             file_judge=FileJudge(
                 observation_reader=self.observation_reader,
                 decision_writer=decision_store,
@@ -114,7 +107,7 @@ class _Reevaluation:
         )
 
     async def run(self) -> None:
-        await self.catalog_reevaluator.reevaluate_if_policy_changed()
+        await self.catalog_reevaluator.reevaluate()
 
 
 def _reported_file(native_id: str, *, filename: str) -> ReportedFile:
@@ -128,7 +121,7 @@ def _reported_file(native_id: str, *, filename: str) -> ReportedFile:
 
 
 @pytest.mark.asyncio
-async def test_an_unchanged_policy_skips_the_re_evaluation(
+async def test_each_start_runs_the_pass_the_second_with_the_same_policy_writing_nothing(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -150,20 +143,20 @@ async def test_an_unchanged_policy_skips_the_re_evaluation(
         catalog_scan_reader=catalog_scan_reader,
         engine=engine,
         wall_clock=wall_clock,
-        stored_fingerprint=_FINGERPRINT,
     )
 
     await reevaluation.run()
+    await reevaluation.run()
 
     assert reevaluation.reports.notifications == [
-        _report(Severity.INFO, message="Reevaluation: not needed, policy unchanged")
+        _report(Severity.INFO, message="Reevaluation: 1 files judged, 1 decisions changed"),
+        _report(Severity.INFO, message="Reevaluation: 1 files judged, 0 decisions changed"),
     ]
-    assert decision_tiers(catalog_connection) == []
-    assert reevaluation.fingerprints.set_calls == []
+    assert count_decisions(catalog_connection) == 1
 
 
 @pytest.mark.asyncio
-async def test_without_a_stored_fingerprint_the_catalog_is_re_evaluated_then_it_is_stored(
+async def test_an_empty_catalog_is_re_evaluated_in_a_pass_that_judges_nothing(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -177,7 +170,6 @@ async def test_without_a_stored_fingerprint_the_catalog_is_re_evaluated_then_it_
         catalog_scan_reader=catalog_scan_reader,
         engine=engine,
         wall_clock=wall_clock,
-        stored_fingerprint=None,
     )
 
     await reevaluation.run()
@@ -185,13 +177,12 @@ async def test_without_a_stored_fingerprint_the_catalog_is_re_evaluated_then_it_
     assert reevaluation.reports.notifications == [
         _report(Severity.INFO, message="Reevaluation: 0 files judged, 0 decisions changed")
     ]
-    assert reevaluation.fingerprints.set_calls == [_FINGERPRINT]
     assert reevaluation.observability.logger.lines == []
     assert reevaluation.waker.woken_subjects == []
 
 
 @pytest.mark.asyncio
-async def test_a_catalog_unreadable_before_any_file_fails_the_pass_unfingerprinted(
+async def test_a_catalog_unreadable_before_any_file_fails_the_pass(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -207,12 +198,11 @@ async def test_a_catalog_unreadable_before_any_file_fails_the_pass_unfingerprint
         engine=engine,
         wall_clock=wall_clock,
     )
-    catalog_connection.close()  # the next start sees the old fingerprint and retries the pass
+    catalog_connection.close()
 
     with pytest.raises(StoreError, match="closed database"):
         await reevaluation.run()
 
-    assert reevaluation.fingerprints.set_calls == []
     assert reevaluation.reports.notifications == []
 
 
@@ -254,7 +244,6 @@ async def test_two_changed_rows_are_all_evaluated_and_written(
     assert reevaluation.reports.notifications == [
         _report(Severity.INFO, message="Reevaluation: 2 files judged, 2 decisions changed")
     ]
-    assert reevaluation.fingerprints.set_calls == [_FINGERPRINT]
     tiers = dict(decision_tiers(catalog_connection))
     assert tiers == {_HASH_DL: "download", _HASH_CAT: "catalog"}
     assert decision_node_ids(catalog_connection) == {_NODE_ID}
@@ -371,7 +360,6 @@ async def test_a_refused_write_on_one_file_skips_it_in_one_line_and_the_pass_run
             " file skipped, the pass goes on",
         )
     ]
-    assert reevaluation.fingerprints.set_calls == []  # the pass runs again at the next start
     assert reevaluation.reports.notifications == [
         _report(
             Severity.WARNING,
@@ -584,7 +572,7 @@ async def test_progress_is_logged_at_each_multiple_of_the_cadence_only(
 
 
 @pytest.mark.asyncio
-async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_unfingerprinted(
+async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_unreported(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -620,11 +608,10 @@ async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_un
     assert reevaluation.logger.lines == [
         LoggedLine(
             level="info",
-            message="catalogue re-evaluation stopped by the shutdown at 0/2 files: the policy "
-            "fingerprint not stored, the pass runs again at the next start",
+            message="catalogue re-evaluation stopped by the shutdown at 0/2 files: the pass "
+            "runs again at the next start",
         )
     ]
-    assert reevaluation.fingerprints.read_policy_fingerprint() == "policy-1"
     assert count_decisions(catalog_connection) == 0
     assert reevaluation.reports.notifications == []
 
@@ -683,7 +670,6 @@ async def test_a_bug_on_a_file_skips_it_alone_its_trace_logged_for_the_first_bug
             " the pass goes on",
         ),
     ]
-    assert reevaluation.fingerprints.set_calls == []  # the pass runs again at the next start
     assert reevaluation.reports.notifications == [
         _report(
             Severity.WARNING,
@@ -730,7 +716,6 @@ async def test_a_scan_raising_after_two_files_ends_the_pass_the_file_left_skippe
             error=error if traced else None,
         )
     ]
-    assert reevaluation.fingerprints.set_calls == []
     assert reevaluation.reports.notifications == [
         _report(
             Severity.WARNING,

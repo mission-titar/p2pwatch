@@ -17,8 +17,8 @@ from p2pwatch.domain.observability.events import CrawlerFunctionLost, CrawlerSta
 
 class CrawlerLifecycle:
     """Under its loop's watchdog, resumes the saved backoffs, announces the node online,
-    re-evaluates the catalog if the policy changed, has the supervisor run the works of the
-    objects it built, then sends the notifications left, a function lost's alert among them."""
+    re-evaluates the catalog, has the supervisor run the works of the objects it built, then
+    sends the notifications left, a function lost's alert among them."""
 
     def __init__(
         self,
@@ -58,8 +58,8 @@ class CrawlerLifecycle:
             CrawlerStarted(download_enabled=self._download_enabled, node_id=self._node_id)
         )
         # Before the works, so the first search's tier actions (download wake, notify) see the
-        # current policy. A comment-only edit of matcher.yml or targets.yml still runs one pass.
-        await self._catalog_reevaluator.reevaluate_if_policy_changed()
+        # current policy.
+        await self._catalog_reevaluator.reevaluate()
         try:
             await self._supervisor.supervise(arm_shutdown_bound=arm_shutdown_bound)
         except CrawlerRestartError as restart:

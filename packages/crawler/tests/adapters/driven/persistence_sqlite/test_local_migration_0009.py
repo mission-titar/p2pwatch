@@ -2,9 +2,6 @@
 
 from pathlib import Path
 
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_policy_fingerprint_store import (
-    SqlitePolicyFingerprintStore,
-)
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
 
@@ -18,7 +15,8 @@ def test_0009_renames_the_marker_and_keeps_its_fingerprint(tmp_path: Path) -> No
     connection = open_local_at(path, version=9)
     try:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 9}]
-        policy_fingerprint_store = SqlitePolicyFingerprintStore(connection)
-        assert policy_fingerprint_store.read_policy_fingerprint() == "abc"
+        assert rows(connection, sql="SELECT * FROM reevaluation_state") == [
+            {"id": 1, "policy_fingerprint": "abc"}
+        ]
     finally:
         connection.close()

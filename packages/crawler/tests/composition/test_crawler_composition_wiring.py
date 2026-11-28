@@ -719,7 +719,7 @@ def _forget_the_search_starts(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_restart_re_evaluates_the_catalogue_only_once_a_policy_file_changed(
+async def test_a_restart_on_the_same_policy_re_evaluates_the_catalogue_again(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
@@ -730,14 +730,10 @@ async def test_a_restart_re_evaluates_the_catalogue_only_once_a_policy_file_chan
         await _crawl_until_a_search_is_read(config_path, targets_path=targets_path)
         _forget_the_search_starts(tmp_path)
         await _crawl_until_a_search_is_read(config_path, targets_path=targets_path)
-        _forget_the_search_starts(tmp_path)
-        targets_path.write_text(f"{_TARGET_062A}# edited\n", encoding="utf-8")
-        await _crawl_until_a_search_is_read(config_path, targets_path=targets_path)
 
     reevaluations = [message for message in caplog.messages if message.startswith("Reevaluation")]
     assert reevaluations == [
         "Reevaluation: 0 files judged, 0 decisions changed",
-        "Reevaluation: not needed, policy unchanged",
         "Reevaluation: 0 files judged, 0 decisions changed",
     ]
 
@@ -766,8 +762,8 @@ async def test_a_re_evaluation_logs_its_progress_under_its_module_s_name(
 
 
 _STOPPED_PASS = re.compile(
-    r"^catalogue re-evaluation stopped by the shutdown at (\d+)/400 files: the policy fingerprint"
-    r" not stored, the pass runs again at the next start$"
+    r"^catalogue re-evaluation stopped by the shutdown at (\d+)/400 files: the pass runs again at"
+    r" the next start$"
 )
 
 
@@ -801,10 +797,6 @@ async def test_a_sigterm_during_a_re_evaluation_stops_its_pass_and_the_run_at_on
 
     [stopped] = [match for match in map(_STOPPED_PASS.match, caplog.messages) if match]
     assert 200 <= int(stopped.group(1)) < 400
-    with closing(open_reader(tmp_path / "local.db")) as local:
-        assert rows(local, sql="SELECT count(*) AS stored FROM reevaluation_state") == [
-            {"stored": 0}
-        ]
 
 
 # A table that 0008 copies: a statement long enough for the shutdown check to run inside it.

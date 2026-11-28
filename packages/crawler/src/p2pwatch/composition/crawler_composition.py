@@ -2,8 +2,8 @@
 
 COMPOSITION ring (the only one allowed to import adapters AND application). Builds:
 - ONE ``SqliteObservationStore`` + ``SqliteCatalogScanReader``, ``SqliteDecisionStore``,
-  ``SqliteNodeIdStore``, ``SqlitePolicyFingerprintStore``, ``SqliteBackoffStateStore``,
-  ``SqliteSearchStartStore`` and ``SqliteNotificationOutboxStore``
+  ``SqliteNodeIdStore``, ``SqliteBackoffStateStore``, ``SqliteSearchStartStore`` and
+  ``SqliteNotificationOutboxStore``
   (each built once), connections opened by the ``SqliteDatabaseOpener``
   (migrations applied at startup, a failed one stopping the start).
 - the ``MatchingEngine`` (once),
@@ -79,9 +79,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_notification_outbox_stor
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
-)
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_policy_fingerprint_store import (
-    SqlitePolicyFingerprintStore,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     SqlitePreMigrationCopier,
@@ -438,7 +435,6 @@ class CrawlerComposition(CrawlerRunner):
                 node_id_generator=Uuid4NodeIdGenerator(),
                 wall_clock=wall_clock,
             ).resolve()
-            policy_fingerprint_store = SqlitePolicyFingerprintStore(local_connection)
             observability = crawler_config.observability
             node_metric_store = InMemoryNodeMetricStore()
 
@@ -643,9 +639,6 @@ class CrawlerComposition(CrawlerRunner):
                 node_id=node_id,
                 observability_dispatcher=observability_dispatcher,
                 catalog_reevaluator=CatalogReevaluator(
-                    policy_fingerprint=config.policy_fingerprint,
-                    policy_fingerprint_reader=policy_fingerprint_store,
-                    policy_fingerprint_writer=policy_fingerprint_store,
                     file_judge=file_judge,
                     catalog_scan_reader=catalog_scan_reader,
                     progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,

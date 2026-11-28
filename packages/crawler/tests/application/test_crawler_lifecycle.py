@@ -1,4 +1,4 @@
-"""The crawler starts under its node id, re-evaluates a changed policy, then runs its works."""
+"""The crawler starts under its node id, re-evaluates the catalog, then runs its works."""
 
 import asyncio
 from datetime import timedelta
@@ -49,7 +49,6 @@ from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
 from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
-from tests.fakes.adapters.driven.fake_policy_fingerprint_store import FakePolicyFingerprintStore
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
@@ -58,7 +57,6 @@ from tests.support.application.steps.node_health import build_node_health
 from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 from tests.support.virtual_time import VirtualLoop
 
-_FINGERPRINT = "policy-2"
 _NODE_ID = NodeId("titar-node")
 _KAD = BackoffKey(client_name=ClientName("amuled"), channel=Channel("kad"))
 _POLICY = BackoffPolicy(base_seconds=2.0, cap_seconds=600.0, factor=2.0, jitter_ratio=0.0)
@@ -135,7 +133,6 @@ class _Crawl:
         decision_store: SqliteDecisionStore,
         catalog_scan_reader: SqliteCatalogScanReader,
         engine: MatchingEngine,
-        stored_fingerprint: str | None = _FINGERPRINT,
         download_enabled: bool = False,
         search_leaves_a_completion: bool = False,
         supervisor_clock: MonotonicClock | None = None,
@@ -145,7 +142,6 @@ class _Crawl:
         self.backoff_states_seen_by_works: list[dict[BackoffKey, BackoffState]] = []
         self.observability = ObservabilityOverFakes()
         self.notifier = notifier or FakeNotifier()
-        self.fingerprints = FakePolicyFingerprintStore(stored_fingerprint=stored_fingerprint)
         self.logger = FakeLogger()
         self.reevaluation = ObservabilityOverFakes()
         self.run_state = FakeRunStateStore()
@@ -185,9 +181,6 @@ class _Crawl:
             node_id=_NODE_ID,
             observability_dispatcher=self.observability.dispatcher,
             catalog_reevaluator=CatalogReevaluator(
-                policy_fingerprint=_FINGERPRINT,
-                policy_fingerprint_reader=self.fingerprints,
-                policy_fingerprint_writer=self.fingerprints,
                 file_judge=FileJudge(
                     observation_reader=observation_store,
                     decision_writer=decision_store,
@@ -303,7 +296,7 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
         "watchdog disarmed, 1 event(s) out",
     ]
     assert crawl.reevaluation.logger.lines == [
-        LoggedLine(level="info", message="Reevaluation: not needed, policy unchanged")
+        LoggedLine(level="info", message="Reevaluation: 0 files judged, 0 decisions changed")
     ]
 
 
@@ -342,7 +335,7 @@ async def test_download_enabled_shows_in_the_start(
 
 
 @pytest.mark.asyncio
-async def test_a_changed_policy_is_re_evaluated_after_the_start(
+async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -354,7 +347,6 @@ async def test_a_changed_policy_is_re_evaluated_after_the_start(
         decision_store=decision_store,
         catalog_scan_reader=catalog_scan_reader,
         engine=engine,
-        stored_fingerprint="policy-1",
     )
     reported_file = ReportedFile(
         file=FileKey(network=Network.ED2K, native_id=_HASH),
@@ -384,7 +376,6 @@ async def test_a_changed_policy_is_re_evaluated_after_the_start(
         "bound armed",
         "watchdog disarmed, 2 event(s) out",
     ]
-    assert crawl.fingerprints.stored_fingerprint == _FINGERPRINT
     assert crawl.reevaluation.logger.lines == [
         LoggedLine(level="info", message="Reevaluation: 1 files judged, 1 decisions changed")
     ]
