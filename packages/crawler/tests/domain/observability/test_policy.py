@@ -59,7 +59,7 @@ def _relayed(
     message: str,
     detail: str | None = None,
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = (),
-    skipped_service: str | None = None,
+    skipped_service_name: str | None = None,
 ) -> ObservabilityPlan:
     """An operations plan: its log line relayed under the event's node, its two lines joined."""
     return ObservabilityPlan(
@@ -69,7 +69,7 @@ def _relayed(
         notification=RelayedLogLine(
             message=message, detail=detail, severity=severity, node_id=_NODE_ID
         ),
-        skipped_service=skipped_service,
+        skipped_service_name=skipped_service_name,
     )
 
 
@@ -305,7 +305,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
             Severity.WARNING,
             message="discord community refuses our notifications",
             detail="impact: the notifications sent to it are lost",
-            skipped_service="discord community",
+            skipped_service_name="discord community",
         ),
     ),
     (
@@ -313,7 +313,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(
             Severity.INFO,
             message="discord community accepts our notifications again",
-            skipped_service="discord community",
+            skipped_service_name="discord community",
         ),
     ),
     *[
