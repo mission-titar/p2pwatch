@@ -126,8 +126,8 @@ The spec's section 6, each reached by this lot:
   20; blocks 165 and 167's cut reached it. The lot as a whole, at `317487a1`: 149 files, +3 958 / -1 227 outside the
   dated directories (`git diff --shortstat origin/main...HEAD`, 2026-11-28). Every block before the closing one within
   both bounds; none flagged mechanical. The closing block measured 201 lines and 26 files against
-  `refactor/crawler-up-removed` (2026-11-28), past the file bound: its first six commits (to `e504daf7`, 165 lines,
-  17 files) and the rest (36 lines, 12 files) are each green, for the lead to cut.
+  `refactor/crawler-up-removed` (2026-11-28), past the file bound: kept whole by the operator's decision
+  (2026-11-28), one operation semantically, so that the lot stays at 22 blocks.
 - **Cut once built, by the lead**: 80 into 80 and 85 (22 files); 90 into 90 and 95 (564 lines); 165 into 165 and 167
   (535 lines, 31 files once inventoried). Each cut written as `(Corrected: ...)` in the spec.
 - **Departures, per block** (each as its report states it, the lasting ones written `(Corrected: ...)` in the spec):
@@ -298,8 +298,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 - **0 fix-backs, 0 cascaded rebases, 1 run re-triggered**: block 170's, cancelled by the push of the handoff's draft on
   its branch. No pull request body the operator called unreadable. Fewer runs re-triggered than blocks: stacking cost
   no more than pull requests in series.
-- **22 blocks against a ceiling of 22**, which the operator raised from the workflow's 19 (2026-11-28); the closing
-  block's cut, if the lead makes it, takes the stack to 23.
+- **22 blocks against a ceiling of 22**, which the operator raised from the workflow's 19 (2026-11-28).
 - **Runs**: one per pull request, each at its branch's tip, #845 to #865 green and #866's started (`gh run list --event
   pull_request`, 2026-11-28); the tips of 85 (`90ca1bda`), 95 (`778e6414`) and 167 (`624a8f5b`) are the lead's spec
   corrections.
@@ -420,7 +419,8 @@ background task is woken by a mechanism, not by an instruction, block 120 having
 - **Inline code against the brief**: blocks 10 (one edit), 60, 80, 90 (empty heredocs), 100 (a no-op and a `cat >>`
   stub), 180 (one `python3 -c` edit).
 - **Splits once built**: 80 into 80 and 85 (22 files), 90 into 90 and 95 (564 lines), 165 into 165 and 167 (535
-  lines, 31 files); the operator allowed up to 22 blocks. The closing block, 26 files, passes the file bound too.
+  lines, 31 files); the operator allowed up to 22 blocks. The closing block, 26 files, passes the file bound too,
+  kept whole by the operator.
 - **A wait unarmed**: block 120 ended its turn on a background task and waited 7 hours (the backlog's Debt entry).
 - **A page the lot made inexact without a test to say so**: `docs/operate.md`'s "Ré-évaluation du catalogue au
   démarrage" (blocks 165, 167), left to lot 7.
