@@ -87,8 +87,8 @@ class SearchWorker:
 
     async def search(self, keyword: Keyword, *, channel: Channel) -> bool:
         """One search, run once ``time_until_ready`` is zero; returns whether it progressed, a file
-        of its answer recorded or none in it. A refused search or an unreachable client raises
-        once the backoff is set, the warning logged and the event dispatched."""
+        of its answer recorded or no result in it. A refused search or an unreachable client
+        raises once the backoff is set, the warning logged and the event dispatched."""
         channel_backoff_key = BackoffKey(client_name=self._client_name, channel=channel)
         try:
             answer = await self._client.search(
@@ -129,5 +129,6 @@ class SearchWorker:
             channel,
             sum(1 for rows in written if rows),
         )
-        # An answer with no file is progress: a channel finding nothing still crawls.
-        return not written or any(rows is not None for rows in written)
+        # An answer with no result is progress: a channel finding nothing still crawls.
+        held_no_result = not written and answer.skipped_result_count == 0
+        return held_no_result or any(rows is not None for rows in written)
