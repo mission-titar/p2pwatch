@@ -1,3 +1,5 @@
+"""``UrllibHealthEndpointClient``: the webui's ``/health`` asked over HTTP, for the healthcheck."""
+
 import http.client
 import logging
 from urllib.error import HTTPError

@@ -172,7 +172,7 @@ _MAX_FILENAME_LENGTH = 4096
 CLOSE_TIMEOUT_SECONDS = 5.0
 # One INFO progress line per this many files, so a long sweep visibly advances.
 _REEVALUATION_PROGRESS_EVERY_FILES = 200
-# Past the time limits' margin a work's turn is cut anyway; a beat every 10 s leaves 30 to it.
+# The time limits' margin, past which a turn is cut anyway: 30 beats of 10 s before it fires.
 _LOOP_WATCHDOG_TIMEOUT = TIME_LIMIT_MARGIN
 _LOOP_WATCHDOG_BEAT = timedelta(seconds=10)
 

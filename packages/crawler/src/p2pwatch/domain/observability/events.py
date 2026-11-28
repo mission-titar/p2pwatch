@@ -81,7 +81,7 @@ class DownloadCompleted:
 
 @dataclass(kw_only=True, frozen=True)
 class DownloadRejected:
-    # A start the client refused: the download marked failed is never started again (D40).
+    # A start the client refused: the download marked failed is never started again.
     client_name: ClientName
     file: FileKey
     filename: str  # as the refused link named it
