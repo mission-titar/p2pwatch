@@ -3,20 +3,30 @@ in a process of its own, its real stderr read."""
 
 import importlib
 import random
+import re
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
 from typing import Protocol
 
 import pytest
 import yaml
 
-from tests.support.adapters.driven.persistence_sqlite.helpers import stamp_user_version
+from tests.support.adapters.driven.persistence_sqlite.helpers import (
+    make_catalog,
+    stamp_user_version,
+)
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
     database_opener,
 )
 
 _DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
+# The one line INFO logs before a database is opened, its instant aside.
+_VERSION_LINE = re.compile(
+    r"^\S+ \S+ INFO p2pwatch\.composition\.crawler_composition "
+    rf"p2pwatch version {re.escape(version('p2pwatch'))}$"
+)
 
 
 def test_importing_the_module_runs_no_command(capsys: pytest.CaptureFixture[str]) -> None:
@@ -26,8 +36,7 @@ def test_importing_the_module_runs_no_command(capsys: pytest.CaptureFixture[str]
 
 
 def _crawl_in_a_child(directory: Path) -> subprocess.CompletedProcess[str]:
-    """``python -m p2pwatch crawl``, its databases in ``directory``, logging from warnings up, so
-    that its stderr holds what the start prints, without the version line ``INFO`` logs first."""
+    """``python -m p2pwatch crawl``, its databases in ``directory``, at the shipped log level."""
     config = directory / "crawler.yml"
     settings = {
         "shutdown_deadline_seconds": 10.0,
@@ -43,7 +52,6 @@ def _crawl_in_a_child(directory: Path) -> subprocess.CompletedProcess[str]:
         "amule_api_password": "${AMULE_API_PASSWORD}",
         "catalog_db_path": str(directory / "catalog.db"),
         "local_db_path": str(directory / "local.db"),
-        "observability": {"log_level": "WARNING"},
     }
     config.write_text(yaml.safe_dump(settings), encoding="utf-8")
     argv = ["crawl", "--config", str(config), "--targets", str(_DEPLOY / "targets.yml")]
@@ -70,6 +78,11 @@ def _random_bytes(path: Path) -> None:
     path.write_bytes(random.Random(0).randbytes(4096))
 
 
+def _random_bytes_beside_a_current_catalog(path: Path) -> None:
+    make_catalog(path.parent / "catalog.db", content={})  # a new one would log its migrations
+    _random_bytes(path)
+
+
 @pytest.mark.parametrize(
     ("filename", "spoil", "reason"),
     [
@@ -80,7 +93,7 @@ def _random_bytes(path: Path) -> None:
             "db newer than the code",
         ),
         ("catalog.db", _random_bytes, "file is not a database"),
-        ("local.db", _random_bytes, "file is not a database"),
+        ("local.db", _random_bytes_beside_a_current_catalog, "file is not a database"),
     ],
     ids=["catalog-newer-than-the-code", "catalog-of-random-bytes", "local-of-random-bytes"],
 )
@@ -91,7 +104,8 @@ def test_a_database_the_start_cannot_open_refuses_it_in_one_line_naming_the_file
 
     child = _crawl_in_a_child(tmp_path)
 
-    assert (child.returncode, child.stderr) == (
-        1,
-        f"Database refused, refusing to start: {reason} ({tmp_path / filename})\n",
-    )
+    assert child.returncode == 1
+    assert [_VERSION_LINE.sub("<version line>", line) for line in child.stderr.splitlines()] == [
+        "<version line>",
+        f"Database refused, refusing to start: {reason} ({tmp_path / filename})",
+    ]
