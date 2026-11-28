@@ -550,7 +550,6 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 Severity.INFO,
                 message=f"🟢 node online (download {'on' if event.download_enabled else 'off'})",
                 node_id=event.node_id,
-                node_metrics=(GaugeSetting(gauge=NodeGauge.CRAWLER_UP, labels=None, value=1.0),),
             )
         case ReevaluationReported():
             return _plan_reevaluation(event)

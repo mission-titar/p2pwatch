@@ -391,8 +391,8 @@ async def test_health_is_200_with_no_alert_open() -> None:
 async def test_metrics_serve_the_listing_as_prometheus_text_whatever_the_accept_header() -> None:
     node_metric_listing = NodeMetricListing(
         samples_by_node_metric={
-            NodeGauge.CRAWLER_UP: (
-                NodeMetricSample(node_metric=NodeGauge.CRAWLER_UP, labels=(), value=1.0),
+            NodeGauge.DISK_FREE_BYTES: (
+                NodeMetricSample(node_metric=NodeGauge.DISK_FREE_BYTES, labels=(), value=5_000.0),
             )
         }
     )
@@ -401,7 +401,7 @@ async def test_metrics_serve_the_listing_as_prometheus_text_whatever_the_accept_
         resp = await client.get("/metrics", headers={"Accept": "application/openmetrics-text"})
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "text/plain; version=0.0.4; charset=utf-8"
-    assert "p2pwatch_crawler_up 1.0" in resp.text.splitlines()
+    assert "p2pwatch_download_disk_free_bytes 5000.0" in resp.text.splitlines()
 
 
 async def _coverage_cells(coverage: TargetCoverage) -> list[str]:

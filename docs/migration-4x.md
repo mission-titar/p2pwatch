@@ -143,7 +143,9 @@ Un nœud direct dont la box redirige ses ports redirige désormais `4672/udp` (K
 - **Les métriques `emule_*` deviennent `p2pwatch_*`.** Les trois du port-sync
   (`emule_port_sync_triggered`, `emule_port_mismatch`, `emule_high_id_recovered`) disparaissent
   avec leurs notifications : un Low-ID se lit sur `p2pwatch_channel_connectable`, et un canal non
-  joignable depuis 5 minutes est notifié.
+  joignable depuis 5 minutes est notifié. `emule_crawler_up` disparaît aussi, sans remplaçant :
+  posée à 1 au démarrage et jamais à 0, elle ne disait rien. Retirez-la de vos tableaux de bord et
+  de vos règles d'alerte.
 - **Le label `network` devient `channel`** sur `p2pwatch_searches`, `p2pwatch_observations` et
   `p2pwatch_search_failures`, qui gagnent aussi un label `client`. Adaptez les requêtes de vos
   tableaux de bord et de vos règles d'alerte.

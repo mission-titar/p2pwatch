@@ -115,12 +115,12 @@ async def test_writes_each_counter_increment_and_gauge_setting_to_the_node_metri
     node_metric_store = FakeNodeMetricStore()
     dispatcher = _dispatcher(node_metric_store)
     await dispatcher.dispatch(ev.ClientUnreachable(client_name=ClientName("amuled")))
-    await dispatcher.dispatch(ev.CrawlerStarted(download_enabled=True, node_id=_NODE_ID))
+    await dispatcher.dispatch(ev.FreeSpaceSampled(free_bytes=5_000))
     assert set(node_metric_store.read_samples()) == {
         NodeMetricSample(
             node_metric=NodeCounter.CLIENT_UNREACHABLE, labels=(("client", "amuled"),), value=1.0
         ),
-        NodeMetricSample(node_metric=NodeGauge.CRAWLER_UP, labels=(), value=1.0),
+        NodeMetricSample(node_metric=NodeGauge.DISK_FREE_BYTES, labels=(), value=5_000.0),
     }
 
 
