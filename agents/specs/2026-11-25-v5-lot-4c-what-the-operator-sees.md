@@ -456,6 +456,11 @@ raise is logged in one line, with its trace when it is a bug.)
 still fails the start, in a loop; the operator judged the fingerprint itself a design defect, state about
 `catalog.db`'s decisions kept in `local.db`, with no transaction across both and no tie to the catalog it describes.)
 
+(Corrected: some 25 files once inventoried, cut in two. This block: every start runs the pass,
+`CatalogReevaluator.reevaluate()` taking no fingerprint, and the fingerprint's ports, `SqlitePolicyFingerprintStore`, its
+fake and contract removed. The next: the config's computation, the "not needed" kind and the `reevaluation_state`
+table, which this block leaves computed, planned and kept but unread.)
+
 - **Every start runs the pass**: the reevaluation no longer reads or writes a fingerprint; a pass with an unchanged
   policy writes nothing, since only the decisions that change are recorded. `ReevaluationReported` keeps two kinds,
   complete and with files skipped; `Reevaluation: not needed, policy unchanged` is gone.

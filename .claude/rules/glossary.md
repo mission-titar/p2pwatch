@@ -46,7 +46,7 @@ The words the code, the docs and the specs share (`.claude/CLAUDE.md`, Naming).
 | `token` | a named matcher of the policy (`tokens:`) | a word of a text |
 | `word` | a piece of normalized text | `token` |
 | `token expression` | `TokenExpression`, an `all`, `any` or `not` over tokens: a rule's body, a composite token or an inline operand | `condition` |
-| `reevaluation` | re-judging every file at the start when the policy changed, a file it fails on skipped and the pass then run again at the next start; each start notifies what it did, `ReevaluationReported` | `backfill` |
+| `reevaluation` | re-judging every file at each start, a file it fails on skipped, a policy unchanged writing nothing; each pass notifies what it did, `ReevaluationReported` | `backfill` |
 | `tracked` | a download with a row in `downloads`, whatever its state: `TrackedDownload` | `downloaded`, `active` |
 | `download status` | `DownloadStatus`, a download as its client lists it: its bytes, its `completed` signal, its `WaitingReason` or `FailureReason` | a tracked download, which is ours |
 | `node state` | `NodeState`, what a node holds of its own: its identity, its tracked downloads, its search backoffs | `node info` |

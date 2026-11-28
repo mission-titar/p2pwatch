@@ -306,8 +306,6 @@ depends_on = [
   "p2pwatch.application.ports.driven.notification_outbox_writer",
   "p2pwatch.application.ports.driven.observation_reader",
   "p2pwatch.application.ports.driven.observation_writer",
-  "p2pwatch.application.ports.driven.policy_fingerprint_reader",
-  "p2pwatch.application.ports.driven.policy_fingerprint_writer",
   "p2pwatch.application.ports.driven.search_start_reader",
   "p2pwatch.application.ports.driven.search_start_writer",
   "p2pwatch.application.ports.driven.source_point_reader",
@@ -420,8 +418,6 @@ depends_on = [
   "p2pwatch.application.ports.driven.observation_reader",
   "p2pwatch.application.ports.driven.observation_writer",
   "p2pwatch.application.ports.driven.open_alert_writer",
-  "p2pwatch.application.ports.driven.policy_fingerprint_reader",
-  "p2pwatch.application.ports.driven.policy_fingerprint_writer",
   "p2pwatch.application.ports.driven.restartable",
   "p2pwatch.application.ports.driven.restartable_builder",
   "p2pwatch.application.ports.driven.run_state_reader",
@@ -697,16 +693,6 @@ depends_on = ["p2pwatch.domain"]
 path = "p2pwatch.application.ports.driven.open_alert_writer"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
-
-[[modules]]
-path = "p2pwatch.application.ports.driven.policy_fingerprint_reader"
-layer = "ports"
-depends_on = []
-
-[[modules]]
-path = "p2pwatch.application.ports.driven.policy_fingerprint_writer"
-layer = "ports"
-depends_on = []
 
 [[modules]]
 path = "p2pwatch.application.ports.driven.restartable"
