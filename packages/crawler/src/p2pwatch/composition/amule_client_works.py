@@ -139,10 +139,13 @@ class DownloadSteps:
             download_tracker=self._tracker,
             download_decider=self._decider,
             download_starter=DownloadStarter(
+                client_name=self._client_name,
                 download_client=client,
                 tracked_download_writer=self._tracked_download_store,
                 tracked_download_reader=self._tracked_download_store,
                 observation_reader=self._observation_store,
+                observability_dispatcher=self._observability_dispatcher,
+                node_id=self._node_id,
                 logger=StdlibLogger(DownloadStarter.__module__),
             ),
             function_progress=function_progress,

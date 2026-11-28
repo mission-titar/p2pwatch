@@ -187,10 +187,13 @@ def build_cycle(
             logger=logger,
         ),
         download_starter=DownloadStarter(
+            client_name=ClientName("amuled"),
             download_client=client,
             tracked_download_writer=tracked_download_store,
             tracked_download_reader=tracked_download_store,
             observation_reader=observation_reader,
+            observability_dispatcher=observability_dispatcher,
+            node_id=NODE_ID,
             logger=logger,
         ),
         function_progress=function_progress

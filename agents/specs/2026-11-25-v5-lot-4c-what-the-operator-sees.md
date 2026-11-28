@@ -426,6 +426,9 @@ refusal; it checks a `local.db` of random bytes too. The reason for a catalog ne
 
 ### Block 150, a download rejected
 
+(Corrected: `DownloadRejected` also carries the client's name, which its text names, and the node, as every
+notification does.)
+
 - **`DownloadStarter`** takes the dispatcher and dispatches `DownloadRejected(file, filename, reason)`, an operations
   notification, beside its warning line; the file marked failed is never started again, so it sends once; lot 5's
   retry button answers it.

@@ -1,9 +1,13 @@
 import pytest
 
+from p2pwatch.application.steps.download_cycle import DownloadCycle
 from p2pwatch.domain.client_errors import DownloadRejectedError
 from p2pwatch.domain.download.request import DownloadRequest
 from p2pwatch.domain.download.states import DownloadState, FailureReason
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.observability.notification import RelayedLogLine
+from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
 from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationReader
@@ -11,6 +15,7 @@ from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedD
 from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,
+    NODE_ID,
     build_cycle,
     candidate,
     key,
@@ -18,6 +23,7 @@ from tests.support.application.steps.download_cycle import (
     started,
     status,
 )
+from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 
 @pytest.mark.asyncio
@@ -60,6 +66,59 @@ async def test_start_rejected_marks_failed_and_does_not_crash() -> None:
     )  # link rejected → marked failed
     assert tracked_download_store.failures[HASH_A] is FailureReason.REJECTED
     assert client.started == []
+
+
+def _rejectable_cycle(
+    client: FakeDownloadClient,
+    *,
+    tracked_download_store: FakeTrackedDownloadStore,
+    observability: ObservabilityOverFakes,
+) -> DownloadCycle:
+    tracked_download_store.states[HASH_A] = DownloadState.QUEUED
+    return build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        observation_reader=FakeObservationReader(
+            observations={HASH_A: observation(HASH_A, filename="Keroro 062.avi", size_bytes=1)}
+        ),
+        observability_dispatcher=observability.dispatcher,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_download_is_notified_once_over_two_rounds() -> None:
+    # Marked failed, it is never started again: a client rejecting each start notifies once (D40).
+    client = FakeDownloadClient(
+        start_failures=[DownloadRejectedError("refused"), DownloadRejectedError("refused")]
+    )
+    observability = ObservabilityOverFakes()
+    cycle = _rejectable_cycle(
+        client, tracked_download_store=FakeTrackedDownloadStore(), observability=observability
+    )
+    await cycle.run_once()
+    await cycle.run_once()
+    assert observability.notifications == [
+        (
+            Audience.OPERATIONS,
+            RelayedLogLine(
+                message="download rejected by amuled: Keroro 062.avi (refused)",
+                severity=Severity.WARNING,
+                node_id=NODE_ID,
+            ),
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_rejection_the_store_cannot_mark_failed_is_not_notified() -> None:
+    # Left queued, it is started again at the next round, whose rejection notifies.
+    observability = ObservabilityOverFakes()
+    await _rejectable_cycle(
+        FakeDownloadClient(start_failures=[DownloadRejectedError("refused")]),
+        tracked_download_store=FakeTrackedDownloadStore(fail_set_state_for={HASH_A}),
+        observability=observability,
+    ).run_once()
+    assert observability.notifications == []
 
 
 @pytest.mark.asyncio
