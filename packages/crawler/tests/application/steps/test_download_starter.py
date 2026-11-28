@@ -101,7 +101,7 @@ async def test_a_rejected_download_is_notified_once_over_two_rounds() -> None:
         (
             Audience.OPERATIONS,
             RelayedLogLine(
-                message="download rejected by amuled: Keroro 062.avi (refused)",
+                message="download rejected by amuled: `Keroro 062.avi` (refused)",
                 severity=Severity.WARNING,
                 node_id=NODE_ID,
             ),

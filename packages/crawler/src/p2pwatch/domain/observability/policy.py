@@ -5,7 +5,8 @@ node metric(s), notification. ``plan_observability`` is an EXHAUSTIVE match (``a
 100% branch).
 The domain knows nothing of ``logging``, Prometheus or apprise: ``Severity``/``Audience``/
 ``NodeCounter``/``NodeGauge`` are DOMAIN enums, translated by the adapters (E-D3), and a community
-notification is a typed value whose Markdown the notifier writes.
+notification is a typed value whose Markdown the notifier writes; a relayed line writes a filename
+as a ``code_span``.
 """
 
 from dataclasses import dataclass, replace
@@ -155,6 +156,13 @@ _RECOVERED_PHRASE_BY_FIELD: dict[ChannelField, str] = {
 
 def _yes_no(flag: bool | None) -> str:
     return "unknown" if flag is None else "yes" if flag else "no"
+
+
+def code_span(name: str) -> str:
+    """``name``, a filename or a source's name the network gave, as a Markdown code span, which a
+    notification shows as is: ``Keroro 062.avi`` between backticks."""
+    # A backtick would close the span and let the rest of the name read as markup.
+    return "`" + name.replace("`", "'") + "`"
 
 
 def _channel_labels(
@@ -380,7 +388,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _relayed(
                 Severity.WARNING,
                 message=f"download rejected by {event.client_name}: "
-                f"{event.filename} ({event.reason})",
+                f"{code_span(event.filename)} ({event.reason})",
                 node_id=event.node_id,
             )
         case ChannelStatusSampled():

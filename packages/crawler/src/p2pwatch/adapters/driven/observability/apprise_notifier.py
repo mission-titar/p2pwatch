@@ -42,7 +42,7 @@ from p2pwatch.domain.observability.notification_sends import (
     NotificationRefusedError,
     NotificationService,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.policy import Audience, code_span
 from p2pwatch.domain.observability.severity import Severity
 
 # (url, audience, node_prefix), from the config's ``observability.notifications``.
@@ -69,11 +69,6 @@ def _targets_section(target_titles: tuple[TargetTitle, ...]) -> str:
     )
 
 
-def _code_name(filename: str) -> str:
-    # A backtick would close the span and let the rest of the name read as markup.
-    return "`" + filename.replace("`", "'") + "`"
-
-
 def _rise_body(rise: TierRise) -> str:
     match rise.file.network:
         case Network.ED2K:
@@ -84,7 +79,7 @@ def _rise_body(rise: TierRise) -> str:
             assert_never(rise.file.network)
     return (
         _targets_section(rise.target_titles)
-        + f"\n\n**File**\n{rise.size_bytes / 2**20:.1f} MiB - {_code_name(rise.filename)}"
+        + f"\n\n**File**\n{rise.size_bytes / 2**20:.1f} MiB - {code_span(rise.filename)}"
         + f"\n\n**ed2k**\n`{link}`"
     )
 
@@ -98,17 +93,17 @@ def _source_state(absent_for: timedelta | None) -> str:
 
 def _source_alert_body(alert: SourceAlert) -> str:
     short = f"{alert.source.native_id[:8]}…"  # as the webui shortens a hash
-    named = f"{_code_name(alert.source_name)} " if alert.source_name else ""
+    named = f"{code_span(alert.source_name)} " if alert.source_name else ""
     sections = [f"**Source**\n{named}{short}, {_source_state(alert.absent_for)}"]
     if alert.target_titles:
         sections.append(_targets_section(alert.target_titles))
-    sections.append(f"**File**\n{_code_name(alert.filename)}")
+    sections.append(f"**File**\n{code_span(alert.filename)}")
     return "\n\n".join(sections)
 
 
 def _completed_download_body(completed: CompletedDownload) -> str:
     return _targets_section(completed.target_titles) + (
-        f"\n\n**File**\n{_code_name(completed.filename)}"
+        f"\n\n**File**\n{code_span(completed.filename)}"
     )
 
 
