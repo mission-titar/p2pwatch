@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 
 from p2pwatch.adapters.driven.amule_api.mapping import map_search_results
-from p2pwatch.adapters.driven.persistence_sqlite.errors import MigrationError
 from p2pwatch.adapters.driven.persistence_sqlite.micros import instant_to_micros
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
 from p2pwatch.domain.identifiers import Keyword, NodeId
 from p2pwatch.domain.observation import FileObservation
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     open_catalog_at,
@@ -261,7 +261,7 @@ def test_the_forcing_opener_closes_its_connection_when_migrating_fails(tmp_path:
     open_catalog_at(path, version=8).close()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(MigrationError, match="db newer than the code"):
+        with pytest.raises(RefusedDatabaseError, match="db newer than the code"):
             open_catalog_forcing_secure_delete_at(path, version=7)
         # A connection left open warns when it is collected.
         gc.collect()

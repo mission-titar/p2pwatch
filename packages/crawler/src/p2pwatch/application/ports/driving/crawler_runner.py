@@ -13,5 +13,6 @@ class CrawlerRunner(ABC):
     ) -> None:
         """Raises ``InvalidConfigError`` on a refused config, ``OutOfSpaceError`` short of disk
         space for a database's opening, ``HeldDatabaseError`` for a database another process
-        holds, ``ShutdownDeadlineError`` once the shutdown deadline fired, ``CrawlerRestartError``
-        once it stopped for a restart, such as the crawl lost, every search failing."""
+        holds, ``RefusedDatabaseError`` for one it cannot open or migrate,
+        ``ShutdownDeadlineError`` once the shutdown deadline fired, ``CrawlerRestartError`` once it
+        stopped for a restart, such as the crawl lost, every search failing."""

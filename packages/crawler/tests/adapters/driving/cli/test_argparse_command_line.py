@@ -24,6 +24,7 @@ from p2pwatch.domain.held_database_error import HeldDatabaseError
 from p2pwatch.domain.invalid_config import InvalidConfigError
 from p2pwatch.domain.merge_error import MergeError, OutputIsSourceError, PartialMergeError
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 from tests.fakes.application.use_cases.fake_catalog_merger import FakeCatalogMerger
 from tests.fakes.application.use_cases.fake_config_validator import FakeConfigValidator
@@ -120,6 +121,23 @@ def test_crawl_refuses_to_start_on_a_database_another_process_holds_in_one_line(
     assert capsys.readouterr().err == (
         "Database in use, refusing to start: /data/catalog.db is held by another process\n"
     )
+
+
+def test_crawl_refuses_a_database_it_cannot_open_in_one_line_its_trace_logged_at_debug(
+    *, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    refusal = RefusedDatabaseError("file is not a database", path=PurePath("/data/catalog.db"))
+    crawler_runner = FakeCrawlerRunner(refusal)
+
+    with caplog.at_level(logging.DEBUG, logger="p2pwatch.adapters.driving.cli"):
+        assert _command_line(crawler_runner=crawler_runner).run(["crawl"]) == 1
+
+    assert capsys.readouterr().err == (
+        "Database refused, refusing to start: file is not a database (/data/catalog.db)\n"
+    )
+    assert [(record.levelno, record.exc_info) for record in caplog.records] == [
+        (logging.DEBUG, (RefusedDatabaseError, refusal, refusal.__traceback__))
+    ]
 
 
 def test_crawl_exits_one_with_why_it_stopped_once_it_stops_for_a_restart(

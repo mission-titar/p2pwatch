@@ -27,9 +27,11 @@ from p2pwatch.domain.held_database_error import HeldDatabaseError
 from p2pwatch.domain.invalid_config import InvalidConfigError
 from p2pwatch.domain.merge_error import MergeError, OutputIsSourceError, PartialMergeError
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
+from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+_logger = logging.getLogger(__name__)
 
 
 class CwdResolver(Protocol):
@@ -161,6 +163,10 @@ class ArgparseCommandLine:
             return 1
         except HeldDatabaseError as error:
             print(f"Database in use, refusing to start: {error}", file=sys.stderr, flush=True)
+            return 1
+        except RefusedDatabaseError as error:
+            _logger.debug("database refused, its trace:", exc_info=error)
+            print(f"Database refused, refusing to start: {error}", file=sys.stderr, flush=True)
             return 1
         except CrawlerRestartError as error:
             print(f"Exiting for a restart: {error}", file=sys.stderr, flush=True)
