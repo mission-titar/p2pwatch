@@ -55,7 +55,7 @@ class NodeHealth:
     async def end_alert(self, *, about: str) -> None:
         """Dispatches the end of the alert open ``about`` and drops it, such as "client amuled"
         repaired; one not open does nothing."""
-        if (open_alert := self._open.pop(about, None)) is None:
+        if (ending := self._open.pop(about, None)) is None:
             return
         self._open_alert_writer.set_open_alerts(tuple(self._open.values()))
-        await self._observability_dispatcher.dispatch(open_alert.alert.when_healthy_again)
+        await self._observability_dispatcher.dispatch(ending.alert.when_healthy_again)
