@@ -243,6 +243,11 @@ layer = "adapters"
 depends_on = ["p2pwatch.application.ports.driven.memory_releaser"]
 
 [[modules]]
+path = "p2pwatch.adapters.driven.faulthandler_loop_watchdog"
+layer = "adapters"
+depends_on = ["p2pwatch.application.ports.driven.loop_watchdog"]
+
+[[modules]]
 path = "p2pwatch.adapters.driven.threading_ticker"
 layer = "adapters"
 depends_on = [
@@ -383,6 +388,7 @@ path = "p2pwatch.application.crawler_lifecycle"
 layer = "lifecycle"
 depends_on = [
   "p2pwatch.application.ports.driven.logger",
+  "p2pwatch.application.ports.driven.loop_watchdog",
   "p2pwatch.application.steps",
   "p2pwatch.domain",
 ]
@@ -474,6 +480,7 @@ depends_on = [
   "p2pwatch.adapters.driven.asyncio_run_state_store",
   "p2pwatch.adapters.driven.asyncio_waker",
   "p2pwatch.adapters.driven.config",
+  "p2pwatch.adapters.driven.faulthandler_loop_watchdog",
   "p2pwatch.adapters.driven.filesystem_catalog_finder",
   "p2pwatch.adapters.driven.glibc_memory_releaser",
   "p2pwatch.adapters.driven.in_memory_node_metric_store",
@@ -628,6 +635,11 @@ depends_on = []
 
 [[modules]]
 path = "p2pwatch.application.ports.driven.memory_releaser"
+layer = "ports"
+depends_on = []
+
+[[modules]]
+path = "p2pwatch.application.ports.driven.loop_watchdog"
 layer = "ports"
 depends_on = []
 

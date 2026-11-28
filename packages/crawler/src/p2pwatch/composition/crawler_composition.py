@@ -30,6 +30,7 @@ deadline leaves within ``CLOSE_TIMEOUT_SECONDS``.
 
 import asyncio
 import ctypes
+import faulthandler
 import logging
 import sys
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -48,6 +49,7 @@ from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClo
 from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
 from p2pwatch.adapters.driven.asyncio_waker import AsyncioWaker
 from p2pwatch.adapters.driven.config.crawler_config import load_config
+from p2pwatch.adapters.driven.faulthandler_loop_watchdog import FaulthandlerLoopWatchdog
 from p2pwatch.adapters.driven.glibc_memory_releaser import GlibcMemoryReleaser
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
@@ -136,7 +138,7 @@ from p2pwatch.composition.notifier_restartable import (
     notification_sending,
 )
 from p2pwatch.composition.webui_restartable import WebuiRestartableBuilder, webui_thread_watch_over
-from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
+from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.console_query import ConsoleDatabase
 from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig
 from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
@@ -173,6 +175,9 @@ _MAX_FILENAME_LENGTH = 4096
 CLOSE_TIMEOUT_SECONDS = 5.0
 # One INFO progress line per this many files, so a long sweep visibly advances.
 _REEVALUATION_PROGRESS_EVERY_FILES = 200
+# Past the time limits' margin a work's turn is cut anyway; a beat every 10 s leaves 30 to it.
+_LOOP_WATCHDOG_TIMEOUT = TIME_LIMIT_MARGIN
+_LOOP_WATCHDOG_BEAT = timedelta(seconds=10)
 
 
 def _print_progress(message: str) -> None:
@@ -653,6 +658,13 @@ class CrawlerComposition(CrawlerRunner):
                 supervisor=supervisor,
                 # A notifier of its own: every work, the latest notifier's included, has stopped.
                 notification_senders=notification_senders_over(build_notifier()),
+                # Armed by the run alone, so after the copy and the migrations, which hold the loop.
+                loop_watchdog=FaulthandlerLoopWatchdog(
+                    dump_traceback_later=faulthandler.dump_traceback_later,
+                    cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
+                    timeout=_LOOP_WATCHDOG_TIMEOUT,
+                    beat=_LOOP_WATCHDOG_BEAT,
+                ),
                 logger=StdlibLogger(CrawlerLifecycle.__module__),
             )
 
