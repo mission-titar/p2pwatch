@@ -54,7 +54,7 @@ class ObservabilityDispatcher:
             services = [
                 service
                 for service in self._services
-                if service.audience is audience and str(service) != plan.skipped_service
+                if service.audience is audience and str(service) != plan.skipped_service_name
             ]
             self._leave_notification(plan.notification, services=services)
 
