@@ -15,13 +15,12 @@ An agent adds an entry only after the operator has agreed to it.
 - **Test quality** (lot 3 of the gate tooling umbrella): every unit test keeps unique coverage of its unit, the others are
   pruned, mutmut proving no detected mutant is lost. D3 to D5 and D13 to D15 of `agents/specs/2026-10-14-gate-tooling-and-test-quality.md`, lot order in D12.
 - **The in-memory stores without a fake**: `FakeStatusReadingStore` and `FakeNodeMetricStore` removed, their tests using the stores themselves, a store in memory being its own double. Section 6 of `agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`, its rule in `.claude/CLAUDE.md` from that lot's block 70.
+- **No wait left unarmed in a session**: an agent waiting on a background task is woken by a mechanism (a hook, a watchdog of the lead), not by an instruction, which did not prevent it: lot 4c's block 120 waited 7 hours with nothing running. Pitfalls of `agents/handoffs/2026-11-28 - handoff - v5 lot 4c what the operator sees.md`.
 
 ## Must be done before the next release
 
 - **v5 release readiness**: the thematic lots below, merged in this order, then release candidates checked on the
   operator's node. Umbrella spec: `agents/specs/2026-11-04-v5-release-readiness.md`.
-  - **Lot 4c, what the operator sees of health**: every rule alerting, a stall alert per function, the open alerts on
-    the Node page and `/health`, the watchdog, the start's refusals and reevaluation. Spec: `agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`.
   - **Lot 5, the webui**: database reads off the event loop, abandon and retry from the Node page, the heavy file page
     out of v5. D14 to D16 of the umbrella spec.
   - **Lot 6, the release chain**: release candidates as GitHub prereleases with their own image tags, never `latest`.
