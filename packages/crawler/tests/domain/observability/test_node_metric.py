@@ -37,7 +37,6 @@ def test_each_counter_has_the_label_names_dashboards_query() -> None:
 
 def test_each_gauge_has_the_label_names_dashboards_query() -> None:
     assert {gauge: gauge.label_names for gauge in NodeGauge} == {
-        NodeGauge.CRAWLER_UP: (),
         NodeGauge.DISK_FREE_BYTES: (),
         NodeGauge.CHANNEL_CONNECTED: _CLIENT_CHANNEL,
         NodeGauge.CHANNEL_CONNECTABLE: _CLIENT_CHANNEL,
@@ -116,10 +115,10 @@ def test_an_increment_whose_labels_are_not_its_counters_cannot_be_built(
 
 def test_a_setting_whose_labels_are_not_its_gauges_cannot_be_built() -> None:
     with pytest.raises(
-        ValueError, match="p2pwatch_crawler_up takes no labels, given ChannelLabels"
+        ValueError, match="p2pwatch_download_disk_free_bytes takes no labels, given ChannelLabels"
     ):
         GaugeSetting(
-            gauge=NodeGauge.CRAWLER_UP,
+            gauge=NodeGauge.DISK_FREE_BYTES,
             labels=ChannelLabels(client_name=ClientName("amuled"), channel=Channel("kad")),
             value=1.0,
         )

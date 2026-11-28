@@ -143,9 +143,6 @@ class NodeCounter(NodeMetric):
 
 
 class NodeGauge(NodeMetric):
-    CRAWLER_UP = _Declaration(
-        exposed_name="p2pwatch_crawler_up", description="Crawler running (1)", label_class=None
-    )
     DISK_FREE_BYTES = _Declaration(
         exposed_name="p2pwatch_download_disk_free_bytes",
         description="Free bytes on the download filesystem",

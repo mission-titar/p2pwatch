@@ -383,19 +383,11 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
     ],
     (
         ev.CrawlerStarted(download_enabled=True, node_id=_NODE_ID),
-        _relayed(
-            Severity.INFO,
-            message="🟢 node online (download on)",
-            node_metrics=(GaugeSetting(gauge=NodeGauge.CRAWLER_UP, labels=None, value=1.0),),
-        ),
+        _relayed(Severity.INFO, message="🟢 node online (download on)"),
     ),
     (
         ev.CrawlerStarted(download_enabled=False, node_id=_NODE_ID),
-        _relayed(
-            Severity.INFO,
-            message="🟢 node online (download off)",
-            node_metrics=(GaugeSetting(gauge=NodeGauge.CRAWLER_UP, labels=None, value=1.0),),
-        ),
+        _relayed(Severity.INFO, message="🟢 node online (download off)"),
     ),
     (
         ev.ReevaluationReported(

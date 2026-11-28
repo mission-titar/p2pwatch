@@ -290,7 +290,7 @@ async def test_full_mode_catalogues_queues_serves_the_webui_and_metrics_and_stop
     assert (host, port != 8080) == ("127.0.0.1", True)
     assert metrics.status_code == 200
     assert metrics.headers["content-type"] == "text/plain; version=0.0.4; charset=utf-8"
-    assert "p2pwatch_crawler_up 1.0" in metrics.text.splitlines()
+    assert "p2pwatch_crawler_up" not in metrics.text  # set to 1 and never to 0, it told nothing
     assert "p2pwatch_observations_total{" in metrics.text
     assert (catalog_query.status_code, local_query.status_code) == (200, 200)
     assert _HASH in catalog_query.text and _HASH in local_query.text

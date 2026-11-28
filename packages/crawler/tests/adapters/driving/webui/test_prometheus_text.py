@@ -49,9 +49,9 @@ def test_a_label_value_escapes_its_backslashes_quotes_and_newlines() -> None:
 
 
 def test_a_metric_without_samples_writes_its_help_and_type_alone() -> None:
-    assert _lines({_SEARCHES: (), NodeGauge.CRAWLER_UP: ()}) == [
+    assert _lines({_SEARCHES: (), NodeGauge.CHANNEL_CONNECTED: ()}) == [
         "# HELP p2pwatch_searches_total Searches performed\n",
         "# TYPE p2pwatch_searches_total counter\n",
-        "# HELP p2pwatch_crawler_up Crawler running (1)\n",
-        "# TYPE p2pwatch_crawler_up gauge\n",
+        "# HELP p2pwatch_channel_connected Channel joined its network (1)\n",
+        "# TYPE p2pwatch_channel_connected gauge\n",
     ]

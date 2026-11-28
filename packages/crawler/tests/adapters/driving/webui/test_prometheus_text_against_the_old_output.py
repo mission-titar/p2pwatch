@@ -1,5 +1,6 @@
 """The text the store, the use case and the writer give, against the fixtures that
-the 4.x recorder wrote for the same instructions, ``_created`` lines stripped."""
+the 4.x recorder wrote for the same instructions, ``_created`` lines stripped, less
+the series 5.0 removed."""
 
 import re
 from pathlib import Path
@@ -27,6 +28,7 @@ from p2pwatch.domain.observability.notification import SourceAlertKind
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _AMULED_ED2K = ChannelLabels(client_name=ClientName("amuled"), channel=Channel("ed2k"))
 _AMULED_KAD = ChannelLabels(client_name=ClientName("amuled"), channel=Channel("kad"))
+_REMOVED_IN_5 = frozenset({"p2pwatch_crawler_up"})
 
 # Every node metric, and each instruction test_policy's cases write: increments that add up, an
 # increment of 0, a gauge replaced, a series removed, an absent one removed, a label to escape.
@@ -66,7 +68,6 @@ INSTRUCTIONS: tuple[CounterIncrement | GaugeSetting, ...] = (
     ),
     GaugeSetting(gauge=NodeGauge.DISK_FREE_BYTES, labels=None, value=5_000.0),
     GaugeSetting(gauge=NodeGauge.DISK_FREE_BYTES, labels=None, value=500_000_000_000.0),
-    GaugeSetting(gauge=NodeGauge.CRAWLER_UP, labels=None, value=1.0),
     CounterIncrement(
         counter=NodeCounter.SOURCE_ALERTS,
         labels=SourceAlertLabels(network=Network.ED2K, kind=SourceAlertKind.FIRST_USEFUL),
@@ -91,6 +92,14 @@ def _sample(line: str) -> _Sample:
     return match["name"], labels, float(match["value"])
 
 
+def _name(line: str) -> str:
+    return line.split(" ")[2] if line.startswith("#") else _sample(line)[0]
+
+
+def _less_the_removed_series(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if _name(line) not in _REMOVED_IN_5)
+
+
 def _metadata(text: str) -> frozenset[str]:
     return frozenset(line for line in text.splitlines() if line.startswith("#"))
 
@@ -113,6 +122,6 @@ def test_the_text_holds_the_metadata_and_samples_the_4x_recorder_wrote(
         else:
             store.set_gauge(instruction)
     text = prometheus_text(ListNodeMetrics(store).list_node_metrics())
-    old_text = (_FIXTURES / fixture).read_text(encoding="utf-8")
+    old_text = _less_the_removed_series((_FIXTURES / fixture).read_text(encoding="utf-8"))
     assert _metadata(text) == _metadata(old_text)
     assert _samples(text) == _samples(old_text)
