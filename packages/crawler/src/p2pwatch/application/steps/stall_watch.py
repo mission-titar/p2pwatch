@@ -55,6 +55,7 @@ class StallWatch(Work):
         """Opens the stall alert of each watched function without progress for ``STALL_AFTER``,
         ends that of each other."""
         self._looked = True
+        self._function_progress.start_watching()
         for function in self._watched:
             alert = self._stall_alert(function)
             if self._function_progress.time_without_progress(function) >= STALL_AFTER:

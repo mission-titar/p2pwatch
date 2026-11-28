@@ -109,8 +109,8 @@ class DownloadsProgress:
         self.function_progress = FunctionProgress(monotonic_clock=self._time.monotonic)
 
     async def moved_by(self, cycle: DownloadCycle) -> bool:
-        """Whether a round of ``cycle``, a minute after the first look, moved the downloads."""
-        self.function_progress.time_without_progress(DOWNLOADS)
+        """Whether a round of ``cycle``, a minute after the watch's start, moved the downloads."""
+        self.function_progress.start_watching()
         self._time.advance(timedelta(minutes=1))
         await cycle.run_once()
         return self.function_progress.time_without_progress(DOWNLOADS) == timedelta(0)
