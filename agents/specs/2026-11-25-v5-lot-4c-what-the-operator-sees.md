@@ -67,7 +67,8 @@ Every exact text is in appendix D, for lot 7's operator pages.
   to the debug level.** *Today some 50 lines of traceback name no file.* Block 140.
 - **D46. The startup reevaluation skips a file it fails on and goes on; a pass with skipped files runs again at the
   next start, and every pass ends with a notification.** *Today a bug on one file crashes every start, and a skipped
-  file keeps a stale decision until the policy changes.* Block 160.
+  file keeps a stale decision until the policy changes.* Blocks 160, 165. (Corrected: every start runs the pass, the
+  policy fingerprint removed, block 165; the operator, 2026-11-28.)
 - **D47. The open alerts and the progress start from nothing at each start.** *A restart reads as a fresh start, and
   an outage still there alerts again.*
 
@@ -122,7 +123,7 @@ candidate.
 | A bug on one file of the reevaluation | the others judged, the pass run again at the next start, the skip notified | every start crashes |
 | A refused write on one file of the reevaluation | the same, without a trace | the pass marked done |
 | The scan raising midway | the files left counted skipped, the start going on | every start crashes |
-| The policy unchanged | a "not needed" notification | a log line |
+| The policy unchanged | the pass run, its counts notified, no decision changed (Corrected: block 165) | a log line |
 | A pass completed | its counts notified | a log line |
 | A download amuled rejects | notified once | a log line |
 
@@ -157,7 +158,8 @@ candidate.
 | 130 | `feat/loop-watchdog` | the watchdog | ~240 lines, ~10 files |
 | 140 | `fix/start-refusals-one-line` | one-line start refusals | ~165 lines, ~10 files |
 | 150 | `feat/download-rejected-notification` | a rejected download notified | ~145 lines, ~8 files |
-| 160 | `fix/reevaluation-per-file` | the reevaluation file by file | ~415 lines, ~11 files |
+| 160 | `fix/reevaluation-per-file` | the reevaluation file by file | 405 lines, 15 files (Corrected: measured) |
+| 165 | `refactor/policy-fingerprint-removed` | the policy fingerprint removed, every start reevaluating (Corrected: added) | |
 | 170 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | ~100 lines, ~12 files |
 | 180 | `docs/lot-4c-wrap` | closing block | |
 
@@ -184,7 +186,7 @@ the lead asks again.)
 - A frozen webui loop is caught by Docker's healthcheck alone.
 - `/health` can wait behind a page's database read until lot 5.
 - A bug in the reevaluation logs one line per skipped file, at each start until it is fixed.
-- The reevaluation's first reads, before any file, still fail the start.
+- The reevaluation's first read, the file count, still fails the start. (Corrected: the fingerprint's read removed.)
 
 ### Dropped
 
@@ -240,7 +242,7 @@ introduces, and corrects the glossary lines, `architecture.md` and the docstring
 | `HealthChecker`, `CheckHealth`, `HealthEndpointClient`, `UrllibHealthEndpointClient` | driving port, use case, driven port, adapter | 110 | `python -m p2pwatch health`, after `p2pwatch_amule`'s chain |
 | `LoopWatchdog`, `FaulthandlerLoopWatchdog` | driven port, adapter | 130 | armed and disarmed by the crawler's lifecycle |
 | `DownloadRejected` | event | 150 | D40's notification |
-| `ReevaluationReported` | event | 160 | D46's notification, its three kinds |
+| `ReevaluationReported` | event | 160 | D46's notification, its two kinds from block 165 (Corrected) |
 
 A name a teammate derives from the Naming rules is the teammate's; this table fixes the concepts.
 
@@ -448,6 +450,22 @@ raise is logged in one line, with its trace when it is a bug.)
   started. The scan's rows come from a generator that a raise finishes, so no later file can be read. The operator
   asked the "not needed" message too, so that each start says what it did.
 
+### Block 165, the policy fingerprint removed
+
+(Corrected: added on 2026-11-28. Block 160's teammate found that a refused write of the fingerprint after the pass
+still fails the start, in a loop; the operator judged the fingerprint itself a design defect, state about
+`catalog.db`'s decisions kept in `local.db`, with no transaction across both and no tie to the catalog it describes.)
+
+- **Every start runs the pass**: the reevaluation no longer reads or writes a fingerprint; a pass with an unchanged
+  policy writes nothing, since only the decisions that change are recorded. `ReevaluationReported` keeps two kinds,
+  complete and with files skipped; `Reevaluation: not needed, policy unchanged` is gone.
+- **Removed**: the fingerprint's ports, `SqlitePolicyFingerprintStore`, its fake and contract, the config's
+  computation of it, its glossary mentions; a `local.db` migration drops `reevaluation_state`, written in
+  `docs/migration-4x.md` with the other schema changes.
+- **Why**: a pass costs about 7 s on the operator's catalog (2 162 files, `agents/specs/2026-11-09-v5-fault-isolation.md`,
+  appendix C), and grows with it; the start's copy and migrations take minutes. No state outside the catalog says
+  whether its decisions are current, and no write can fail after the pass.
+
 ### Block 170, `p2pwatch_crawler_up`
 
 - **`NodeGauge.CRAWLER_UP`** and its setting in the policy removed. The 4.x Prometheus fixtures stay 4.x's output:
@@ -480,7 +498,7 @@ raise is logged in one line, with its trace when it is a bug.)
 | Watchdog | a subprocess test as block 130's; fails if the process lives or stderr holds no `Thread` stack; the turning case fails on an exit |
 | Watchdog after the databases | `test_crawler_lifecycle.py` over a fake watchdog, then the rc row: fails if it is armed outside the run, or on an exit during the upgrade |
 | Start refusals | a subprocess `python -m p2pwatch crawl` on a catalog at `user_version 999`, then one of random bytes, its real stderr read; fails on more than one line or a line without the path |
-| Reevaluation | `test_catalog_reevaluator.py`, one file raising `RuntimeError`, then `StoreError`, then a scan raising after two files, then the policy unchanged, then a complete pass; fails if another file is not judged, if the fingerprint is stored after a skip, if the pass raises, or on another text than the row's |
+| Reevaluation | `test_catalog_reevaluator.py`, one file raising `RuntimeError`, then `StoreError`, then a scan raising after two files, then the policy unchanged, then a complete pass; fails if another file is not judged, if the fingerprint is stored after a skip, if the pass raises, or on another text than the row's (Corrected: from block 165, the policy unchanged runs the pass, and no fingerprint is read or stored) |
 | A download rejected | `test_download_starter.py` over two rounds; fails on no `DownloadRejected` or on a second for the same file |
 | `/metrics` | `git grep -n crawler_up -- packages/crawler/src` empty, a `/metrics` test; fails on the series present |
 | rc: the longest gap | the completed-search log line per channel (`search_worker.py:123-129`) over 24 h of `docker compose logs p2pwatch`; fails at half of `STALL_AFTER` or more |
@@ -613,7 +631,7 @@ restarts`, then the crawler exits and "node online" follows.
 
 ### The other notifications
 
-- `Reevaluation: not needed, policy unchanged`; `Reevaluation: 2162 files judged, 29 decisions changed`; `Reevaluation:
+- (Corrected: `Reevaluation: not needed, policy unchanged` removed by block 165.) `Reevaluation: 2162 files judged, 29 decisions changed`; `Reevaluation:
   2159 of 2162 files judged, 29 decisions changed, 3 skipped (their decisions may be stale)`, a scan that raised
   counting the files it did not reach as skipped.
 - `download rejected by amuled: <filename> (<reason>)`.
@@ -625,7 +643,7 @@ restarts`, then the crawler exits and "node online" follows.
 - The Node page's alerts open; `/health`'s new shape and 503; compose's healthcheck and `docker ps`'s `unhealthy`;
   `python -m p2pwatch health`; `docs/troubleshooting.md:83` ("Le crawler n'a pas de healthcheck") rewritten.
 - The watchdog's exit and where its stacks are; "node online" after it.
-- The start's one-line refusals naming the file, the trace at debug; the reevaluation's three notifications and a pass
-  run again after a skipped file; a download rejected.
+- The start's one-line refusals naming the file, the trace at debug; the reevaluation's two notifications (Corrected:
+  block 165) and a pass run at every start, after a skipped file included (Corrected: block 165); a download rejected.
 - `p2pwatch_crawler_up` removed, in the migration guide.
 - "node online" reads as a fresh start: no alert survives a restart.
