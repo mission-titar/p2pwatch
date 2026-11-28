@@ -17,6 +17,15 @@ services:
     restart: unless-stopped
     # Above crawler.yml's shutdown_deadline_seconds plus the close it then allows (5 s).
     stop_grace_period: 30s
+    # Healthy while the webui's /health answers 200: 503 while an object is left unrepaired.
+    healthcheck:
+      test: ["CMD", "python", "-m", "p2pwatch", "health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      # Above the 10 min a first start upgrading a v4 catalog takes before the webui serves.
+      start_period: 30m
+      start_interval: 30s
     environment:
       AMULE_API_PASSWORD: ${AMULE_API_PASSWORD:?}
     ports:

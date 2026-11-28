@@ -30,7 +30,7 @@ from p2pwatch.composition.crawler_composition import CrawlerComposition
 
 # 8080, not 80: an unprivileged process cannot bind a port below 1024 under ``cap_drop: ALL``.
 WEBUI_PORT = 8080
-_HEALTH_TIMEOUT_SECONDS = 2  # under the 3 s timeout of compose's healthcheck
+HEALTH_TIMEOUT_SECONDS = 2  # under the 3 s timeout of compose's healthcheck
 # aMule's service in the direct variant, a network alias of its VPN sidecar in the vpn one.
 _AMULE_API_ADDRESS = ("ed2k", 4711)
 
@@ -72,7 +72,7 @@ def build_command_line(
         health_checker=CheckHealth(
             health_endpoint_client=UrllibHealthEndpointClient(
                 url=f"http://127.0.0.1:{webui_port}/health",
-                timeout_seconds=_HEALTH_TIMEOUT_SECONDS,
+                timeout_seconds=HEALTH_TIMEOUT_SECONDS,
                 url_opener=build_opener(ProxyHandler({})),  # loopback, never through a proxy
             )
         ),
