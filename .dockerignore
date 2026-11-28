@@ -8,10 +8,10 @@
 coverage.xml
 htmlcov/
 dist/
-*.db
-*.db-wal
-*.db-shm
-*.db.pre-*
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db.pre-*
 .git/
 .github/
 config/local.yaml
