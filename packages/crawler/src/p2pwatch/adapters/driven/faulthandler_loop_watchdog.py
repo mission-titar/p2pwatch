@@ -19,8 +19,8 @@ class CancelDumpTracebackLater(Protocol):
 
 
 class FaulthandlerLoopWatchdog(LoopWatchdog):
-    """Sets ``faulthandler``'s timer to ``timeout`` at each ``beat``, a callback of the loop itself,
-    so that a loop no longer turning lets it fire."""
+    """Exits the process with every thread's stack once the event loop has not turned for
+    ``timeout``: each ``beat``, a callback on the loop pushes ``faulthandler``'s exit timer back."""
 
     def __init__(
         self,
@@ -36,7 +36,7 @@ class FaulthandlerLoopWatchdog(LoopWatchdog):
         self._beat = beat
 
     @contextmanager
-    def armed(self) -> Iterator[None]:
+    def exit_if_the_loop_freezes(self) -> Iterator[None]:
         loop = asyncio.get_running_loop()
         next_beat: asyncio.TimerHandle
 

@@ -16,7 +16,7 @@ class FakeLoopWatchdog(LoopWatchdog):
         self._on_step = on_step
 
     @contextmanager
-    def armed(self) -> Iterator[None]:
+    def exit_if_the_loop_freezes(self) -> Iterator[None]:
         self._on_step("watchdog armed")
         try:
             yield

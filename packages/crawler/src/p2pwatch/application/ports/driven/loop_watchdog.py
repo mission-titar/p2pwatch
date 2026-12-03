@@ -9,6 +9,6 @@ class LoopWatchdog(ABC):
     its timeout, for Docker to start it again."""
 
     @abstractmethod
-    def armed(self) -> AbstractContextManager[None]:
+    def exit_if_the_loop_freezes(self) -> AbstractContextManager[None]:
         """Watches the running loop while the context is open, and no longer once it has closed,
         on a raise too."""

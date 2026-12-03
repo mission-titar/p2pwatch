@@ -46,7 +46,7 @@ class CrawlerLifecycle:
     async def run(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
         """Runs until the shutdown is requested, then sends what the outbox holds within the bound
         it arms; a function lost raises its ``CrawlerRestartError``, its alert sent or cut."""
-        with self._loop_watchdog.armed():
+        with self._loop_watchdog.exit_if_the_loop_freezes():
             await self._run(arm_shutdown_bound=arm_shutdown_bound)
 
     async def _run(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
