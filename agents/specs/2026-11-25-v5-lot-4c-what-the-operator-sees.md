@@ -168,13 +168,16 @@ candidate.
 | 167 | `refactor/policy-fingerprint-computation-removed` | the fingerprint's computation and table removed (Corrected: cut out of 165) | 192 lines, 15 files (measured) |
 | 170 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | 43 lines, 11 files (Corrected: measured) |
 | 180 | `docs/lot-4c-wrap` | closing block | 201 lines, 26 files (Corrected: measured, kept whole past the file bound by the operator's decision, 2026-11-28, one operation semantically) |
+| 190 | `refactor/loop-watchdog-readable` | the watchdog's method and docstring readable, the operator's review of #860 (Corrected: added) | 15 lines, 6 files (measured) |
 
 One stack from `main`. Every rule alerts (10 to 40) before the node's health keeps the alerts (60), which `/health`
 (70) and the Node page (80) read; the stalls and the healthcheck come next, the five independent pieces last. How the
 sizes were measured: appendix C.
 
 (Corrected: the operator allows this lot up to 22 blocks, on 2026-11-28, when block 95's cut took it to 20; past 22
-the lead asks again.)
+the lead asks again.) (Corrected: a 23rd allowed on 2026-12-03, block 190, a correction block on top for the operator's
+review of #860 in place of a fix-back in block 130, which would have re-triggered eight runs, its own and the seven
+above it.)
 
 ## 6. Limits and scope
 
@@ -246,7 +249,7 @@ introduces, and corrects the glossary lines, `architecture.md` and the docstring
 | `StallWatch` | application step, a work | 90 | one per client, every minute: opens and ends the stall alerts of the client's watched functions through the node's health |
 | `FunctionStalled`, `FunctionMovingAgain` | events | 90 | a stall's alert and its end |
 | `HealthChecker`, `CheckHealth`, `HealthEndpointClient`, `UrllibHealthEndpointClient` | driving port, use case, driven port, adapter | 110 | `python -m p2pwatch health`, after `p2pwatch_amule`'s chain |
-| `LoopWatchdog`, `FaulthandlerLoopWatchdog` | driven port, adapter | 130 | armed and disarmed by the crawler's lifecycle |
+| `LoopWatchdog`, `FaulthandlerLoopWatchdog` | driven port, adapter | 130 | its `exit_if_the_loop_freezes()` held by the crawler's lifecycle around its run (Corrected: the method named by block 190) |
 | `DownloadRejected` | event | 150 | D40's notification |
 | `ReevaluationReported` | event | 160 | D46's notification, its two kinds from block 165 (Corrected) |
 
@@ -409,7 +412,8 @@ log line "N verdict(s) changed", which the troubleshooting pages cite, stays.)
 
 ### Block 130, the watchdog
 
-(Corrected: `LoopWatchdog.armed()` is a context manager, so that no disarm comes apart from its arm;
+(Corrected: `LoopWatchdog.exit_if_the_loop_freezes()`, named `armed()` until block 190 for the operator's review of
+#860, is a context manager, so that no disarm comes apart from its arm;
 `FaulthandlerLoopWatchdog` also takes `faulthandler`'s two timer functions, the composition passing the
 module's, so that its own tests watch its calls on a virtual loop, the coverage crediting no test of a
 child process.)
