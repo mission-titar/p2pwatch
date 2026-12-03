@@ -2,8 +2,9 @@
 
 Drafted by block 170's teammate from the block reports (#845, #846, #848 to #866, the collapsed "Block report" of
 each pull request body) and the lead's notes for the closing block; corrected by the closing block (180) with the
-holistic review. Spec: `agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`, decisions D35 to D47, which
-replace every lot 4c part of `agents/specs/2026-11-09-v5-fault-isolation.md` (its D16 and D17 included).
+holistic review; block 190, on top, renamed the watchdog's method for the operator's review of #860. Spec:
+`agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`, decisions D35 to D47, which replace every lot 4c part
+of `agents/specs/2026-11-09-v5-fault-isolation.md` (its D16 and D17 included).
 
 ## Current state
 
@@ -56,11 +57,11 @@ replace every lot 4c part of `agents/specs/2026-11-09-v5-fault-isolation.md` (it
   `start_interval: 30s`), a gate test holding compose's timeout above the command's 2 s. Docker restarts nothing on
   `unhealthy`: the state is for `docker compose ps`. The smoke stack checks every 5 s and waits for `healthy`; its
   dashboard probe is the crawler's "started" signal.
-- **The loop watchdog** (D43): `LoopWatchdog.armed()`, a context manager `CrawlerLifecycle.run` holds around its whole
-  run, after the composition opened and migrated both databases. `FaulthandlerLoopWatchdog` sets
-  `faulthandler.dump_traceback_later(300 s, exit=True)` again every 10 s from a `loop.call_later` chain: a loop frozen 5
-  minutes, the time limits' margin, writes every thread's stack to stderr and exits 1, and `restart: unless-stopped`
-  starts the crawler again.
+- **The loop watchdog** (D43): `LoopWatchdog.exit_if_the_loop_freezes()`, a context manager `CrawlerLifecycle.run`
+  holds around its whole run, after the composition opened and migrated both databases. `FaulthandlerLoopWatchdog`
+  sets `faulthandler.dump_traceback_later(300 s, exit=True)` again every 10 s from a `loop.call_later` chain: a loop
+  frozen 5 minutes, the time limits' margin, writes every thread's stack to stderr and exits 1, and
+  `restart: unless-stopped` starts the crawler again.
 - **A database the start cannot open or migrate refuses it in one line** (D45): `SqliteDatabaseOpener.open` turns any
   `PersistenceError` into `RefusedDatabaseError` (a `StoreError`, its reason then its path, the original chained); the
   command line prints `Database refused, refusing to start: file is not a database (/data/catalog.db)`, the trace at
@@ -120,7 +121,8 @@ The spec's section 6, each reached by this lot:
 | 165 | #864 | `refactor/policy-fingerprint-removed` | every start reevaluating, the fingerprint's store removed | 343, 18 |
 | 167 | #865 | `refactor/policy-fingerprint-computation-removed` | the fingerprint's computation and table removed | 192, 15 |
 | 170 | #866 | `refactor/crawler-up-removed` | `p2pwatch_crawler_up` removed | 43, 11 |
-| 180 | | `docs/lot-4c-wrap` | closing block: the holistic findings fixed, this handoff, the spec's corrections, `BACKLOG.md` | 201, 26 |
+| 180 | #867 | `docs/lot-4c-wrap` | closing block: the holistic findings fixed, this handoff, the spec's corrections, `BACKLOG.md` | 201, 26 |
+| 190 | | `refactor/loop-watchdog-readable` | the watchdog's method and docstring readable, the operator's review of #860 | 15, 6 |
 
 - **22 blocks, past the workflow's 19**, the operator's ceiling set on 2026-11-28 when block 95's cut took the lot to
   20; blocks 165 and 167's cut reached it. The lot as a whole, at `317487a1`: 149 files, +3 958 / -1 227 outside the
@@ -128,6 +130,9 @@ The spec's section 6, each reached by this lot:
   both bounds; none flagged mechanical. The closing block measured 201 lines and 26 files against
   `refactor/crawler-up-removed` (2026-11-28), past the file bound: kept whole by the operator's decision
   (2026-11-28), one operation semantically, so that the lot stays at 22 blocks.
+- **A 23rd block, 190**, allowed by the operator on 2026-12-03: a correction block on top for the operator's review of
+  #860, in place of a fix-back in block 130, which would have re-triggered eight runs. 15 lines, 6 files against
+  `docs/lot-4c-wrap` (2026-12-03).
 - **Cut once built, by the lead**: 80 into 80 and 85 (22 files); 90 into 90 and 95 (564 lines); 165 into 165 and 167
   (535 lines, 31 files once inventoried). Each cut written as `(Corrected: ...)` in the spec.
 - **Departures, per block** (each as its report states it, the lasting ones written `(Corrected: ...)` in the spec):
@@ -160,9 +165,9 @@ The spec's section 6, each reached by this lot:
   - **110**: `build_command_line` takes `webui_port`, `WEBUI_PORT` public for `__main__`; one warning per failed check.
   - **120**: `HEALTH_TIMEOUT_SECONDS` public for the gate test; `/metrics` still probed in the smoke for its 200; the
     smoke's checks every 5 s; `architecture.md` §13 "Les healthchecks", `testing.md` §3.4.
-  - **130**: `LoopWatchdog.armed()` a context manager; `FaulthandlerLoopWatchdog` takes faulthandler's two timer
-    functions as callback Protocols, so its own tests run on the virtual loop; a third subprocess test (disarmed, then
-    frozen); `ports-imports.yml` gains `contextlib`.
+  - **130**: `LoopWatchdog.armed()`, `exit_if_the_loop_freezes()` since block 190, a context manager;
+    `FaulthandlerLoopWatchdog` takes faulthandler's two timer functions as callback Protocols, so its own tests run on
+    the virtual loop; a third subprocess test (disarmed, then frozen); `ports-imports.yml` gains `contextlib`.
   - **140**: the subprocess acceptance test logs from `WARNING` up, since at the shipped `INFO` the version line
     precedes the refusal; it covers a `local.db` of random bytes too. The closing block runs it at `INFO`.
   - **150**: `DownloadRejected` carries the client's name and the node.
@@ -178,6 +183,9 @@ The spec's section 6, each reached by this lot:
     refusal; Serena's rename of `skipped_service` reached its declaration alone, the rest renamed by a word-bounded
     `sed` over `git grep -w`'s list; one edit by an inline `python3 -c`, against the brief (the fake's new
     parameter).
+  - **190**: the docstring the operator agreed to reads `each ``beat``` for `every`, to hold 100 columns on two
+    lines; `test_a_raise_in_the_armed_context_disarms_too` renamed `test_a_raise_out_of_the_context_disarms_too`, "arm"
+    and "disarm" kept as the watchdog's own verbs (the fake's steps, the other tests' names).
 - **Class 1**: block 40, `_alert_of` typed `HealthAlert`, a test rule mapped to `None` replaced, the disk's test
   expecting its end; 100, `download_cycle.py`'s header and
   `architecture.md` §10.2 (the stall watch serves no function either); 120, `.dockerignore`'s `*.db` patterns matched
@@ -235,7 +243,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 100 | the texts, `StallWatch`, the skipping rounds, each failing step, the tracker's writes, the composition | a nominal round and the re-read refused alone proven by breaking |
 | 110 | the adapter, `CheckHealth`, the command line's help and dispatch, the composition, against stubs | the logging and the `HTTPException` clause proven by breaking |
 | 120 | the deploy layout (compose smoke suite, locally) before the healthcheck; `test_the_two_containers_work_together` before the smoke's | the gate's timeout test proven by setting compose's `timeout` to `2s` |
-| 130 | 8, against `armed()` yielding alone and the lifecycle not using it | the turning loop and the disarmed one proven by breaking |
+| 130 | 8, against `armed()` (`exit_if_the_loop_freezes()` since 190) yielding alone and the lifecycle not using it | the turning loop and the disarmed one proven by breaking |
 | 140 | the subprocess test on `main`'s behaviour, the error's message, the command line, the opener's 19 sites, the merge | `issubclass(..., StoreError)` proven by changing the base |
 | 150 | the plan, the starter over two rounds | "never a second" and the refused mark proven by breaking |
 | 160 | the plan, the notifications, a refused write, a bug, a raising scan, the lifecycle's start | the bug test's first red a `ValueError` from its own unpacking, watched again on its assertion; five more proven by breaking |
@@ -243,6 +251,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 167 | the migration `0018`, `local.db`'s tables | the removals proven by the gate |
 | 170 | 5, against the gauge present: `/metrics` after a real start, `CrawlerStarted`'s plan, the gauges' catalog, the 4.x fixtures less the removed series | four tests rewritten on another gauge, each proven by breaking what it protects |
 | 180 | the unreadable answers (`assert [] == [RelayedLogLi...]`), the rejected filename as code and the hostile name, `FunctionProgress`'s start over a no-op stub (`840 s == 240 s`), the reevaluation's five texts | proven by breaking: the refusal at `INFO` (an extra `INFO` line), the alike services (a prefix comparison), compose's port (`8081`) |
+| 190 | none: no behaviour changed, the gate holds the rename | |
 
 ## Section 4's rows, where each is held
 
@@ -297,15 +306,19 @@ Each block's report lists every red step with its failure line, in its pull requ
 
 - **0 fix-backs, 0 cascaded rebases, 1 run re-triggered**: block 170's, cancelled by the push of the handoff's draft on
   its branch. No pull request body the operator called unreadable. Fewer runs re-triggered than blocks: stacking cost
-  no more than pull requests in series.
-- **22 blocks against a ceiling of 22**, which the operator raised from the workflow's 19 (2026-11-28).
+  no more than pull requests in series. Plus one correction block on top for the operator's review of #860 (190),
+  which re-triggered none.
+- **23 blocks against a ceiling of 23**, which the operator raised from the workflow's 19 to 22 (2026-11-28), then to
+  23 for block 190 (2026-12-03).
 - **Runs**: one per pull request, each at its branch's tip, #845 to #865 green and #866's started (`gh run list --event
   pull_request`, 2026-11-28); the tips of 85 (`90ca1bda`), 95 (`778e6414`) and 167 (`624a8f5b`) are the lead's spec
   corrections.
 - **`main` did not move during the lot**: its tip is the lot's base, `840b4fbb` (2026-11-25), at 2026-11-28.
 - **The operator's choices**: the spec's decisions (2026-11-25, 2026-11-26); the lot up to 22 blocks (2026-11-28); the
   fingerprint removed, blocks 165 and 167 (2026-11-28); CI deciding the compose smoke (2026-11-28); the backlog's new
-  Debt entry (2026-11-28); the holistic MAJOR's fix, progress on an answer with no result alone (2026-11-28).
+  Debt entry (2026-11-28); the holistic MAJOR's fix, progress on an answer with no result alone (2026-11-28); for the
+  review of #860, `armed()` renamed `exit_if_the_loop_freezes()` and `FaulthandlerLoopWatchdog`'s docstring led by
+  what it does, in a block on top rather than a fix-back in 130 (2026-12-03).
 
 ## For lot 7 (the operator pages)
 
@@ -333,7 +346,8 @@ The spec's appendix D, and the pages this lot leaves inexact:
 ## Pitfalls learned
 
 - **Serena's index went stale on recent names from block 70 on**, silently: `find_referencing_symbols` missed
-  references or gave offsets a few lines off (70, 80, 85, 90, 100, 160); it was current again in 110, 130, 140, 150.
+  references or gave offsets a few lines off (70, 80, 85, 90, 100, 160); it was current again in 110, 130, 140, 150,
+  and in 190, whose `rename_symbol` from the port reached all 11 sites.
   From block 70 on, every teammate cross-checked each reference list with `git grep -n`, and 165, 167 and 170 used none
   of its tools. `safe_delete_symbol` leaves the comment line above a deleted constant (30).
 - **`RelayedLogLine.message` is an alert's first line alone**, the plan's `message` the joined log line: a test reading
