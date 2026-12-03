@@ -51,7 +51,7 @@ def test_arming_sets_faulthandler_s_timer_to_exit_once_the_timeout_passes(
     timer = _FaulthandlerTimer(virtual_loop)
 
     async def calls_once_armed() -> list[str]:
-        with timer.watchdog().armed():
+        with timer.watchdog().exit_if_the_loop_freezes():
             return list(timer.calls)
 
     calls = virtual_loop.run_until_complete(calls_once_armed())
@@ -63,7 +63,7 @@ def test_each_beat_of_the_loop_sets_the_timer_again(virtual_loop: VirtualLoop) -
     timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
 
     async def calls_armed_for_25_s() -> list[str]:
-        with timer.watchdog().armed():
+        with timer.watchdog().exit_if_the_loop_freezes():
             await clock.sleep(timedelta(seconds=25))
             return list(timer.calls)
 
@@ -80,7 +80,7 @@ def test_disarming_cancels_the_timer_and_the_beats(virtual_loop: VirtualLoop) ->
     timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
 
     async def armed_for_15_s_then_30_s_disarmed() -> None:
-        with timer.watchdog().armed():
+        with timer.watchdog().exit_if_the_loop_freezes():
             await clock.sleep(timedelta(seconds=15))
         await clock.sleep(timedelta(seconds=30))
 
@@ -93,11 +93,11 @@ def test_disarming_cancels_the_timer_and_the_beats(virtual_loop: VirtualLoop) ->
     ]
 
 
-def test_a_raise_in_the_armed_context_disarms_too(virtual_loop: VirtualLoop) -> None:
+def test_a_raise_out_of_the_context_disarms_too(virtual_loop: VirtualLoop) -> None:
     timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
 
     async def raising_once_armed_5_s() -> None:
-        with timer.watchdog().armed():
+        with timer.watchdog().exit_if_the_loop_freezes():
             await clock.sleep(timedelta(seconds=5))
             raise KeyError("results")
 
@@ -121,7 +121,7 @@ def freeze_the_loop() -> None:
     """Arms the watchdog, then holds the loop for 10 timeouts on an event never set."""
 
     async def frozen() -> None:
-        with _real_watchdog().armed():
+        with _real_watchdog().exit_if_the_loop_freezes():
             threading.Event().wait(10 * _TIMEOUT.total_seconds())
 
     asyncio.run(frozen())
@@ -131,7 +131,7 @@ def turn_the_loop_past_the_timeout() -> None:
     """Arms the watchdog, then sleeps on the loop for 3 timeouts."""
 
     async def turning() -> None:
-        with _real_watchdog().armed():
+        with _real_watchdog().exit_if_the_loop_freezes():
             await AsyncioMonotonicClock().sleep(3 * _TIMEOUT)
 
     asyncio.run(turning())
@@ -141,7 +141,7 @@ def freeze_the_loop_once_disarmed() -> None:
     """Arms then disarms the watchdog, then holds the loop for 2 timeouts."""
 
     async def disarmed() -> None:
-        with _real_watchdog().armed():
+        with _real_watchdog().exit_if_the_loop_freezes():
             pass
         threading.Event().wait(2 * _TIMEOUT.total_seconds())
 
