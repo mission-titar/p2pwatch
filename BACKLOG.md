@@ -21,6 +21,8 @@ An agent adds an entry only after the operator has agreed to it.
 
 - **v5 release readiness**: the thematic lots below, merged in this order, then release candidates checked on the
   operator's node. Umbrella spec: `agents/specs/2026-11-04-v5-release-readiness.md`.
+  - **Lot 4d, the health model simplified**: no object rebuilt nor crawler restarted, an alert per work meeting bugs,
+    `/health` on the open alerts, the outbox in memory, a Docker fault suite. Revises `agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`; spec written in its Discuss.
   - **Lot 5, the webui**: database reads off the event loop, abandon and retry from the Node page, the heavy file page
     out of v5. D14 to D16 of the umbrella spec.
   - **Lot 6, the release chain**: release candidates as GitHub prereleases with their own image tags, never `latest`.
