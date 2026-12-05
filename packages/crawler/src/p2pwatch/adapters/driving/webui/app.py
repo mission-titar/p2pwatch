@@ -807,9 +807,11 @@ def build_app(
     # ------------------------------------------------------------------
 
     async def handle_health(request: Request) -> JSONResponse:
-        # MicroProfile Health's body: a check per object left unrepaired, each DOWN, and 503.
-        unrepaired_objects = health_describer.describe_health().unrepaired_objects
-        checks = [{"name": object_name, "status": "DOWN"} for object_name in unrepaired_objects]
+        # MicroProfile Health's body: a check per alert open, named by its first line, each DOWN.
+        checks = [
+            {"name": _open_alert_display(open_alert).message, "status": "DOWN"}
+            for open_alert in health_describer.describe_health().open_alerts
+        ]
         return JSONResponse(
             {"status": "DOWN" if checks else "UP", "checks": checks},
             status_code=503 if checks else 200,

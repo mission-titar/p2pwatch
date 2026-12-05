@@ -223,9 +223,10 @@ def _wait_for(
 _WEBUI_HEALTH = (
     "import urllib.request;print(urllib.request.urlopen('http://localhost:8080/health').status)"
 )
-# From the aMule container: a webui bound to the core's loopback only fails it.
-_WEBUI_HEALTH_FROM_ED2K = (
-    f"import urllib.request;print(urllib.request.urlopen('http://{_CORE}:8080/health').status)"
+# From the aMule container: a webui bound to the core's loopback only fails it. /metrics, since
+# /health fails once the eD2k channel's alert opens.
+_WEBUI_METRICS_FROM_ED2K = (
+    f"import urllib.request;print(urllib.request.urlopen('http://{_CORE}:8080/metrics').status)"
 )
 
 # The node metrics on the webui's port.
@@ -324,8 +325,8 @@ def test_the_two_containers_work_together(project_files: tuple[Path, ...]) -> No
     # The core serves the read-only webui in-process, on a bind fixed at 0.0.0.0:8080 in code.
     # Polled from the other container, so no host port is needed.
     _wait_for(
-        "webui /health from ed2k",
-        probe=lambda: _exec(_AMULE, "python3", "-c", _WEBUI_HEALTH_FROM_ED2K, files=project_files),
+        "webui /metrics from ed2k",
+        probe=lambda: _exec(_AMULE, "python3", "-c", _WEBUI_METRICS_FROM_ED2K, files=project_files),
         target="200",
         files=project_files,
     )

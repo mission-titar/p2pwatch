@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
     # Above crawler.yml's shutdown_deadline_seconds plus the close it then allows (5 s).
     stop_grace_period: 30s
-    # Healthy while the webui's /health answers 200: 503 while an object is left unrepaired.
+    # Healthy while the webui's /health answers 200: 503 while any alert is open.
     healthcheck:
       test: ["CMD", "python", "-m", "p2pwatch", "health"]
       interval: 30s

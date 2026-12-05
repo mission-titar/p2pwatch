@@ -356,10 +356,19 @@ async def _health(*open_alerts: OpenAlert) -> tuple[int, Any]:
 
 
 @pytest.mark.asyncio
-async def test_health_is_503_naming_an_object_left_unrepaired() -> None:
+async def test_health_is_503_naming_each_alert_open_by_its_first_line() -> None:
     assert await _health(UNREACHABLE, UNREPAIRED) == (
         503,
-        {"status": "DOWN", "checks": [{"name": "client amuled", "status": "DOWN"}]},
+        {
+            "status": "DOWN",
+            "checks": [
+                {"name": "amuled unreachable for 2 min", "status": "DOWN"},
+                {
+                    "name": "client amuled: status reading still failing after 3 rebuilds",
+                    "status": "DOWN",
+                },
+            ],
+        },
     )
 
 
@@ -376,9 +385,21 @@ _STALLED = OpenAlert(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("open_alert", [UNREACHABLE, _STALLED], ids=["an-outage", "a-stall"])
-async def test_health_is_200_under_an_outage_or_a_stall_alert_alone(open_alert: OpenAlert) -> None:
-    assert await _health(open_alert) == (200, {"status": "UP", "checks": []})
+@pytest.mark.parametrize(
+    ("open_alert", "first_line"),
+    [
+        (UNREACHABLE, "amuled unreachable for 2 min"),
+        (_STALLED, "search stalled on amuled kad for 15 min"),
+    ],
+    ids=["an-outage", "a-stall"],
+)
+async def test_health_is_503_under_an_outage_or_a_stall_alert_alone(
+    *, open_alert: OpenAlert, first_line: str
+) -> None:
+    assert await _health(open_alert) == (
+        503,
+        {"status": "DOWN", "checks": [{"name": first_line, "status": "DOWN"}]},
+    )
 
 
 @pytest.mark.asyncio
