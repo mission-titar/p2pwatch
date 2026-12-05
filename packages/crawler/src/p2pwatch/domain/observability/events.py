@@ -175,17 +175,6 @@ class DiskSpaceLowAlertEnded:
 
 
 @dataclass(kw_only=True, frozen=True)
-class NotificationsNotSaved:
-    # The notifications left no longer saved in local.db: once, until saved again.
-    node_id: NodeId
-
-
-@dataclass(kw_only=True, frozen=True)
-class NotificationsSavedAgain:
-    node_id: NodeId
-
-
-@dataclass(kw_only=True, frozen=True)
 class SendsFailedAlert:
     # "discord community" not taking our sends, refused or timed out: told through the others.
     service: NotificationService
@@ -292,8 +281,6 @@ type Event = (
     | FreeSpaceSampled
     | DiskSpaceLowAlert
     | DiskSpaceLowAlertEnded
-    | NotificationsNotSaved
-    | NotificationsSavedAgain
     | SendsFailedAlert
     | SendsFailedAlertEnded
     | WorkBugsAlert

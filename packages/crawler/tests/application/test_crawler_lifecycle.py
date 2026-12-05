@@ -30,10 +30,7 @@ from p2pwatch.domain.observability.notification import (
     CompletedDownload,
     RelayedLogLine,
 )
-from p2pwatch.domain.observability.notification_sends import (
-    local_database_dependency,
-    notification_service_dependencies,
-)
+from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.observability.notification_service import Audience
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.observation import FileObservation, ReportedFile
@@ -161,7 +158,6 @@ class _Crawl:
             )
         )
         node_health = build_node_health(observability_dispatcher=self.observability.dispatcher)
-        local_database = local_database_dependency(node_id=_NODE_ID)
         supervisor = Supervisor(
             works=[SupervisedWork(work=work, time_limit=timedelta(days=1)) for work in works],
             run_state_reader=self.run_state,
@@ -207,7 +203,6 @@ class _Crawl:
                     service_dependencies=notification_service_dependencies(
                         self.notifier.services(), node_id=_NODE_ID
                     ),
-                    local_database=local_database,
                     logger=FakeLogger(),
                 )
                 for service in self.notifier.services()
@@ -425,7 +420,8 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
             ),
         ),
     ]
-    assert crawl.observability.outbox_store.read_pending_notifications() == ()
+    outbox = crawl.observability.outbox
+    assert [outbox.oldest(service) for service in crawl.notifier.services()] == [None, None]
 
 
 @pytest.mark.asyncio

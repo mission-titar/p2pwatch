@@ -41,7 +41,7 @@ class ExternalDependency:
         rules: Mapping[HealthRule, HealthAlert],
     ) -> None:
         self.name = name  # "client amuled", as the log names it
-        self.client_name = client_name  # "amuled"; None for the services, local.db
+        self.client_name = client_name  # "amuled"; None for the notification services
         self.channel = channel  # "kad" for a part of one channel
         self._alerts = dict(rules)
         self._latest_detected: dict[HealthRule, tuple[bool, ...]] = dict.fromkeys(rules, ())

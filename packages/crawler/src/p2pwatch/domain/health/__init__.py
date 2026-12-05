@@ -10,7 +10,6 @@ For example, the status reading asks aMule for its status every minute.
 Detected 3 times in a row, the client is failing: "amuled unreachable for 2 min".
 Not detected 3 times in a row, it is healthy again: "amuled reachable again".
 Each part starts healthy, so a node healthy from its start logs and sends nothing.
-Each notification sent is checked too: whether its service took it; and each save of the
-notifications left: whether the local database took it.
+Each notification sent is checked too: whether its service took it.
 A bug is no outage: the supervisor counts those of each work, never here.
 """
