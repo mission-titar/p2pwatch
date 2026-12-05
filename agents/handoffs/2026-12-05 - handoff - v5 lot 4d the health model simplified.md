@@ -1,12 +1,10 @@
 # Handoff: v5 lot 4d, the health model simplified (tier Spec)
 
-Drafted by block 180's teammate from the block reports (#870, #871, #873 to #887, the collapsed "Block report" of
+Drafted by block 180's teammate from the block reports (#870, #871, #873 to #888, the collapsed "Block report" of
 each pull request body), its own and the lead's notes; corrected by the closing block (190) with the holistic review.
 Spec: `agents/specs/2026-12-04-v5-lot-4d-health-model-simplified.md`, decisions D48 to D65, which replace lot 4b's D2,
 D5 and D13, lot 4b6's D20 to D24, D26 to D29 and D32 to D34, and lot 4c's D42, D38's 15 minutes as a default, D47
 extended by D56 (its appendix C), each marked `(Corrected ...)` in its own spec by block 10.
-
-Marked **[closing block]**: what this draft leaves to block 190.
 
 ## Current state
 
@@ -17,7 +15,7 @@ Marked **[closing block]**: what this draft leaves to block 190.
   a turn past its time limit) open `WorkBugsAlert` through `NodeHealth`, three without end it. Texts: `search 'keroro'
   amuled ed2k: a bug at each of its last 3 turns`, `cause: a bug in p2pwatch, its trace in the log`, the end `search
   'keroro' amuled ed2k: 3 turns in a row without a bug`. The opening and the end run inside the turn's boundary: a
-  raise there is a bug of that turn alone. `Restartable`, its builders, `_SupervisedObject`, `CrawlerFunction`,
+  raise there is a bug of that turn alone, its work waiting the 60 s after a bug. `Restartable`, its builders, `_SupervisedObject`, `CrawlerFunction`,
   `CrawlerRestartError`, `CrawlerFunctionLost`, `WorksStillFailing` and the command line's exit 1 on a restart are
   gone; the composition opens the aMule client once and logs it out at the unwind, before the webui stops and the
   databases close.
@@ -35,13 +33,14 @@ Marked **[closing block]**: what this draft leaves to block 190.
 - **An alert is its own key** (D52). `HealthAlert.about` is gone: `NodeHealth` keeps the open alerts by the frozen
   `HealthAlert` value, whose events carry only what names their subject and the run's constants. The download disk
   is `download disk amuled`, its events carry `client_name` (`amuled download disk low: ...`); `NotificationService`
-  and `Audience` moved to `domain/observability/notification_service.py`, so the sends events carry the service typed.
-  A keyword listed twice refuses the start, naming `search.keywords` by index; a wiring test holds that the works the
-  composition builds have distinct names.
-- **Every alert's events are `<subject><condition>Alert` and `...AlertEnded`** (D53): `ClientUnreachableAlert`,
-  `ClientPasswordRefusedAlert`, `ChannelNotConnectedAlert`, `ChannelSearchesFailedAlert`, `DiskSpaceLowAlert`,
-  `ServiceSendsFailedAlert`, `ProgressStalledAlert`, `WorkBugsAlert`. A service's alert reads `discord community does
-  not take our notifications`, a timeout included.
+  and `Audience` moved to `domain/observability/notification_service.py`, so the sends events carry the service typed
+  (`notification_service`). A keyword listed twice refuses the start, naming `search.keywords` by index, in place of
+  `dedupe_keywords`' silent dedupe, removed; a wiring test holds that the works the composition builds have distinct
+  names.
+- **Every alert's two events are named after their subject and condition, or after their rule alone, the end's with
+  `Ended`** (D53, corrected): `ClientUnreachableAlert`, `ClientPasswordRefusedAlert`, `ChannelNotConnectedAlert`,
+  `ChannelSearchesFailedAlert`, `DiskSpaceLowAlert`, `SendsFailedAlert`, `ProgressStalledAlert`, `WorkBugsAlert`. A
+  service's alert reads `discord community does not take our notifications`, a timeout included.
 - **`/health` answers 503 while any alert is open, one `DOWN` check per alert named by its first line, 200 otherwise**
   (D54). The smoke's waits pass before its channel alert opens; its wiring probe from `ed2k` reads `/metrics`; its disk
   floor is 1 MiB.
@@ -103,8 +102,8 @@ The spec's section 6, each reached by this lot:
 | 10 | #870 | `refactor/symmetric-health-rules` | N in a row both ways, no unknown state (the spec in its first commit) | 360, 22 (400, 17) |
 | 20 | #871 | `refactor/not-connectable-alert-removed` | the "not connectable" alert removed | 190, 8 (180, 12) |
 | 30 | #873 | `refactor/alerts-keyed-by-value` | each alert its own key, the disk naming its client | 354, 55 (670, 45) |
-| 40 | #874 | `refactor/alert-event-names` | one form for the alert events, the sends text | 186, 17 (150, 14) |
-| 50 | #875 | `feat/work-bugs-alert` | a work's bugs alert, a keyword listed twice refused | 362, 12 (250, 9) |
+| 40 | #874 | `refactor/alert-event-names` | one form for the alert events, the sends text | 187, 17 (150, 14) |
+| 50 | #875 | `feat/work-bugs-alert` | a work's bugs alert, a keyword listed twice refused | 417, 18 (250, 9) |
 | 60 | #876 | `feat/health-on-open-alerts` | `/health` on every open alert | 74, 12 (230, 13) |
 | 70 | #877 | `refactor/crawler-restart-removed` | the function lost and the crawler's restart removed | 586, 30 (560, 29) |
 | 80 | #878 | `feat/webui-relaunched-by-its-watch` | the webui served by the composition, relaunched by its watch | 808, 20 (200, 8) |
@@ -117,14 +116,14 @@ The spec's section 6, each reached by this lot:
 | 150 | #885 | `refactor/amule-requests-per-call` | the adapter's requests per call, the real-time margins | 158, 7 (120, 6) |
 | 160 | #886 | `refactor/crawler-composition-steps` | the composition in named steps | 560, 1 (300, 2) |
 | 170 | #887 | `test/docker-fault-suite` | the Docker fault suite | 289, 4 (520, 7) |
-| 180 | | `docs/health-architecture-and-glossary` | architecture's health table, the glossary's definitions | 186, 3 (420, 5) |
-| 190 | | `docs/lot-4d-wrap` | closing block | **[closing block]** |
+| 180 | #888 | `docs/health-architecture-and-glossary` | architecture's health table, the glossary's definitions | 186, 3 (420, 5) |
+| 190 | | `docs/lot-4d-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 166, 23 (100, 4) |
 
-- **19 blocks, the workflow's ceiling.** Each measured by the workflow's commands against its parent branch, after
-  committing (2026-12-05); the estimates are the spec's section 5. The lot as a whole, at block 180's tip: 168 files,
-  +4 921 / -6 559 outside the dated directories (`git diff --shortstat origin/main...HEAD`, 2026-12-05), before the
-  closing block. **[closing block]**: the final measure.
-- **Past a bound**: blocks 10 and 30 (files); 70, 80, 90, 100, 120 and 130 (both); 140 and 160 (lines).
+- **19 blocks, the workflow's ceiling.** Each measured by the workflow's commands against its parent branch at its
+  pushed tip, after the cascade (2026-12-05); the estimates are the spec's section 5. Blocks 40 and 50 grew with their
+  fix-backs (186 to 187 lines; 362 lines and 12 files to 417 and 18). The lot as a whole, at the closing block's tip:
+  171 files, +5 041 / -6 619 outside the dated directories (`git diff --shortstat origin/main...HEAD`, 2026-12-05).
+- **Past a bound**: blocks 10, 30 and 190 (files); 70, 80, 90, 100, 120 and 130 (both); 140 and 160 (lines).
   Section 5 records that the operator cut the lot by subject rather than by the bounds (2026-12-04); the operator
   accepted block 10 at 22 files (2026-12-05) and said the lead need not ask again, so no later block asked.
 - **Departures, per block** (each as its report states it; the lasting ones written `(Corrected: ...)` in the spec):
@@ -134,10 +133,13 @@ The spec's section 6, each reached by this lot:
   - **30**: the move creates `domain/observability/notification_service.py`, `NotificationService`'s naming test
     moving to `test_notification_service.py`; the disk's part carries its `client_name`.
   - **40**: the glossary's `health alert` gains the events' naming form; `NotificationsNotSaved`,
-    `WorksStillFailing` and `CrawlerFunctionLost` left for the blocks removing them.
+    `WorksStillFailing` and `CrawlerFunctionLost` left for the blocks removing them. Fix-back `1a44188b`:
+    `ServiceSendsFailedAlert` renamed `SendsFailedAlert`, the operator's decision below.
   - **50**: the work's bug count read from the rebuilds' per-name record (`_SupervisedObject.turns_of`) until block 90
     (a task's own count restarted healthy at each rebuild); both events carry `in_a_row`, the policy unable to read
     `BUGS`; the keyword refusal names repeats by index; the alert's tests put each work over an object of its own.
+    Fix-back `1f14c5e0`: `dedupe_keywords` removed, its module, tests and two call sites, the operator's decision
+    below.
   - **60**: the smoke's disk floor lowered from 10 GiB to 1 MiB, so a runner under 10 GiB free passes its first
     `healthy` wait; architecture §10.1, §13 and `testing.md` §3.4 corrected.
   - **70**: `shutdown_bound` keeps its `close` and loses its `if not timeout.expired()` guard; the supervisor still
@@ -157,6 +159,8 @@ The spec's section 6, each reached by this lot:
   - **130**: `FakeEventDispatch` in `tests/fakes/application/steps/`, `test_fake_files.py` gaining that ring; two more
     modules converted than appendix C counted (`test_status_watcher.py`, `test_supervisor.py`); the spy keeps whether
     the loop ran a callback before each event; three sender tests renamed, their routing tested in the dispatcher.
+    After the cascade, `ff5c33fe`: its branch rebased cleanly but still named `ServiceSendsFailedAlert` (8
+    references), fixed by its teammate.
   - **140**: a sixth structure check (no two contracts of one subclass share a test or fixture name);
     `FakeNeverSuspendingSearchClient` exempted; `StatusClientContract` states `ClientAuthError`; `FakeSearchClient`
     skips the budget test.
@@ -171,6 +175,11 @@ The spec's section 6, each reached by this lot:
   - **180**: architecture's health part is four sections around the table (10.1 the table, the rules and the alerts;
     10.2 the external dependencies; 10.3 a work's bugs and the webui; 10.4 the stalls); the glossary's older
     `reevaluation`, which lot 4c rewrote, counted among lot 4's entries.
+  - **190**: D53 marked `(Corrected: ...)` too, beside the names table and block 40, its form being the one the
+    operator's name changed; `ObservabilityPlan.skipped_service` kept, as the lead decided (its holistic finding
+    named it `skipped_service_name`, lot 4c's name, which block 30 made `skipped_service` once it held the service
+    typed); the login test stops at the unreachable alert rather than at `crawler started`, a turn cut while it
+    connects leaving a socket that a later test's garbage collection reports.
 - **Class 1**: block 30, architecture's location table and §10's `skipped_service_name`, the glossary's `health alert`,
   `open alert` and `external dependency`; 40, a test local renamed `taking_again`; 80, `crawler_composition.py`'s
   module docstring and `HealthChecker.check_health`'s; 90, architecture §3 (`webui thread watch`) and §10.2 (the
@@ -178,30 +187,50 @@ The spec's section 6, each reached by this lot:
   `pyproject.toml`; 120, `docs/operate.md`'s "Ces durées sont fixes" and architecture's stall paragraph; 180,
   architecture §3 (the status wait reading the setting), §4 (the supervisor running the works the composition
   built, not objects), §5 (the alert's durations and its end), §12's health row, and the glossary's `interval`
-  dropping its 7 days, a threshold under the head's rule. None elsewhere.
+  dropping its 7 days, a threshold under the head's rule. None elsewhere, 190 included.
 - **Class 2 questions**: block 150, the declared worst call (6 requests) was false: each call queued behind a failed
   login tried its own, the n-th waiting n bounds. Fix proposed: the queued calls fail with the login ahead, the worst
   call 4 requests. The operator: "Ok" (2026-12-05); spec corrected by `7307f958`. None in the other blocks.
-- **Open questions the lead settles before Wrap** (the lead's notes):
-  - Block 40's `ServiceSendsFailedAlert`: its bare `Service` breaks the glossary's `notification service` row; renamed
-    `NotificationServiceSendsFailedAlert` or kept. **[closing block]**: the operator's answer and its exit.
+- **The operator's two decisions after block 180** (2026-12-05), each a fix-back in its block, marked
+  `(Corrected: ...)` in the spec by the closing block:
+  - Block 40's `ServiceSendsFailedAlert`, whose bare `Service` broke the glossary's `notification service` row:
+    renamed `SendsFailedAlert` (and `SendsFailedAlertEnded`), the operator asking for a shorter name than the lead's
+    first proposal, `NotificationServiceSendsFailedAlert`: the rule's own name, as `DiskSpaceLowAlert` is its rule's.
+    The closing block renamed its field `notification_service` and stated the form in the glossary and architecture
+    §10.1.
   - Block 50's keyword refusal: section 4's "today: the keyword searched twice" was false, `dedupe_keywords` already
-    searched it once; the refusal replaces a silent dedupe, and `dedupe_keywords` (three call sites,
-    `domain/search/keywords.py`) now dedupes nothing a config can reach. **[closing block]**: the operator's answer
-    and its exit.
-- **What the spec got wrong**, beyond the corrections above: section 4's keyword "today" (50); block 60's smoke
-  reasoning, the first channel alert more likely `ChannelSearchesFailedAlert` about 2 min in than one after 6 readings
-  (reasoned, not measured); appendix C's 17 modules on `ObservabilityOverFakes` (two more, 130) and its
-  `cross_value_problems` "one problem at most" (now every one, 120); the floor makes two per-key bounds unreachable (a
-  backoff cap above 43 200 s without jitter, a poll interval at or above 28 800 s, 120); appendix A's block 180 listed
-  the glossary's exclusions by word count alone, so `interval`'s 7 days escaped it (180).
+    searched it once. Option A: the refusal kept, `dedupe_keywords` removed (its module, tests and two call sites). It
+    breaks a 4.x `crawler.yml` listing a keyword twice: lot 7's migration guide.
+- **What the spec got wrong**, beyond the corrections above, each marked `(Corrected: ...)` by the closing block where
+  the claim stood: section 4's keyword "today" (50); block 60's smoke reasoning, the first channel alert more likely
+  `ChannelSearchesFailedAlert` about 2 min in than one after 6 readings (reasoned, not measured); block 80's time
+  limit, 310 s rather than the start's 5 s; block 120's durations, any off a whole minute in seconds; block 140's sixth
+  check and second exemption; appendix D's migration guide, without the keyword and the backoff refusals. Left
+  unmarked, facts measured before the lot: appendix C's 17 modules on `ObservabilityOverFakes` (two more, 130) and its
+  `cross_value_problems` "one problem at most" (now every one, 120). Also: the floor makes two per-key bounds
+  unreachable (a backoff cap above 43 200 s without jitter, a poll interval at or above 28 800 s, 120); appendix A's
+  block 180 listed the glossary's exclusions by word count alone, so `interval`'s 7 days escaped it (180).
 - **Blockers**: none.
 
 ## The holistic review's findings, and their exits
 
-**[closing block]**: the review on `agents/reviews/holistic.md` over
-`git diff origin/main...origin/docs/health-architecture-and-glossary` (base `95001672`): its report's path, its counts
-by severity, every finding with its exit.
+`lot4d-holistic` over `git diff origin/main...origin/docs/health-architecture-and-glossary` (base `95001672`, top
+`a32ecdaa`, `.reviews/v5-lot4d-holistic.md`, gitignored): CRITICAL 0, MAJOR 2, MINOR 9. Every finding fixed in the
+lot, the closing block, but one MINOR whose exit was the operator's.
+
+| Finding | Exit |
+|---|---|
+| MAJOR: the end of a work's alert held by no test inside the turn's boundary, two mutants surviving the suite (the end out of the `try`, stopping the node; a raising end not waiting the 60 s of a bug) | fixed: `test_supervisor.py::test_an_end_of_a_work_s_alert_that_raises_fails_that_turn_alone_its_next_60_s_later`, red against each mutant |
+| MAJOR: a 4.x backoff whose longest wait passes half the stall delay now refused, missing from lot 7's list | fixed: appendix D's migration-guide line, marked; this handoff's "For lot 7" |
+| The webui's freshness reading the setting held by no test | fixed: `test_crawler_composition_wiring.py::test_the_dashboard_reads_a_reading_older_than_two_status_intervals_out_of_date`, red against a minute |
+| The client's `open()` at start held by no test since block 90 | fixed: `test_crawler_composition_wiring.py::test_a_node_starting_while_amuled_is_down_tries_its_login_before_it_starts`, red against `pass`; the call kept, appendix A's block 90 asking for it |
+| `WorkBugsAlert`'s second line false for a turn cut at its time limit (no trace) and for the webui watch's port held elsewhere | **[pending]**: the operator's answer |
+| Spec claims contradicted by the code, unmarked | fixed: `(Corrected: ...)` beside each (durations off a whole minute, 310 s, the smoke's first alert, the contracts' sixth check) and beside the two operator decisions |
+| `SendsFailedAlert`'s bare field `service`; the glossary and §10.1 stating `<subject><condition>Alert` alone | fixed: `notification_service`; the form as built stated in the glossary's `health alert` and architecture §10.1; `ObservabilityPlan.skipped_service` kept, as the lead decided |
+| Two names for one concept: `degraded_for_seconds`, `stall_after` | fixed: `not_connected_for_seconds`; `no_progress_alert_after` in `StallWatch` and the cross-key rules |
+| This handoff's stale lines (rows 40 and 50, the current state's event name, the lot's total) | fixed: measured again at each pushed tip |
+| `architecture.md:998`, "sa règle entre valeurs" | fixed: "ses règles entre valeurs" |
+| The fault isolation README claiming the suite plays the backoff overflow probe | fixed: `test_backoff.py::test_a_delay_past_a_floats_range_is_the_cap` named as its holder |
 
 ## The tests watched failing
 
@@ -213,7 +242,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 20 | the Low-ID node for 10 minutes (`'amuled ed2k: not connectable for 5 min'` sent) | the removals proven by the gate |
 | 30 | the two disks over a stub (`Right contains one more item: DiskSpaceLow(client_name='amuled 2', ...)`), the disk's name, its texts | the key's invariant by a mutation (`eq=False`); the supervisor's kept alert by a mutation; the move by the gate |
 | 40 | the policy's sends text, three sender tests (`refuses` against `does not take`) | the renames by the gate |
-| 50 | the policy's two events, the alert at the third bug (`[] == [(HealthAlert..., 130.0)]`), its end, a raising opening (`ExceptionGroup`, the supervision stopping), the keyword refusal (`DID NOT RAISE`) | the raising test moved to a raising dispatcher callback and was not watched red again; the distinct-names wiring test a guard, green from its first run |
+| 50 | the policy's two events, the alert at the third bug (`[] == [(HealthAlert..., 130.0)]`), its end, a raising opening (`ExceptionGroup`, the supervision stopping), the keyword refusal (`DID NOT RAISE`) | the raising test moved to a raising dispatcher callback and was not watched red again, until the holistic review (`RuntimeError: an alert the outbox cannot hold` escaping in the group); the distinct-names wiring test a guard, green from its first run |
 | 60 | `/health` under an outage and a stall (`200 != 503`), the alerts named by their first lines, `DescribeHealth` over a stub | the 200 side green throughout |
 | 70 | the bugs test now running on past 904 s, the watchdog disarmed by another raise, the bound's deadline on the close | the restart's removal proven by the gate |
 | 80 | the supervisor's list, the watch's relaunch and log name, `ServedWebui` (relaunch, stop, a port held elsewhere, a start cut while binding), the server thread's text, the wiring's time limit (`300 s` against `310 s`) | stubs that let a context manager be collected passed until held alive |
@@ -227,6 +256,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 160 | none: no behaviour changed | the 20 wiring tests unchanged; the stack's pushes and the log lines up to `crawler started` identical, by a throwaway plugin outside the repository |
 | 170 | the three Docker tests on a stack without a service, then without the wrong-token service, then without the tmpfs and floor | local native engine: `17 passed, 1 skipped` |
 | 180 | none: no behaviour changed | the gate and `poe docs-build --strict` hold it |
+| 190 | the raising end, against the end out of the `try` (`ExceptionGroup: unhandled errors in a TaskGroup`, `RuntimeError: an end the outbox cannot hold`) and against the raise not counted (`At index 6 diff: 220.0 != 270.0`); the dashboard, against a minute (`AssertionError: Read at 2026-12-05 12:33Z.`); the start's login, against `pass` (`assert [] == ['amuled unre... loops retry']`) | tests of code already there, each watched red by a mutation of `src`, reverted; the renames proven by the gate |
 
 ## Section 4's rows, where each is held
 
@@ -234,7 +264,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 |---|---|
 | One search meets a bug three turns in a row | `test_supervisor.py::test_a_work_meeting_a_bug_at_three_turns_in_a_row_opens_its_alert_the_others_going_on`, `::test_the_alert_of_a_work_s_bugs_ends_at_its_third_turn_in_a_row_without_a_bug` |
 | That search meets bugs for an hour | `test_supervisor.py::test_a_work_meeting_a_bug_at_every_turn_for_an_hour_keeps_its_one_alert_open_all_along` |
-| Opening that alert raises | `test_supervisor.py::test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone` |
+| Opening that alert raises | `test_supervisor.py::test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone`; its end, `::test_an_end_of_a_work_s_alert_that_raises_fails_that_turn_alone_its_next_60_s_later` (190) |
 | The webui's thread dies | `test_webui_thread_watch.py::test_a_thread_ended_is_relaunched_at_the_watch_s_next_look_one_bug_and_no_alert`, `test_served_webui.py::test_a_webui_whose_thread_ended_serves_again_once_relaunched` |
 | amuled stops answering, then answers | `test_status_watcher.py::test_unreachable_alerts_at_two_minutes_and_ends_at_the_third_answer`; on the stack, `test_compose_smoke.py::test_amuled_stopped_then_started_is_alerted_then_ended` |
 | A link down 3 min, up 3 min, over and over | `test_status_watcher.py::test_amuled_down_3_min_then_answering_3_min_over_and_over_alerts_and_ends_each_time` |
@@ -276,14 +306,19 @@ Each block's report lists every red step with its failure line, in its pull requ
 
 ## The lot's counts
 
-- **0 fix-backs, 0 cascaded rebases, 0 runs re-triggered** at block 180 (the lead's notes): one run per pull request,
-  each at its tip. **[closing block]**: the final counts, and any body the operator called unreadable.
+- **2 fix-backs** (40, `1a44188b`; 50, `1f14c5e0`, the operator's two decisions) **plus block 130's consequent fix**
+  (`ff5c33fe`), **1 cascade, 15 runs re-triggered**, all green, fewer than the 19 blocks: stacking cost no more than
+  pull requests in series. The cascade was by hand: `gh stack rebase --no-trunk` stopped on block 70's conflict and its
+  abort restored every branch, so the lead rebased branch by branch (`git rebase --onto`), each conflicting branch's
+  teammate resolving it (70, 2 files; 90, 1; 100, 6; 160, 1) and running the gate green. Beside the 15, 9 duplicate
+  runs cancelled (`gh run list --commit` at each tip, 2026-12-05). No pull request body the operator called
+  unreadable. Then the closing block's own run.
 - **19 blocks**, the workflow's ceiling, the closing one included.
-- **Runs**, at their tips: #870 `47457585070`, #871 `47458542472`, #873 `47461458958`, #874 `47462650488`, #875
-  `47465282834`, #876 `47466545130`, #877 `47468778116`, #878 `47471080426`, #879 `47473259890`, #880 `47474941927`,
-  #881 `47475648130`, #882 `47478078368`, #883 `47481611001`, #884 `47483807524`, #885 `47503453170`, #886
-  `47505277770`, all green (the lead's notes); #887 `47508492674` green at `bd2fbb33` (`gh run view`,
-  2026-12-05). **[closing block]**: the runs of blocks 180 and 190.
+- **Runs**, at their tips: #870 `47457585070`, #871 `47458542472`, #873 `47461458958`, unmoved by the cascade; after
+  it, #874 `47516315454`, #875 `47516286822`, #876 `47516284180`, #877 `47516312088`, #878 `47516340635`, #879
+  `47516305194`, #880 `47516346458`, #881 `47516339491`, #882 `47516304046`, #883 `47516301843`, #884 `47516319948`,
+  #885 `47516356106`, #886 `47516350017`, #887 `47516315017`, #888 `47516345697`, all green (`gh run list --commit`,
+  2026-12-05). The closing block's: its pull request's report.
 - **The lead's spec corrections**, each the first commit of the block above the one that found it: `a7c18340`
   (appendix C's D26, D27; found by 10), `575e7eb7` (the Low-ID alert's other mentions; 20), `31b47af3` (the bug count
   until block 90; 50), `48892351` (how each instrument passes; 100), `b6707a83` (the poll interval's refusal for the
@@ -291,7 +326,8 @@ Each block's report lists every red step with its failure line, in its pull requ
   4 removed.
 - **`main` did not move during the lot**: its tip is the lot's base, `95001672` (`git fetch`, 2026-12-05).
 - **The operator's choices**: the spec (2026-12-04); block 10 at 22 files, and no more asking for a block past a bound
-  (2026-12-05); block 150's fix (2026-12-05); the lead dropping three stale `gh stack` trackings of lot 4b (2026-12-05).
+  (2026-12-05); block 150's fix (2026-12-05); the lead dropping three stale `gh stack` trackings of lot 4b (2026-12-05);
+  `SendsFailedAlert` and option A for the keyword refusal (2026-12-05); `WorkBugsAlert`'s second line **[pending]**.
 
 ## For lot 7 (the operator pages)
 
@@ -301,7 +337,10 @@ The spec's appendix D, and the lines this lot leaves inexact, at block 180's tip
   `docs/migration-4x.md:146`, `docs/troubleshooting.md:113` (Low-ID's alert), `:83` ("Le crawler n'a pas de
   healthcheck"), `docs/install.md` (`/health` failing under any alert).
 - `docs/migration-4x.md:248` (`webui degraded`, 80) and `:161` (the start notification's first line alone, 110); a
-  4.x `crawler.yml` listing a keyword twice (50) or a poll interval of 300 s or more (120) now refused.
+  4.x `crawler.yml` listing a keyword twice (50) or a poll interval of 300 s or more (120) now refused, and one whose
+  backoff's longest wait passes half the stall delay (120): a `search.backoff.cap_seconds` above 346 s at the shipped
+  jitter of 0.3, above 450 s without, refused under `health.no_progress_alert_after_seconds`, a key no 4.x file holds.
+  The remedy: lower `search.backoff.cap_seconds` or raise `health.no_progress_alert_after_seconds`.
 - A work's bugs alert and its remedy; no crawler restart; the webui relaunched in the process; "alerts reset"; a
   second operations service or an outside watch of `/health`; several alerts per outage; the two `health` settings
   (`settings.md`, written by 120).
@@ -318,6 +357,15 @@ The spec's appendix D, and the lines this lot leaves inexact, at block 180's tip
   40), whose garbled imports `poe fix`'s `ruff --fix` then deleted as unused; `IndexError` before answering (70, 80);
   `find_implementations` returned nothing for four ports with seven implementations (140); nothing for a module
   constant (160). From block 50 on, `ruff check` before `poe fix`, and `git grep -n -w` against every reference list.
+  Still so in the closing block: `rename_symbol` on `SendsFailedAlert.service` changed its declaration alone, on its
+  end's the declaration and one `case` arm's two reads, on `degraded_for_seconds` the declaration and one read; every
+  keyword argument and the other reads by `replace_in_files` with an expected count (2, 14, 8). A parameter is no
+  symbol: `stall_after` by `replace_in_files` alone (17).
+- **A turn cut while it connects leaves its socket open**, which a later test's garbage collection reports as an
+  unraisable `ResourceWarning`, failing that test instead (anyio's `connect_tcp` in the allocation stack): a wiring
+  test stops the node once the works' first turns have ended (190).
+- **amuled down still publishes a reading** (its status `None`): a wiring test that wants a reading to age changes
+  amuled's password after the first, every later reading refused and none published (190).
 - **A stub entering a context manager without holding it lets it be collected**, its `finally` running at once: the
   stub passes for the wrong reason (70, 80). Hold the context alive to watch it fail.
 - **A raising double of a port cannot live in a test module** (`test_no_class_under_tests_outside_its_fakes_implements_a_port`):
@@ -358,9 +406,9 @@ The spec's appendix D, and the lines this lot leaves inexact, at block 180's tip
 
 ## `BACKLOG.md`
 
-**[closing block]**: the sub-entry "Lot 4d" of "v5 release readiness" deleted; "The in-memory stores without a fake"
-deleted (block 130 implemented it); the refusal of two clients of one name added to stage 5's entry (the operator,
-2026-12-04); any holistic finding sent there.
+Reconciled by the closing block: the sub-entry "Lot 4d" of "v5 release readiness" deleted; "The in-memory stores
+without a fake" deleted (block 130 implemented it); the refusal of two clients of one name added to stage 5's entry
+(the operator, 2026-12-04). No holistic finding sent there.
 
 ## Friction
 
@@ -369,12 +417,17 @@ deleted (block 130 implemented it); the refusal of two clients of one name added
 - **Blocks past the bounds**: ten blocks, by the operator's cut by subject; the estimates ran low on 80 (four times)
   and 130 (twice), high on 30, 60, 170 and 180.
 - **Block 180 piped `poe check` through `tail`**, against the brief; it ended `GATE GREEN`.
-- **[closing block]**: the lead's report of the friction met.
+- **A naming question answered nine hours later**: asked at block 40 (about 01:35 UTC), answered after block 180
+  (about 10:45 UTC); the lead kept stacking meanwhile, so the fix-back cost a cascade over the 14 blocks above it and
+  four conflict resolutions, then block 130's fix. The keyword question waited behind it, one question per message.
+- **`gh stack rebase` gave up on the first conflict**: its abort restored every branch, and the cascade went on by
+  hand, branch by branch.
+- **A lead's command switching branches** in the shared tree while block 10's teammate worked (Pitfalls).
 
 ## Next step
 
-**[closing block]**: the closing block's own pull request; then the operator reads and merges the stack, rebased onto
-`main` if it moved. No release: v5 ships after lots 5 to 7 and their release candidates.
+The operator reads and merges the stack, rebased onto `main` if it moved. No release: v5 ships after lots 5 to 7 and
+their release candidates.
 
 Then lot 5, the webui: database reads off the event loop (which also frees `/health` from a page's read), abandon and
 retry from the Node page, the heavy file page out of v5; D14 to D16 of
