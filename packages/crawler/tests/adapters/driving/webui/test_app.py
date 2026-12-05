@@ -1315,7 +1315,7 @@ async def test_node_page_lists_each_alert_open_in_its_two_lines_since_its_openin
         *("amuled unreachable for 2 min", "impact: no search, no download"),
         "2026-06-12T14:02:00.000000+00:00",
         "status reading amuled: a bug at each of its last 3 turns",
-        "cause: a bug in p2pwatch, its trace in the log",
+        "cause: see this work&#39;s lines in the log",  # autoescaped
         "2026-06-12T14:17:30.000000+00:00",
     ]
 
