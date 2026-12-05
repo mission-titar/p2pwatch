@@ -155,6 +155,7 @@ class _Node:
         self.observability = ObservabilityOverFakes()
         self.open_alerts = InMemoryOpenAlertStore()
         self._supervisor = Supervisor(
+            works=(),
             run_state_reader=self._run_state,
             monotonic_clock=FakeLoopMonotonicClock(loop),
             node_health=build_node_health(
@@ -596,6 +597,7 @@ def _supervise_the_notifier(
     run_state = FakeRunStateStore()
     loop.call_later(1500.0, run_state.set_shutdown_requested)
     supervisor = Supervisor(
+        works=(),
         run_state_reader=run_state,
         monotonic_clock=FakeLoopMonotonicClock(loop),
         node_health=build_node_health(observability_dispatcher=observability.dispatcher),
@@ -660,6 +662,7 @@ def test_one_of_two_services_failing_at_every_send_the_other_never_sent_to_leave
 
 def _supervisor() -> Supervisor:
     return Supervisor(
+        works=(),
         run_state_reader=FakeRunStateStore(),
         monotonic_clock=FakeTime().monotonic,
         node_health=build_node_health(),

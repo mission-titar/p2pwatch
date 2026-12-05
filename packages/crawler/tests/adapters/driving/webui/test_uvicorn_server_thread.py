@@ -100,7 +100,7 @@ async def test_the_access_log_leaves_out_the_metrics_scrapes(
 
 
 @pytest.mark.asyncio
-async def test_a_port_already_bound_degrades_the_webui_without_raising(
+async def test_a_port_already_bound_ends_its_thread_without_raising(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with socket.socket() as holder:
@@ -116,13 +116,13 @@ async def test_a_port_already_bound_degrades_the_webui_without_raising(
         with caplog.at_level(logging.INFO, logger=_LOGGER):
             await server_thread.start()
         await server_thread.stop()
-    assert caplog.messages == ["webui degraded: the crawler carries on without HTTP"]
+    assert caplog.messages == ["webui thread ended on an error"]
     assert "address already in use" in caplog.text
     assert _webui_threads() == []
 
 
 @pytest.mark.asyncio
-async def test_a_server_that_does_not_start_in_time_degrades_the_webui(
+async def test_a_server_that_does_not_start_in_time_is_logged_not_serving(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     released = threading.Event()
@@ -143,7 +143,7 @@ async def test_a_server_that_does_not_start_in_time_degrades_the_webui(
         await server_thread.start()
     released.set()
     await server_thread.stop()
-    assert caplog.messages == ["webui degraded: uvicorn did not start within 0.05 s"]
+    assert caplog.messages == ["webui not serving: uvicorn did not start within 0.05 s"]
     assert _webui_threads() == []
 
 
@@ -188,7 +188,7 @@ async def test_stop_gives_up_on_a_server_that_does_not_end_within_its_join_timeo
 
 
 @pytest.mark.asyncio
-async def test_a_failing_lifespan_degrades_the_webui_without_raising(
+async def test_a_failing_lifespan_ends_its_thread_without_raising(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     @asynccontextmanager
@@ -206,7 +206,7 @@ async def test_a_failing_lifespan_degrades_the_webui_without_raising(
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         await server_thread.start()
     await server_thread.stop()
-    assert caplog.messages == ["webui degraded: the crawler carries on without HTTP"]
+    assert caplog.messages == ["webui thread ended on an error"]
     assert _webui_threads() == []
 
 

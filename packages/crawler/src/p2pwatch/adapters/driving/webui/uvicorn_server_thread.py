@@ -44,7 +44,7 @@ class _StartReportingServer(uvicorn.Server):
 
 
 class UvicornServerThread:
-    """Serves the webui on a daemon thread: a failure degrades the webui, never the crawler."""
+    """Serves the webui on a daemon thread: a failure ends that thread, never the crawler."""
 
     def __init__(
         self,
@@ -81,7 +81,7 @@ class UvicornServerThread:
         settled = await asyncio.to_thread(self._settled.wait, self._start_timeout_seconds)
         if not settled:
             _logger.error(
-                "webui degraded: uvicorn did not start within %g s", self._start_timeout_seconds
+                "webui not serving: uvicorn did not start within %g s", self._start_timeout_seconds
             )
         elif self._server.started:
             _logger.info("webui serving on %s:%d (own thread)", *self.bound_address)
@@ -103,6 +103,6 @@ class UvicornServerThread:
                     stack.enter_context(resource)
                 asyncio.run(self._server.serve())
         except (Exception, SystemExit) as error:
-            _logger.error("webui degraded: the crawler carries on without HTTP", exc_info=error)
+            _logger.error("webui thread ended on an error", exc_info=error)
         finally:
             self._settled.set()

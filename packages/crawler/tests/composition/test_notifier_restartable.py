@@ -150,6 +150,7 @@ def test_a_service_past_its_timeout_at_every_send_holds_none_of_another_service_
     run_state = FakeRunStateStore()
     virtual_loop.call_later(1.0, run_state.set_shutdown_requested)
     supervisor = Supervisor(
+        works=(),
         run_state_reader=run_state,
         monotonic_clock=FakeLoopMonotonicClock(virtual_loop),
         node_health=build_node_health(),

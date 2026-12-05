@@ -181,6 +181,7 @@ class _Searches:
         """Runs every search the node would list for ``keywords`` under the supervisor, the works
         of one client, until the shutdown is requested."""
         supervisor = Supervisor(
+            works=(),
             run_state_reader=self.run_state,
             monotonic_clock=self.monotonic_clock,
             node_health=build_node_health(),
