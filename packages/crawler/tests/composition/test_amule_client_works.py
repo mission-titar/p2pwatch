@@ -317,11 +317,16 @@ async def test_the_works_over_a_client_built_anew_record_on_the_parts_built_once
 async def test_the_status_reading_records_a_channel_on_the_part_its_searches_record_on(
     node: _Node,
 ) -> None:
-    works = node.client_works(downloading=False).over(node.client(FakeAmuleApi()))
+    api = FakeAmuleApi()
+    api.overrides[("POST", "/api/v1/search")] = lambda _request: error(
+        400, code="amuled_rejected", message="Kad is not running"
+    )
+    works = node.client_works(downloading=False).over(node.client(api))
 
-    # Three searches on Kad that ran, then aMule's status by default: neither channel connected.
+    # Three searches on Kad refused, then aMule's status by default: neither channel connected.
     for keyword in ["keroro", "titar", "keroro"]:
-        await _named(works, name=f"search '{keyword}' amuled kad").work.run_once()
+        with suppress(ExpectedError):
+            await _named(works, name=f"search '{keyword}' amuled kad").work.run_once()
     for _ in range(6):
         await _named(works, name="status reading amuled").work.run_once()
 
@@ -373,18 +378,17 @@ async def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_
 
     unreachable = await node.alerts_minute_by_minute(works, minutes=16)
     del api.overrides[_LOGIN]
-    answering = await node.alerts_minute_by_minute(works, minutes=10)
+    answering = await node.alerts_minute_by_minute(works, minutes=3)
 
     assert unreachable == [
         (2, "amuled unreachable for 2 min"),
         (15, "search stalled on amuled ed2k for 15 min"),
         (15, "search stalled on amuled kad for 15 min"),
     ]
-    # Healthy again under 2 unanswered readings among the last 10: the ninth answered.
     assert answering == [
         (16, "search on amuled ed2k moving again"),
         (16, "search on amuled kad moving again"),
-        (24, "amuled reachable again"),
+        (18, "amuled reachable again"),
     ]
 
 

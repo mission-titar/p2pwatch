@@ -39,9 +39,7 @@ _NODE_ID = NodeId("titar-node-1")
 
 def _alert_of(dependency: ExternalDependency, *, rule: HealthRule) -> HealthAlert:
     """The alert ``rule`` carries on ``dependency``, read off its first change to failing."""
-    *_, failing = [
-        dependency.record(rule=rule, detected=True) for _ in range(rule.fails_at.among_last)
-    ]
+    *_, failing = [dependency.record(rule=rule, detected=True) for _ in range(rule.in_a_row)]
     assert failing is not None
     return failing.alert
 
@@ -104,15 +102,14 @@ def test_a_channel_s_dependency_is_named_after_it_and_holds_both_channel_rules()
     assert kad.record(rule=CHANNEL_NOT_CONNECTABLE, detected=True) is None
 
 
-def test_a_channel_s_searches_fail_at_3_refused_in_a_row_and_heal_under_2_in_the_last_10() -> None:
+def test_a_channel_s_searches_fail_at_3_refused_in_a_row_and_heal_at_3_that_ran() -> None:
     kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
 
     refused = [kad.record(rule=SEARCHES_FAILED, detected=True) for _ in range(3)]
-    ran = [kad.record(rule=SEARCHES_FAILED, detected=False) for _ in range(9)]
+    ran = [kad.record(rule=SEARCHES_FAILED, detected=False) for _ in range(3)]
 
     assert [t and t.current for t in refused] == [None, None, HealthState.FAILING]
-    # The ninth search that ran leaves a single refusal among the last 10.
-    assert [t and t.current for t in ran] == [*[None] * 8, HealthState.HEALTHY]
+    assert [t and t.current for t in ran] == [None, None, HealthState.HEALTHY]
 
 
 def test_the_client_unreachable_alerts_at_2_min_and_ends_once_reachable_again() -> None:

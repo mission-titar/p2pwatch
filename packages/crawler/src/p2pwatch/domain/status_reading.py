@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from p2pwatch.domain.health.external_dependency import ExternalDependency, HealthAlert
-from p2pwatch.domain.health.health_rule import Detections, HealthRule
+from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.events import (
@@ -25,41 +25,21 @@ READING_FRESH_FOR = 2 * STATUS_PERIOD
 
 
 _UNANSWERED_IN_A_ROW = 3
-CLIENT_UNREACHABLE = HealthRule(
-    name="unreachable",
-    fails_at=Detections(times=_UNANSWERED_IN_A_ROW, among_last=_UNANSWERED_IN_A_ROW),
-    recovers_under=Detections(times=2, among_last=10),
-)
+CLIENT_UNREACHABLE = HealthRule(name="unreachable", in_a_row=_UNANSWERED_IN_A_ROW)
 # The readings come a minute apart, so the third unanswered one comes 2 minutes after the first.
 UNREACHABLE_ALERT_AFTER = (_UNANSWERED_IN_A_ROW - 1) * STATUS_PERIOD
 
 _CHANNEL_DETECTED_IN_A_ROW = 6
-CHANNEL_NOT_CONNECTED = HealthRule(
-    name="not connected",
-    fails_at=Detections(times=_CHANNEL_DETECTED_IN_A_ROW, among_last=_CHANNEL_DETECTED_IN_A_ROW),
-    recovers_under=Detections(times=2, among_last=10),
-)
-CHANNEL_NOT_CONNECTABLE = HealthRule(
-    name="not connectable",
-    fails_at=Detections(times=_CHANNEL_DETECTED_IN_A_ROW, among_last=_CHANNEL_DETECTED_IN_A_ROW),
-    recovers_under=Detections(times=2, among_last=10),
-)
+CHANNEL_NOT_CONNECTED = HealthRule(name="not connected", in_a_row=_CHANNEL_DETECTED_IN_A_ROW)
+CHANNEL_NOT_CONNECTABLE = HealthRule(name="not connectable", in_a_row=_CHANNEL_DETECTED_IN_A_ROW)
 # A channel's sixth reading in a row comes 5 minutes after the first.
 CHANNEL_ALERT_AFTER = (_CHANNEL_DETECTED_IN_A_ROW - 1) * STATUS_PERIOD
 
 # No wait repairs a password: one refusal tells it, one answered reading ends it.
-PASSWORD_REFUSED = HealthRule(
-    name="password refused",
-    fails_at=Detections(times=1, among_last=1),
-    recovers_under=Detections(times=1, among_last=1),
-)
+PASSWORD_REFUSED = HealthRule(name="password refused", in_a_row=1)
 
 # A channel whose network refuses its searches, such as Kad answering with an error.
-SEARCHES_FAILED = HealthRule(
-    name="searches failed",
-    fails_at=Detections(times=3, among_last=3),
-    recovers_under=Detections(times=2, among_last=10),
-)
+SEARCHES_FAILED = HealthRule(name="searches failed", in_a_row=3)
 
 
 def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDependency:

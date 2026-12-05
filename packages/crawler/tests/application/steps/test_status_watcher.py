@@ -180,7 +180,7 @@ async def test_not_connectable_from_the_first_reading_alerts_at_five_minutes_onc
     assert observability.notifications == [(300.0, _KAD_NOT_CONNECTABLE)]
     assert (
         LoggedLine(
-            level="warning", message="channel amuled kad, not connectable: unknown to failing"
+            level="warning", message="channel amuled kad, not connectable: healthy to failing"
         )
         in observability.health_logger.lines
     )
@@ -207,16 +207,15 @@ async def test_off_the_network_alerts_whatever_the_client_and_channel() -> None:
         )
     ]
     assert (
-        LoggedLine(level="warning", message="channel fake x, not connected: unknown to failing")
+        LoggedLine(level="warning", message="channel fake x, not connected: healthy to failing")
         in observability.health_logger.lines
     )
 
 
 @pytest.mark.asyncio
-async def test_off_the_network_ends_at_the_ninth_reading_back_on_it() -> None:
-    # It ends under 2 readings off among the channel's last 10: the eighth back on still sees two.
-    alerts = await _alerts(*[_status(kad=(False, None))] * 6, *[_status(kad=_UP)] * 9)
-    assert alerts == [(300.0, _KAD_OFF), (840.0, _info("amuled kad: back on its network"))]
+async def test_off_the_network_ends_at_the_sixth_reading_back_on_it() -> None:
+    alerts = await _alerts(*[_status(kad=(False, None))] * 6, *[_status(kad=_UP)] * 6)
+    assert alerts == [(300.0, _KAD_OFF), (660.0, _info("amuled kad: back on its network"))]
 
 
 @pytest.mark.asyncio
@@ -228,12 +227,11 @@ async def test_an_unreachable_reading_between_two_runs_off_the_network_ends_noth
 
 
 @pytest.mark.asyncio
-async def test_not_connectable_ends_at_the_ninth_connectable_reading() -> None:
-    # It ends under 2 readings not connectable among the channel's last 10.
-    alerts = await _alerts(*[_status(kad=_LOW_ID)] * 6, *[_status(kad=_UP)] * 9)
+async def test_not_connectable_ends_at_the_sixth_connectable_reading() -> None:
+    alerts = await _alerts(*[_status(kad=_LOW_ID)] * 6, *[_status(kad=_UP)] * 6)
     assert alerts == [
         (300.0, _KAD_NOT_CONNECTABLE),
-        (840.0, _info("amuled kad: connectable again")),
+        (660.0, _info("amuled kad: connectable again")),
     ]
 
 
@@ -250,20 +248,19 @@ async def test_an_unknown_connectable_field_between_two_runs_not_connectable_rec
 @pytest.mark.asyncio
 async def test_an_unknown_connectable_field_after_an_alert_ends_nothing() -> None:
     unknown = _status(kad=(True, None))
-    alerts = await _alerts(*[_status(kad=_LOW_ID)] * 6, unknown, *[_status(kad=_UP)] * 9)
+    alerts = await _alerts(*[_status(kad=_LOW_ID)] * 6, unknown, *[_status(kad=_UP)] * 6)
     assert alerts == [
         (300.0, _KAD_NOT_CONNECTABLE),
-        (900.0, _info("amuled kad: connectable again")),
+        (720.0, _info("amuled kad: connectable again")),
     ]
 
 
 @pytest.mark.asyncio
-async def test_unreachable_alerts_at_two_minutes_and_ends_at_the_ninth_answer() -> None:
-    # It ends under 2 unanswered among the last 10 readings: the eighth answer still sees two.
-    observability = await _run(_DOWN, _DOWN, _DOWN, *[_status(ed2k=_UP)] * 9)
+async def test_unreachable_alerts_at_two_minutes_and_ends_at_the_third_answer() -> None:
+    observability = await _run(_DOWN, _DOWN, _DOWN, *[_status(ed2k=_UP)] * 3)
     assert observability.notifications == [
         (120.0, _UNREACHABLE),
-        (660.0, _info("amuled reachable again")),
+        (300.0, _info("amuled reachable again")),
     ]
     assert (
         observability.logger.lines.count(LoggedLine(level="warning", message="amuled unreachable"))
@@ -275,9 +272,31 @@ async def test_unreachable_alerts_at_two_minutes_and_ends_at_the_ninth_answer() 
         if line.message.startswith("client amuled, unreachable: ")
     ]
     assert unreachable_lines == [
-        LoggedLine(level="warning", message="client amuled, unreachable: unknown to failing"),
+        LoggedLine(level="warning", message="client amuled, unreachable: healthy to failing"),
         LoggedLine(level="info", message="client amuled, unreachable: failing to healthy"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_amuled_down_3_min_then_answering_3_min_over_and_over_alerts_and_ends_each_time() -> (
+    None
+):
+    alerts = await _alerts(*([_DOWN] * 3 + [_status(ed2k=_UP)] * 3) * 3)
+    reachable_again = _info("amuled reachable again")
+    assert alerts == [
+        (120.0, _UNREACHABLE),
+        (300.0, reachable_again),
+        (480.0, _UNREACHABLE),
+        (660.0, reachable_again),
+        (840.0, _UNREACHABLE),
+        (1020.0, reachable_again),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_start_with_every_part_healthy_logs_no_change_of_health() -> None:
+    observability = await _run(*[_status(ed2k=_UP, kad=_UP)] * 10)
+    assert observability.health_logger.lines == []
 
 
 @pytest.mark.asyncio
@@ -327,8 +346,8 @@ async def test_no_channel_connected_fails_each_channel_and_nothing_of_the_client
     observability = await _run(*[_status(ed2k=(False, None), kad=(False, None))] * 6)
     failing = [line for line in observability.health_logger.lines if line.level == "warning"]
     assert [line.message for line in failing] == [
-        "channel amuled ed2k, not connected: unknown to failing",
-        "channel amuled kad, not connected: unknown to failing",
+        "channel amuled ed2k, not connected: healthy to failing",
+        "channel amuled kad, not connected: healthy to failing",
     ]
 
 
@@ -339,13 +358,13 @@ async def test_unreachable_for_one_minute_never_alerts() -> None:
 
 @pytest.mark.asyncio
 async def test_while_unreachable_the_channels_keep_their_latest_readings() -> None:
-    # The two readings after the outage complete the channel's six; the client's end is held:
-    # 4 unanswered among its last 10 readings.
+    # The two readings after the outage complete the channel's six; the third ends the client's.
     low = _status(ed2k=_LOW_ID)
     alerts = await _alerts(*[low] * 4, *[_DOWN] * 5, *[low] * 6)
     assert alerts == [
         (360.0, _UNREACHABLE),
         (600.0, _warning("amuled ed2k: not connectable for 5 min", detail=_FEWER_SOURCES)),
+        (660.0, _info("amuled reachable again")),
     ]
 
 
@@ -577,7 +596,7 @@ def test_amule_unreachable_fails_the_client_s_rule_and_rebuilds_nothing(
 
     assert node.amule_client.rebuilds() == 0
     health = [line.message for line in node.observability.health_logger.lines]
-    assert "client amuled, unreachable: unknown to failing" in health
+    assert "client amuled, unreachable: healthy to failing" in health
 
 
 def test_a_rebuild_of_the_client_under_an_open_alert_neither_sends_it_again_nor_ends_it(

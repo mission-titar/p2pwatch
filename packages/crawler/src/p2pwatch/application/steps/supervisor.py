@@ -23,7 +23,7 @@ from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.external_dependency import HealthAlert
-from p2pwatch.domain.health.health_rule import Detections, HealthRule, HealthState
+from p2pwatch.domain.health.health_rule import HealthRule, HealthState
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import WorksHealthyAgain, WorksStillFailing
 
@@ -31,11 +31,7 @@ from p2pwatch.domain.observability.events import WorksHealthyAgain, WorksStillFa
 WAIT_AFTER_A_BUG = timedelta(seconds=60)
 
 # One bug now and then fails its turn alone: three turns in a row of one work rebuild its object.
-BUGS = HealthRule(
-    name="bugs",
-    fails_at=Detections(times=3, among_last=3),
-    recovers_under=Detections(times=2, among_last=10),
-)
+BUGS = HealthRule(name="bugs", in_a_row=3)
 
 # Past three, nothing tells a work's own bug from a shared state but a crawler restart: the object
 # is left unrepaired, and the crawler restarts only once a function is wholly lost.
@@ -63,21 +59,21 @@ class _WorkTurns:
 
     def __init__(self, function: CrawlerFunction | None) -> None:
         self.function = function
-        self.bugs = HealthState.UNKNOWN
+        self.bugs = HealthState.HEALTHY
         self._latest_met_a_bug: tuple[bool, ...] = ()
         self._since_build: tuple[bool, ...] = ()
 
     def record(self, *, met_a_bug: bool) -> HealthState:
         """Counts one turn and returns its bugs' state before it."""
         previous = self.bugs
-        self._latest_met_a_bug = (*self._latest_met_a_bug, met_a_bug)[-BUGS.checks_kept :]
-        self._since_build = (*self._since_build, met_a_bug)[-BUGS.fails_at.among_last :]
+        self._latest_met_a_bug = (*self._latest_met_a_bug, met_a_bug)[-BUGS.in_a_row :]
+        self._since_build = (*self._since_build, met_a_bug)[-BUGS.in_a_row :]
         self.bugs = BUGS.state_after(self._latest_met_a_bug, previous=previous)
         return previous
 
     def failing_since_build(self) -> bool:
         """Whether its turns since its object's latest build alone fail, 3 bugs in a row."""
-        state = BUGS.state_after(self._since_build, previous=HealthState.UNKNOWN)
+        state = BUGS.state_after(self._since_build, previous=HealthState.HEALTHY)
         return state is HealthState.FAILING
 
     def rebuilt(self) -> None:

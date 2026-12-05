@@ -46,12 +46,12 @@ class ExternalDependency:
         self.channel = channel  # "kad" for a part of one channel
         self._alerts = dict(rules)
         self._latest_detected: dict[HealthRule, tuple[bool, ...]] = dict.fromkeys(rules, ())
-        self._states = dict.fromkeys(rules, HealthState.UNKNOWN)
+        self._states = dict.fromkeys(rules, HealthState.HEALTHY)
 
     def record(self, *, rule: HealthRule, detected: bool) -> HealthTransition | None:
         """Counts one check of ``rule``, ``detected`` whether it saw its case; returns the change of
         state it caused, if any."""
-        latest_detected = (*self._latest_detected[rule], detected)[-rule.checks_kept :]
+        latest_detected = (*self._latest_detected[rule], detected)[-rule.in_a_row :]
         previous = self._states[rule]
         current = rule.state_after(latest_detected, previous=previous)
         self._latest_detected[rule], self._states[rule] = latest_detected, current
