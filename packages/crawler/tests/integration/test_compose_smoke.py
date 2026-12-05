@@ -12,6 +12,9 @@ the core `p2pwatch` and the aMule container `ed2k`, and asserts the WIRING, NO r
      sets amuled's ports live through amuleapi only when the forwarded port moved.
   5. amuled or port-sync dying unasked stops `ed2k`; `s6-svc -d` and `docker compose stop` do
      not; `ed2k` turns `unhealthy` without amuleapi.
+  6. on the fault stack, the smoke stack under tests/faults/compose.yaml, gotify receives the
+     alert and the end of amuled stopped then started, of a service refusing our sends, and of
+     the download disk filled past its floor then freed.
 Tear-down: `docker compose down -v` plus the throwaway state directory, in a finally.
 The suite refuses to run as root: a PUID of 0 would make the ownership check pass on a root file.
 
@@ -47,6 +50,7 @@ import time
 import tomllib
 import uuid
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
@@ -132,8 +136,10 @@ def _run(
     files: tuple[Path, ...],
     timeout: float,
     caller_env: Mapping[str, str] = os.environ,
+    env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run `docker compose -p <project> -f ... <args>` from the repo root (cwd)."""
+    """Run `docker compose -p <project> -f ... <args>` from the repo root (cwd), `env` added to
+    what the stacks interpolate."""
     file_flags: list[str] = []
     for path in files:
         file_flags += ["-f", str(path)]
@@ -151,7 +157,10 @@ def _run(
         command,
         cwd=_REPOSITORY_ROOT,
         env=_docker_env(
-            caller_env, _SMOKE_ENV, {"IMAGE_TAG": _IMAGE_TAG} if _IMAGE_TAG is not None else {}
+            caller_env,
+            _SMOKE_ENV,
+            {"IMAGE_TAG": _IMAGE_TAG} if _IMAGE_TAG is not None else {},
+            env or {},
         ),
         capture_output=True,
         text=True,
@@ -254,9 +263,9 @@ _DASHBOARD_READS_AMULED = (
 )
 
 
-@pytest.fixture
-def project_files() -> Iterator[tuple[Path, ...]]:
-    """Standalone smoke compose file, a fresh state directory, and the surrounding tear-down.
+@contextmanager
+def _fresh_stack(files: tuple[Path, ...]) -> Iterator[tuple[Path, ...]]:
+    """The stack of `files` on a fresh state directory, and the surrounding tear-down.
 
     The three subdirectories are created HERE, by the invoking user, rather than left to the
     daemon: compose would create a missing bind source as root, which is not the shape an
@@ -264,16 +273,22 @@ def project_files() -> Iterator[tuple[Path, ...]]:
     """
     if os.getuid() == 0:
         pytest.fail("run as a non-root user: PUID 0 would pass the data/ ownership check")
-    base = (_SMOKE,)
-    _down(base)
+    _down(files)
     shutil.rmtree(_STATE_DIRECTORY, ignore_errors=True)
     for name in _STATE_SUBDIRECTORIES:
         (_STATE_DIRECTORY / name).mkdir(parents=True)
     try:
-        yield base
+        yield files
     finally:
-        _down(base)
+        _down(files)
         shutil.rmtree(_STATE_DIRECTORY, ignore_errors=True)
+
+
+@pytest.fixture
+def project_files() -> Iterator[tuple[Path, ...]]:
+    """The smoke stack."""
+    with _fresh_stack((_SMOKE,)) as files:
+        yield files
 
 
 def test_the_harness_hides_everything_but_the_daemon_selectors() -> None:
@@ -304,8 +319,10 @@ def test_build_succeeds(project_files: tuple[Path, ...]) -> None:
     assert compose_run.returncode == 0, compose_run.stderr
 
 
-def _up_until_ed2k_is_healthy(files: tuple[Path, ...]) -> None:
-    compose_run = _run("up", "-d", *_BUILD_FLAGS, files=files, timeout=1800)
+def _up_until_ed2k_is_healthy(
+    files: tuple[Path, ...], *, env: Mapping[str, str] | None = None
+) -> None:
+    compose_run = _run("up", "-d", *_BUILD_FLAGS, files=files, timeout=1800, env=env)
     assert compose_run.returncode == 0, compose_run.stderr
     # `healthy` means amuleapi answers and reports its link to amuled.
     _wait_for(
@@ -884,3 +901,175 @@ def test_a_file_amuled_shares_is_recorded_completed(project_files: tuple[Path, .
     # The completion also reached the observability pipeline (the notification, target-labelled).
     logs = _run("logs", "--no-color", _CORE, files=project_files, timeout=60)
     assert f"download completed: {_SEEDED_TARGET}" in logs.stdout, logs.stdout[-4000:]
+
+
+# --- The fault stack ---------------------------------------------------------------------------
+#
+# The smoke stack under tests/faults/compose.yaml: a gotify server the core notifies through two
+# operations services, the second's token wrong, short health settings, the downloads on a small
+# tmpfs. Each test reads the alerts gotify received, leaving aside the channel alerts the stack
+# holds open without an eD2k server. gotify's API: https://gotify.net/api-docs (v3.1.1's spec).
+_FAULTS = _REPOSITORY_ROOT / "tests/faults/compose.yaml"
+_GOTIFY = "gotify"
+# The overlay's GOTIFY_DEFAULTUSER_PASS, under gotify's default admin name.
+_GOTIFY_ADMIN = "admin:fault-gotify-password"
+
+_AMULED_UNREACHABLE = "amuled unreachable for 4 s"
+_AMULED_REACHABLE = "amuled reachable again"
+_REFUSED_SERVICE = "gotify operations 2 does not take our notifications"
+_DISK_LOW = "amuled download disk low: under the 0.1 GiB floor"
+_DISK_ABOVE_FLOOR = "amuled download disk above its floor again"
+
+# Past the 64 MiB floor in the 128 MiB tmpfs.
+_FILL_BYTES = 96 * 2**20
+_FILL_PATH = "/downloads/fill.bin"
+
+
+@pytest.fixture
+def fault_files() -> Iterator[tuple[Path, ...]]:
+    """The fault stack."""
+    with _fresh_stack((_SMOKE, _FAULTS)) as files:
+        yield files
+
+
+def _gotify_application_token(files: tuple[Path, ...]) -> str:
+    """A new application's token: `POST /application` as gotify's admin, its answer's `token`."""
+    compose_run = _run(
+        "exec",
+        "-T",
+        _GOTIFY,
+        "curl",
+        "-fsS",
+        "-u",
+        _GOTIFY_ADMIN,
+        "-H",
+        "Content-Type: application/json",
+        "-d",
+        '{"name": "p2pwatch"}',
+        "http://localhost/application",
+        files=files,
+        timeout=60,
+    )
+    assert compose_run.returncode == 0, compose_run.stderr
+    return str(json.loads(compose_run.stdout)["token"])
+
+
+def _up_with_gotify(files: tuple[Path, ...]) -> None:
+    """gotify first, then amuled and the core, which notifies the application the test created."""
+    compose_run = _run("up", "-d", _GOTIFY, files=files, timeout=600)
+    assert compose_run.returncode == 0, compose_run.stderr
+    _wait_for(
+        f"{_GOTIFY} health",
+        probe=partial(_ps_field, _GOTIFY, field="Health", files=files),
+        target="healthy",
+        files=files,
+    )
+    _up_until_ed2k_is_healthy(files, env={"GOTIFY_TOKEN": _gotify_application_token(files)})
+
+
+def _json_in_gotify(*curl_arguments: str, files: tuple[Path, ...]) -> Any:
+    """A JSON answer read with curl in gotify's container; the exec's failure as a string."""
+    answer = _exec(_GOTIFY, "curl", "-sS", *curl_arguments, files=files)
+    try:
+        return json.loads(answer)
+    except json.JSONDecodeError:
+        return answer
+
+
+def _messages(files: tuple[Path, ...]) -> dict[int, str] | str:
+    """The first line of each message gotify received, by its id; the exec's failure as a string."""
+    answer = _json_in_gotify("-u", _GOTIFY_ADMIN, "http://localhost/message?limit=200", files=files)
+    if isinstance(answer, str):
+        return answer
+    return {message["id"]: message["message"].partition("\n")[0] for message in answer["messages"]}
+
+
+def _latest_message(files: tuple[Path, ...]) -> int:
+    """The id of the latest message gotify received, 0 before the first."""
+    messages = _messages(files)
+    assert not isinstance(messages, str), messages
+    return max(messages, default=0)
+
+
+def _received(first_line: str, *, after: int, files: tuple[Path, ...]) -> str:
+    """`first_line` once a message gotify received after the message `after` starts with it, else
+    the first line of each of those."""
+    messages = _messages(files)
+    if isinstance(messages, str):
+        return messages
+    first_lines = [line for message_id, line in sorted(messages.items()) if message_id > after]
+    return first_line if first_line in first_lines else repr(first_lines)
+
+
+def _health_lists(check: str, *, files: tuple[Path, ...]) -> str:
+    """Whether the core's /health names `check` among its failing ones."""
+    answer = _json_in_gotify(f"http://{_CORE}:8080/health", files=files)
+    if isinstance(answer, str):
+        return answer
+    return str(check in [failing["name"] for failing in answer["checks"]])
+
+
+def _wait_received(first_line: str, *, after: int = 0, files: tuple[Path, ...]) -> None:
+    _wait_for(
+        "gotify's messages",
+        probe=partial(_received, first_line, after=after, files=files),
+        target=first_line,
+        files=files,
+        attempts=60,
+    )
+
+
+def test_amuled_stopped_then_started_is_alerted_then_ended(
+    fault_files: tuple[Path, ...],
+) -> None:
+    _up_with_gotify(fault_files)
+    _wait_for(
+        "dashboard reading of amuled",
+        probe=lambda: _exec(_CORE, "python", "-c", _DASHBOARD_READS_AMULED, files=fault_files),
+        target="True",
+        files=fault_files,
+        attempts=60,
+    )
+    # amuled may be alerted unreachable before it first answers: the alert ended, if it opened.
+    listed = partial(_health_lists, _AMULED_UNREACHABLE, files=fault_files)
+    _wait_for("/health's checks", probe=listed, target="False", files=fault_files)
+
+    stopped_after = _latest_message(fault_files)
+    assert _exec(_AMULE, "s6-svc", "-d", _AMULED_SERVICE, files=fault_files) == ""
+    _wait_received(_AMULED_UNREACHABLE, after=stopped_after, files=fault_files)
+    _wait_for("/health's checks", probe=listed, target="True", files=fault_files)
+
+    started_after = _latest_message(fault_files)
+    assert _exec(_AMULE, "s6-svc", "-u", _AMULED_SERVICE, files=fault_files) == ""
+    _wait_received(_AMULED_REACHABLE, after=started_after, files=fault_files)
+    _wait_for("/health's checks", probe=listed, target="False", files=fault_files)
+
+
+def test_a_service_refusing_our_sends_is_alerted_on_the_other(
+    fault_files: tuple[Path, ...],
+) -> None:
+    _up_with_gotify(fault_files)
+
+    _wait_received(_REFUSED_SERVICE, files=fault_files)
+
+
+def test_the_disk_filled_past_its_floor_then_freed_is_alerted_then_ended(
+    fault_files: tuple[Path, ...],
+) -> None:
+    _up_with_gotify(fault_files)
+
+    fill = _run(
+        "exec",
+        "-T",
+        _AMULE,
+        "sh",
+        "-c",
+        f"head -c {_FILL_BYTES} /dev/zero > {_FILL_PATH}",
+        files=fault_files,
+        timeout=120,
+    )
+    assert fill.returncode == 0, f"{fill.stdout}{fill.stderr}"
+    _wait_received(_DISK_LOW, files=fault_files)
+
+    assert _exec(_AMULE, "rm", _FILL_PATH, files=fault_files) == ""
+    _wait_received(_DISK_ABOVE_FLOOR, files=fault_files)

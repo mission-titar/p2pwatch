@@ -137,7 +137,7 @@ Le projet a **deux niveaux** :
 | `api_integration` | crawler | L'adapter amuleapi (login, statut réseau, une recherche) face à un vrai démon | **Oui** (à lancer soi-même) | Un démon que vous fournissez, désigné par `P2PWATCH_TEST_API_HOST` (§3.0) | `( cd packages/crawler && uv run pytest -m api_integration --no-cov )` |
 | `download_integration` | crawler | La mécanique du téléchargement (`start`, puis le fichier listé par `downloads`) face à un vrai démon | **Oui** (à lancer soi-même) | Le même démon que ci-dessus (§3.0) | `( cd packages/crawler && uv run pytest -m download_integration --no-cov )` |
 | `orchestration_integration` | crawler | Un crawl complet (une recherche, puis un arrêt borné) face à un vrai démon | **Oui** (à lancer soi-même) | Le même démon que ci-dessus (§3.0) | `( cd packages/crawler && uv run pytest -m orchestration_integration --no-cov )` |
-| `compose_integration` | crawler | Smoke e2e des deux conteneurs assemblés (sans VPN), le port-sync, et le rendu des deux variantes de `deploy/` | **Oui** (compose v2) | docker compose v2 ; le build des deux images ; un utilisateur non root | `( cd packages/crawler && uv run pytest -m compose_integration --no-cov )` |
+| `compose_integration` | crawler | Smoke e2e des deux conteneurs assemblés (sans VPN), le port-sync, le rendu des deux variantes de `deploy/`, et trois pannes jouées sur la pile de pannes | **Oui** (compose v2) | docker compose v2 ; le build des deux images ; l'image `gotify/server` tirée de Docker Hub ; un utilisateur non root | `( cd packages/crawler && uv run pytest -m compose_integration --no-cov )` |
 
 ---
 
@@ -268,7 +268,7 @@ catalogue, arrêt borné).
 `tests/smoke/compose.yaml` : `ed2k` (l'image `p2pwatch-amule`, amuled et le port-sync sous s6) et
 `p2pwatch` (le cœur, sous `user: PUID:PGID`, `/downloads` en lecture seule). **Aucun octet de
 contenu n'est jamais téléchargé** (amuled n'a ni serveur eD2k ni VPN ; seule son API est
-sollicitée). Six choses :
+sollicitée). Sept choses :
 
 1. `docker compose build` réussit (les deux images se construisent) ;
 2. les deux conteneurs tournent et deviennent **`healthy`** (amuleapi répond ; la webui du cœur
@@ -291,7 +291,15 @@ sollicitée). Six choses :
    `docker compose stop` laisse amuled sauver ses fichiers, et `ed2k` passe `unhealthy` sans
    amuleapi puis `healthy` après `docker compose restart ed2k` ;
 6. `deploy/` se rend avec `docker compose config` dans ses deux variantes : services, alias,
-   `network_mode`, `PORT_SYNC`, montages d'`ed2k` sous `ed2k/`, **aucun volume nommé**.
+   `network_mode`, `PORT_SYNC`, montages d'`ed2k` sous `ed2k/`, **aucun volume nommé** ;
+7. sur la **pile de pannes**, la pile smoke sous `tests/faults/compose.yaml`, un serveur gotify
+   reçoit l'alerte puis sa fin : d'amuled arrêté (`s6-svc -d`) puis relancé (`-u`), `/health`
+   la listant puis plus ; d'un service de notification au mauvais jeton, reçue par l'autre ; du
+   disque de téléchargement, un tmpfs de 128 Mio, rempli sous son plancher de 64 Mio puis libéré.
+   Le test démarre gotify d'abord, y crée une application (`POST /application`, l'API publiée de
+   gotify) et passe son jeton au cœur en `GOTIFY_TOKEN`, puis démarre `ed2k` et le cœur, lus
+   toutes les 2 s. Chaque test lit les messages de gotify (`GET /message`) et laisse de côté les
+   alertes des canaux, que la pile tient ouvertes faute de serveur eD2k.
 
 Le smoke sollicite **délibérément** le vrai chemin de propriété : l'état vit dans des **bind mounts**
 sous un répertoire jetable `SMOKE_STATE` créé sous l'utilisateur appelant, dont les uid/gid propres
@@ -303,10 +311,13 @@ en root** : un `PUID` à 0 ferait passer la vérification de propriété sur un 
 **Prérequis exacts.**
 - **Docker** + **docker compose v2** (le test pilote `docker compose …` via `subprocess`).
 - Un utilisateur **non root**.
+- Docker Hub joignable au premier `up` de la pile de pannes : l'image `gotify/server` y est tirée,
+  épinglée par digest dans `tests/faults/compose.yaml`.
 - Les builds tournent **depuis la racine du dépôt** (le test fixe `cwd = racine du dépôt` et
   `--project-directory`).
 - Chaque variable interpolée est **bouchonnée par le test lui-même** : `PUID`, `PGID`,
-  `AMULE_EC_PASSWORD`, `AMULE_API_PASSWORD` et `SMOKE_STATE` pour la pile smoke. Le test de rendu
+  `AMULE_EC_PASSWORD`, `AMULE_API_PASSWORD` et `SMOKE_STATE` pour la pile smoke, qui servent aussi
+  la pile de pannes, dont le cœur reçoit en plus le `GOTIFY_TOKEN` que gotify vient d'émettre. Le test de rendu
   copie les fichiers compose de `deploy/` dans un répertoire temporaire et y écrit son propre
   `.env`, aux valeurs qu'aucun défaut ne produit (`PUID=4242`) : sans `PUID` dans l'environnement
   du processus, `ed2k` ne peut le tenir que du `.env` du projet parent. Il n'écrit jamais
@@ -347,7 +358,7 @@ en root** : un `PUID` à 0 ferait passer la vérification de propriété sur un 
     créer de réseau et `docker run` échoue sur
     `failed to add the host (veth…) <=> sandbox (veth…) pair interfaces: operation not supported`.
 
-**Attendu.** **15 tests passés** sur un moteur aux vrais montages du noyau : les deux tests du
+**Attendu.** **18 tests passés** sur un moteur aux vrais montages du noyau : les deux tests du
 harnais (`test_the_harness_hides_everything_but_the_daemon_selectors`,
 `test_a_chosen_daemon_that_answers_nothing_fails_the_call`), `test_build_succeeds`,
 `test_the_two_containers_work_together`,
@@ -358,9 +369,12 @@ les 2 cas paramétrés de `test_a_service_that_dies_unasked_stops_the_container`
 `test_a_compose_stop_lets_amuled_save_and_exit`,
 `test_ed2k_is_unhealthy_without_amuleapi_until_restarted`,
 les 2 cas paramétrés de `test_the_deploy_layout_renders` (`direct` et `vpn`),
-`test_gluetun_opens_only_the_forwarded_port_read` et `test_a_file_amuled_shares_is_recorded_completed`.
-Sous Docker Desktop : 14 passés, 1 échec (l'encadré ci-dessus). En CI les images sont préconstruites
-et `IMAGE_TAG` est posée, si bien que `test_build_succeeds` est **ignoré** (14 passés, 1 skip) et que
+`test_gluetun_opens_only_the_forwarded_port_read`, `test_a_file_amuled_shares_is_recorded_completed`,
+et les trois de la pile de pannes, `test_amuled_stopped_then_started_is_alerted_then_ended`,
+`test_a_service_refusing_our_sends_is_alerted_on_the_other` et
+`test_the_disk_filled_past_its_floor_then_freed_is_alerted_then_ended`.
+Sous Docker Desktop : 17 passés, 1 échec (l'encadré ci-dessus). En CI les images sont préconstruites
+et `IMAGE_TAG` est posée, si bien que `test_build_succeeds` est **ignoré** (17 passés, 1 skip) et que
 le `up` réutilise les images préconstruites. Le teardown est un `docker compose down -v` plus le
 répertoire d'état jetable, dans un `finally`. Prévoyez plusieurs minutes (le build et le up tiennent sous des timeouts de 1 800 s).
 
