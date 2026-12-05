@@ -247,7 +247,7 @@ async def test_the_one_operations_service_refusing_is_alerted_in_the_log_alone()
     logger, left = FakeLogger(), _Left()
     dispatcher = _dispatcher(InMemoryNodeMetricStore(), left=left, logger=logger, services=(_NTFY,))
 
-    await dispatcher.dispatch(ev.ServiceSendsFailedAlert(service=_NTFY, node_id=_NODE_ID))
+    await dispatcher.dispatch(ev.SendsFailedAlert(service=_NTFY, node_id=_NODE_ID))
 
     assert ([line.level for line in logger.lines], left.notifications[0][1]) == (["warning"], ())
 
