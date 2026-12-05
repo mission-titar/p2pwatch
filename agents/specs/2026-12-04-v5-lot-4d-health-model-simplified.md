@@ -48,9 +48,12 @@ The decision ids continue lot 4c's.
 - **D52. An alert is its own key, a value built from its fields; the download disk names its client, and a keyword
   listed twice refuses the start.** *A free-text key let two subjects swallow each other's alert in silence; two
   values built from fields are equal only for the same subject, two works of one keyword being the one case left.*
-  Blocks 30, 50.
+  Blocks 30, 50. (Corrected: `dedupe_keywords` already searched a keyword listed twice once, so no two works shared a
+  keyword; the refusal replaces that silent dedupe, removed in block 50: option A, the operator, 2026-12-05.)
 - **D53. Every alert's two events are named `<subject><condition>Alert` and `<subject><condition>AlertEnded`.** *Nine
-  pairs had no common form, so no name said that it opens or ends an alert.* Block 40.
+  pairs had no common form, so no name said that it opens or ends an alert.* Block 40. (Corrected: named after their
+  subject and condition, or after their rule alone, `DiskSpaceLowAlert`, `SendsFailedAlert`: the operator,
+  2026-12-05.)
 
 ### What the operator reads
 
@@ -133,6 +136,8 @@ each block's test watches first. The tests and commands that hold them: appendix
 - **The same with `search.backoff.cap_seconds: 30`.** Accepted; a channel without progress alerts after 2 min.
 - **`download.poll_interval_seconds: 300`.** The start is refused, naming the key. *Today: accepted.*
 - **A keyword listed twice.** The start is refused, naming the key. *Today: accepted, the keyword searched twice.*
+  (Corrected: today the keyword is searched once, `dedupe_keywords` dropping the repeat in silence; the refusal kept
+  and `dedupe_keywords` removed in block 50: option A, the operator, 2026-12-05.)
 - **Two cross-key problems in one config.** Both reported. *Today: the first alone.*
 
 ### The proofs and the code
@@ -254,7 +259,7 @@ definitions.
 | Name | What |
 |---|---|
 | `HealthRule.in_a_row` | the checks in a row that turn a part failing, then healthy again; replaces `Detections` |
-| `<subject><condition>Alert`, `<subject><condition>AlertEnded` | an alert's two events, the subject what it is about and the condition what fails: `ClientUnreachableAlert`, `ClientPasswordRefusedAlert`, `ChannelNotConnectedAlert`, `ChannelSearchesFailedAlert`, `DiskSpaceLowAlert`, `ServiceSendsFailedAlert`, `ProgressStalledAlert`, `WorkBugsAlert`, each with its `...Ended` |
+| `<subject><condition>Alert`, `<subject><condition>AlertEnded` | an alert's two events, the subject what it is about and the condition what fails: `ClientUnreachableAlert`, `ClientPasswordRefusedAlert`, `ChannelNotConnectedAlert`, `ChannelSearchesFailedAlert`, `DiskSpaceLowAlert`, `SendsFailedAlert`, `ProgressStalledAlert`, `WorkBugsAlert`, each with its `...Ended` (Corrected: `ServiceSendsFailedAlert` renamed `SendsFailedAlert`, its bare `Service` breaking the glossary's `notification service` row: the operator choosing the rule's own name, as `DiskSpaceLowAlert` is its rule's, over `NotificationServiceSendsFailedAlert`, 2026-12-05) |
 | `WebuiThreadWatch`, `webui thread watch` | unchanged class, its log name now the glossary's |
 | `WatchedFunction` | unchanged: the crawl on a channel or the downloads on a client as their progress is watched, its glossary line no longer leaning on `CrawlerFunction` |
 | `EventDispatch` | the callback a step dispatches its events through, `ObservabilityDispatcher.dispatch` in the composition |
@@ -307,7 +312,9 @@ definitions.
 
 ### Block 40, one form for the alert events
 
-- The renames of the names table; `ChannelDegraded`'s field arm gone with block 20.
+- The renames of the names table; `ChannelDegraded`'s field arm gone with block 20. (Corrected: the sends' pair named
+  `SendsFailedAlert`, after its rule, by a fix-back: the operator, 2026-12-05; its field `service` renamed
+  `notification_service` by the closing block.)
 - The sends failed text covers a timeout: `... does not take our notifications` (critique C7, appendix D).
 
 ### Block 50, a work's bugs alert
@@ -324,7 +331,9 @@ definitions.
 - `WorkBugsAlert` carries the work's log name, which holds every field that tells two works apart (`search '{keyword}'
   {client} {channel}`); the config refuses a keyword listed twice, naming `search.keywords`, the one way two works could
   share a name (today they share their bug history too), and a wiring test asserts that the works the composition
-  builds have distinct names.
+  builds have distinct names. (Corrected: `dedupe_keywords` already searched a repeated keyword once, so no two works
+  shared a name; the refusal kept and `dedupe_keywords` removed, its module, tests and two call sites: option A, the
+  operator, 2026-12-05.)
 - **Why** a name and not a typed identity per kind of work, a departure from the critique's M1: seven types would only
   restate each work's fields, which its name already derives from; the config refusal and the wiring test hold the
   uniqueness a type would.
@@ -339,7 +348,8 @@ definitions.
 - `deploy/compose.yml`'s comment and `tests/smoke/compose.yaml`'s copy say so.
 - The smoke stack has no eD2k server, so its channel alert opens after 6 readings a minute apart and `/health` then
   fails. The smoke's waits for `healthy` and for `/health`'s 200 pass before (its checks 5 s apart, at the start); its
-  wiring probe from the aMule container reads `/metrics` instead, whose answer no alert changes.
+  wiring probe from the aMule container reads `/metrics` instead, whose answer no alert changes. (Corrected: block 60
+  reasons the first channel alert to be `ChannelSearchesFailedAlert`, about 2 min in, from the code; not measured.)
 - Tests: `test_app.py`'s three cases inverted (an outage and a stall now 503), `test_describe_health.py`.
 
 ### Block 70, the function lost and the crawler's restart removed
@@ -357,6 +367,7 @@ definitions.
 - The supervisor gains its flat list of works, the webui's watch its first; block 90 moves the others to it.
 - `WebuiThreadWatch` takes a relaunch callback; a turn that finds the thread ended relaunches it, then fails as a bug,
   so a thread dying at each relaunch opens the watch's alert at the third. Its time limit covers the start's 5 s.
+  (Corrected: the relaunch's join and start, 5 s each, plus the margin: 310 s, block 80.)
 - The webui's log lines lose their older models: `webui degraded: the crawler carries on without HTTP` and its sibling
   name what happened instead (critique C9, appendix D); the watch is logged as `webui thread watch` (critique C3).
 - Tests: a thread ended then relaunched, the port held elsewhere, the start cut while binding, no webui thread left
@@ -394,7 +405,8 @@ definitions.
 - `health.client_status_interval_seconds` and `health.no_progress_alert_after_seconds`, `_Seconds`-bounded, defaults
   in `domain/config_defaults.py`, read by the status reading, the stall watch's look and delay, and the webui's
   freshness; `STATUS_PERIOD` and `STALL_AFTER` become those defaults.
-- The alert texts format a duration under a minute in seconds (`for 4 s`), never `0 min`.
+- The alert texts format a duration under a minute in seconds (`for 4 s`), never `0 min`. (Corrected: any duration
+  off a whole minute, `for 90 s` too, block 120.)
 - Cross-key: the poll interval at or above a third of the stall delay is refused naming
   `download.poll_interval_seconds`; the stall delay under twice the backoff's longest wait, `cap_seconds` times one
   plus `jitter_ratio` (780 s with the template's 300 s and 0.3), is refused naming
@@ -421,6 +433,8 @@ definitions.
   docstrings: an outage raises the port's `ClientError`, never a transport error; a refusal its own error.
 - `AmuleApiClient` passes each through a `Test<Implementation>` subclass over `FakeAmuleApiServer`, outages included;
   the six fakes subclass them or are exempted by name with their reason (`FakeTimedSearchClient` bugs by design).
+  (Corrected: `FakeNeverSuspendingSearchClient` exempted too; `test_contract_subclasses.py` gains a sixth check, no
+  two contracts of one subclass sharing a test or fixture name, the first draft running 15 tests of 18, block 140.)
 
 ### Block 150, the adapter's requests per call, the real-time margins
 
@@ -536,7 +550,7 @@ Measured at `95001672`, 2026-12-04.
 | A work's bugs | `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` | `cause: a bug in p2pwatch, its trace in the log` | `search 'keroro' amuled ed2k: 3 turns in a row without a bug` |
 | A service's sends | `discord community does not take our notifications` | `impact: the notifications sent to it are lost` | `discord community takes our notifications again` |
 | The disk | today's text, the client first: `amuled download disk low: ...` | unchanged | `amuled download disk above its floor again` |
-| Durations under a minute | `amuled unreachable for 4 s` | unchanged | unchanged |
+| Durations under a minute (Corrected: any duration off a whole minute, `90 s` too, block 120) | `amuled unreachable for 4 s` | unchanged | unchanged |
 
 Removed: `not connectable for 5 min` and its end; `client amuled: ... still failing after 3 rebuilds` and `every work
 healthy again`; `the crawl lost: every search failing after 3 rebuilds` and `impact: the crawler restarts`;
@@ -560,7 +574,10 @@ works` and `unknown to healthy`.
 - "node online"'s second line; a crash or a watchdog exit told by the log and `docker compose ps` alone.
 - The two `health` settings and the poll interval's bound (`settings.md`, written by block 120); in
   `migration-4x.md`, a 4.x config whose poll interval is 300 s or more now refused. (Corrected: the migration guide's
-  line added, found by block 120.)
+  line added, found by block 120.) Refused too, a 4.x config listing a keyword twice, and one whose backoff's longest
+  wait passes half the stall delay (`search.backoff.cap_seconds` above 346 s at the shipped jitter of 0.3, above 450 s
+  without): lower `search.backoff.cap_seconds` or raise `health.no_progress_alert_after_seconds`. (Corrected: both
+  added by the closing block, the keyword's from the operator's option A, the backoff's found by the holistic review.)
 - A second operations service, or an outside watch of `/health`, so that a failing service does not leave the node
   mute (critique A3).
 - Several alerts per outage, without the "four at most" (critique A5).
