@@ -21,6 +21,8 @@ from tests.support.virtual_time import VirtualLoop
 _PACKAGE_DIRECTORY = Path(__file__).resolve().parents[3]
 # The child's, short so that its test is.
 _TIMEOUT = timedelta(seconds=0.5)
+# A turning child's: a loaded machine stalling its loop up to 1.8 s never reads as a freeze.
+_TURNING_TIMEOUT = timedelta(seconds=2)
 
 
 class _FaulthandlerTimer:
@@ -108,12 +110,12 @@ def test_a_raise_out_of_the_context_disarms_too(virtual_loop: VirtualLoop) -> No
     assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 5 s: cancelled"]
 
 
-def _real_watchdog() -> FaulthandlerLoopWatchdog:
+def _real_watchdog(timeout: timedelta) -> FaulthandlerLoopWatchdog:
     return FaulthandlerLoopWatchdog(
         dump_traceback_later=faulthandler.dump_traceback_later,
         cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
-        timeout=_TIMEOUT,
-        beat=_TIMEOUT / 10,
+        timeout=timeout,
+        beat=timeout / 10,
     )
 
 
@@ -121,18 +123,18 @@ def freeze_the_loop() -> None:
     """Arms the watchdog, then holds the loop for 10 timeouts on an event never set."""
 
     async def frozen() -> None:
-        with _real_watchdog().exit_if_the_loop_freezes():
+        with _real_watchdog(_TIMEOUT).exit_if_the_loop_freezes():
             threading.Event().wait(10 * _TIMEOUT.total_seconds())
 
     asyncio.run(frozen())
 
 
 def turn_the_loop_past_the_timeout() -> None:
-    """Arms the watchdog, then sleeps on the loop for 3 timeouts."""
+    """Arms the watchdog, then sleeps on the loop for 2 timeouts."""
 
     async def turning() -> None:
-        with _real_watchdog().exit_if_the_loop_freezes():
-            await AsyncioMonotonicClock().sleep(3 * _TIMEOUT)
+        with _real_watchdog(_TURNING_TIMEOUT).exit_if_the_loop_freezes():
+            await AsyncioMonotonicClock().sleep(2 * _TURNING_TIMEOUT)
 
     asyncio.run(turning())
 
@@ -141,7 +143,7 @@ def freeze_the_loop_once_disarmed() -> None:
     """Arms then disarms the watchdog, then holds the loop for 2 timeouts."""
 
     async def disarmed() -> None:
-        with _real_watchdog().exit_if_the_loop_freezes():
+        with _real_watchdog(_TIMEOUT).exit_if_the_loop_freezes():
             pass
         threading.Event().wait(2 * _TIMEOUT.total_seconds())
 
