@@ -8,5 +8,4 @@ class HealthChecker(ABC):
 
     @abstractmethod
     def check_health(self) -> bool:
-        """True when the node's webui answers that no object is left unrepaired, else False;
-        never raises."""
+        """True when the node's webui answers that no alert is open, else False; never raises."""
