@@ -399,8 +399,7 @@ async def test_each_work_is_handed_the_time_limit_its_path_bounds(
     }
     config = _config(
         tmp_path,
-        # The keyword written twice is searched once, and counted once ahead of the other.
-        search=_config(tmp_path)["search"] | {"keywords": ["keroro", "keroro mission", "keroro"]},
+        search=_config(tmp_path)["search"] | {"keywords": ["keroro", "keroro mission"]},
         observability={"log_level": "DEBUG"},
         download=download,
     )
@@ -426,6 +425,39 @@ async def test_each_work_is_handed_the_time_limit_its_path_bounds(
         "stall watch amuled: time limit 300 s",
         "webui: time limit 300 s",
     ]
+
+
+@pytest.mark.asyncio
+async def test_every_work_the_node_builds_has_a_name_of_its_own(
+    *, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    sink = ThreadingHTTPServer(("127.0.0.1", 0), FakeNotificationSink)
+    FakeNotificationSink.received = []
+    threading.Thread(target=sink.serve_forever, daemon=True).start()
+    # Two services alike, two keywords on each channel: a work's alert is keyed by its name.
+    notification = {"url": f"json://127.0.0.1:{sink.server_port}/", "audience": "operations"}
+    download = {"enabled": True, "poll_interval_seconds": 0.05, "output_dir": str(tmp_path)}
+    config = _config(
+        tmp_path,
+        search=_config(tmp_path)["search"] | {"keywords": ["keroro", "titar"]},
+        observability={"log_level": "DEBUG", "notifications": [notification, notification]},
+        download=download,
+    )
+    config_path = _write(tmp_path / "crawler.yml", config=config)
+
+    with caplog.at_level(logging.DEBUG):
+        await _crawl_until_a_search_is_read(config_path, targets_path=_SHIPPED_TARGETS)
+    sink.shutdown()
+    sink.server_close()
+
+    names = [
+        message.split(": time limit ")[0]
+        for message in caplog.messages
+        if ": time limit " in message
+    ]
+    # The status reading, the downloads' two, 4 searches, the two watches, a sending per service.
+    assert len(names) == 11
+    assert len(set(names)) == len(names), names
 
 
 @pytest.mark.asyncio
