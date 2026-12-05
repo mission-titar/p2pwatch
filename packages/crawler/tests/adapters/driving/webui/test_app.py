@@ -58,10 +58,10 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.node_state import NodeState, TrackedDownload
 from p2pwatch.domain.observability.events import (
-    ClientReachableAgain,
     ClientUnreachable,
-    FunctionMovingAgain,
-    FunctionStalled,
+    ClientUnreachableAlertEnded,
+    ProgressStalledAlert,
+    ProgressStalledAlertEnded,
 )
 from p2pwatch.domain.observability.node_metric import NodeGauge, NodeMetricSample
 from p2pwatch.domain.observation import FileObservation, ReportedFile
@@ -366,10 +366,10 @@ async def test_health_is_503_naming_an_object_left_unrepaired() -> None:
 _KAD_CRAWL = WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad"))
 _STALLED = OpenAlert(
     alert=HealthAlert(
-        when_failing=FunctionStalled(
+        when_failing=ProgressStalledAlert(
             function=_KAD_CRAWL, stalled_for_seconds=900.0, node_id=NodeId("n1")
         ),
-        when_healthy_again=FunctionMovingAgain(function=_KAD_CRAWL, node_id=NodeId("n1")),
+        when_healthy_again=ProgressStalledAlertEnded(function=_KAD_CRAWL, node_id=NodeId("n1")),
     ),
     opened_at=datetime(2026, 6, 12, 14, 15, tzinfo=UTC),
 )
@@ -1304,7 +1304,7 @@ async def test_node_page_shows_an_alert_whose_opening_relays_no_line_by_its_log_
     amuled, node_id = ClientName("amuled"), NodeId("n1")
     alert = HealthAlert(
         when_failing=ClientUnreachable(client_name=amuled),
-        when_healthy_again=ClientReachableAgain(client_name=amuled, node_id=node_id),
+        when_healthy_again=ClientUnreachableAlertEnded(client_name=amuled, node_id=node_id),
     )
     open_alert = OpenAlert(alert=alert, opened_at=datetime(2026, 6, 12, 14, 2, tzinfo=UTC))
     assert await _alert_cells(open_alert) == [

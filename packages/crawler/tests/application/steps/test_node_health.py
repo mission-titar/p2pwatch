@@ -9,9 +9,9 @@ from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.health.open_alert import OpenAlert
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.observability.events import (
-    ClientReachableAgain,
-    ClientUnreachableLasting,
-    DiskSpaceLow,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
+    DiskSpaceLowAlert,
     WorksHealthyAgain,
     WorksStillFailing,
 )
@@ -65,10 +65,10 @@ class _AmuleHealth:
 
 _AMULED = ClientName("amuled")
 _UNREACHABLE_ALERT = HealthAlert(
-    when_failing=ClientUnreachableLasting(
+    when_failing=ClientUnreachableAlert(
         client_name=_AMULED, unreachable_for_seconds=120.0, node_id=_NODE_ID
     ),
-    when_healthy_again=ClientReachableAgain(client_name=_AMULED, node_id=_NODE_ID),
+    when_healthy_again=ClientUnreachableAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
 )
 # The supervisor's alert on the aMule client left unrepaired.
 _UNREPAIRED = HealthAlert(
@@ -143,7 +143,7 @@ async def test_the_download_disks_of_two_clients_both_low_keep_an_alert_each() -
         await amule_health.node_health.record(on=disk, rule=DISK_SPACE_LOW, detected=True)
     open_alerts = amule_health.open_alerts.read_open_alerts()
     assert [open_alert.alert.when_failing for open_alert in open_alerts] == [
-        DiskSpaceLow(client_name=client_name, min_free_bytes=_FLOOR, node_id=_NODE_ID)
+        DiskSpaceLowAlert(client_name=client_name, min_free_bytes=_FLOOR, node_id=_NODE_ID)
         for client_name in _TWO_CLIENTS
     ]
 

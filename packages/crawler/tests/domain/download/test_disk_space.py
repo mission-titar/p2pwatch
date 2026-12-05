@@ -2,7 +2,7 @@ from p2pwatch.domain.download.disk_space import DISK_SPACE_LOW, download_disk_de
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.health.health_rule import HealthState
 from p2pwatch.domain.identifiers import ClientName, NodeId
-from p2pwatch.domain.observability.events import DiskSpaceLow, DiskSpaceSufficientAgain
+from p2pwatch.domain.observability.events import DiskSpaceLowAlert, DiskSpaceLowAlertEnded
 
 _AMULED = ClientName("amuled")
 _FLOOR = 10 * 2**30
@@ -41,6 +41,8 @@ def test_the_disk_alerts_under_its_floor_and_ends_above_it_again() -> None:
     )
     assert failing is not None
     assert failing.alert == HealthAlert(
-        when_failing=DiskSpaceLow(client_name=_AMULED, min_free_bytes=_FLOOR, node_id=_NODE_ID),
-        when_healthy_again=DiskSpaceSufficientAgain(client_name=_AMULED, node_id=_NODE_ID),
+        when_failing=DiskSpaceLowAlert(
+            client_name=_AMULED, min_free_bytes=_FLOOR, node_id=_NODE_ID
+        ),
+        when_healthy_again=DiskSpaceLowAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
     )

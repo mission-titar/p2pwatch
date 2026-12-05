@@ -7,14 +7,14 @@ from p2pwatch.domain.health.external_dependency import ExternalDependency, Healt
 from p2pwatch.domain.health.health_rule import HealthRule, HealthState
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.events import (
-    ChannelDegraded,
-    ChannelRecovered,
-    ClientPasswordAcceptedAgain,
-    ClientPasswordRefused,
-    ClientReachableAgain,
-    ClientUnreachableLasting,
-    SearchesAcceptedAgain,
-    SearchesRefused,
+    ChannelNotConnectedAlert,
+    ChannelNotConnectedAlertEnded,
+    ChannelSearchesFailedAlert,
+    ChannelSearchesFailedAlertEnded,
+    ClientPasswordRefusedAlert,
+    ClientPasswordRefusedAlertEnded,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
 )
 from p2pwatch.domain.status_reading import (
     CHANNEL_NOT_CONNECTED,
@@ -112,36 +112,40 @@ def test_a_channel_s_searches_fail_at_3_refused_in_a_row_and_heal_at_3_that_ran(
 def test_the_client_unreachable_alerts_at_2_min_and_ends_once_reachable_again() -> None:
     client = client_dependency(_AMULED, node_id=_NODE_ID)
     assert _alert_of(client, rule=CLIENT_UNREACHABLE) == HealthAlert(
-        when_failing=ClientUnreachableLasting(
+        when_failing=ClientUnreachableAlert(
             client_name=_AMULED, unreachable_for_seconds=120.0, node_id=_NODE_ID
         ),
-        when_healthy_again=ClientReachableAgain(client_name=_AMULED, node_id=_NODE_ID),
+        when_healthy_again=ClientUnreachableAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
     )
 
 
 def test_a_refused_password_alerts_at_once_and_ends_once_accepted_again() -> None:
     client = client_dependency(_AMULED, node_id=_NODE_ID)
     assert _alert_of(client, rule=PASSWORD_REFUSED) == HealthAlert(
-        when_failing=ClientPasswordRefused(client_name=_AMULED, node_id=_NODE_ID),
-        when_healthy_again=ClientPasswordAcceptedAgain(client_name=_AMULED, node_id=_NODE_ID),
+        when_failing=ClientPasswordRefusedAlert(client_name=_AMULED, node_id=_NODE_ID),
+        when_healthy_again=ClientPasswordRefusedAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
     )
 
 
 def test_a_channel_off_its_network_alerts_at_5_min_and_ends_once_back_on_it() -> None:
     kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
     assert _alert_of(kad, rule=CHANNEL_NOT_CONNECTED) == HealthAlert(
-        when_failing=ChannelDegraded(
+        when_failing=ChannelNotConnectedAlert(
             client_name=_AMULED, channel=_KAD, degraded_for_seconds=300.0, node_id=_NODE_ID
         ),
-        when_healthy_again=ChannelRecovered(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID),
+        when_healthy_again=ChannelNotConnectedAlertEnded(
+            client_name=_AMULED, channel=_KAD, node_id=_NODE_ID
+        ),
     )
 
 
 def test_a_channel_s_searches_refused_alert_at_the_third_and_end_once_accepted_again() -> None:
     kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
     assert _alert_of(kad, rule=SEARCHES_FAILED) == HealthAlert(
-        when_failing=SearchesRefused(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID),
-        when_healthy_again=SearchesAcceptedAgain(
+        when_failing=ChannelSearchesFailedAlert(
+            client_name=_AMULED, channel=_KAD, node_id=_NODE_ID
+        ),
+        when_healthy_again=ChannelSearchesFailedAlertEnded(
             client_name=_AMULED, channel=_KAD, node_id=_NODE_ID
         ),
     )

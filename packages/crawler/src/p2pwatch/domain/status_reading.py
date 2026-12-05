@@ -8,14 +8,14 @@ from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.events import (
-    ChannelDegraded,
-    ChannelRecovered,
-    ClientPasswordAcceptedAgain,
-    ClientPasswordRefused,
-    ClientReachableAgain,
-    ClientUnreachableLasting,
-    SearchesAcceptedAgain,
-    SearchesRefused,
+    ChannelNotConnectedAlert,
+    ChannelNotConnectedAlertEnded,
+    ChannelSearchesFailedAlert,
+    ChannelSearchesFailedAlertEnded,
+    ClientPasswordRefusedAlert,
+    ClientPasswordRefusedAlertEnded,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
 )
 from p2pwatch.domain.value_bounds import require_well_formed_text
 
@@ -49,16 +49,18 @@ def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDe
         client_name=client_name,
         rules={
             CLIENT_UNREACHABLE: HealthAlert(
-                when_failing=ClientUnreachableLasting(
+                when_failing=ClientUnreachableAlert(
                     client_name=client_name,
                     unreachable_for_seconds=UNREACHABLE_ALERT_AFTER.total_seconds(),
                     node_id=node_id,
                 ),
-                when_healthy_again=ClientReachableAgain(client_name=client_name, node_id=node_id),
+                when_healthy_again=ClientUnreachableAlertEnded(
+                    client_name=client_name, node_id=node_id
+                ),
             ),
             PASSWORD_REFUSED: HealthAlert(
-                when_failing=ClientPasswordRefused(client_name=client_name, node_id=node_id),
-                when_healthy_again=ClientPasswordAcceptedAgain(
+                when_failing=ClientPasswordRefusedAlert(client_name=client_name, node_id=node_id),
+                when_healthy_again=ClientPasswordRefusedAlertEnded(
                     client_name=client_name, node_id=node_id
                 ),
             ),
@@ -78,21 +80,21 @@ def channel_dependency(
         channel=channel,
         rules={
             CHANNEL_NOT_CONNECTED: HealthAlert(
-                when_failing=ChannelDegraded(
+                when_failing=ChannelNotConnectedAlert(
                     client_name=client_name,
                     channel=channel,
                     degraded_for_seconds=CHANNEL_ALERT_AFTER.total_seconds(),
                     node_id=node_id,
                 ),
-                when_healthy_again=ChannelRecovered(
+                when_healthy_again=ChannelNotConnectedAlertEnded(
                     client_name=client_name, channel=channel, node_id=node_id
                 ),
             ),
             SEARCHES_FAILED: HealthAlert(
-                when_failing=SearchesRefused(
+                when_failing=ChannelSearchesFailedAlert(
                     client_name=client_name, channel=channel, node_id=node_id
                 ),
-                when_healthy_again=SearchesAcceptedAgain(
+                when_healthy_again=ChannelSearchesFailedAlertEnded(
                     client_name=client_name, channel=channel, node_id=node_id
                 ),
             ),
