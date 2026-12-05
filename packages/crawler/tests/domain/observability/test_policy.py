@@ -279,7 +279,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ev.ServiceSendsFailedAlert(service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
-            message="discord community refuses our notifications",
+            message="discord community does not take our notifications",
             detail="impact: the notifications sent to it are lost",
             skipped_service=_DISCORD,
         ),
@@ -288,7 +288,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ev.ServiceSendsFailedAlertEnded(service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.INFO,
-            message="discord community accepts our notifications again",
+            message="discord community takes our notifications again",
             skipped_service=_DISCORD,
         ),
     ),

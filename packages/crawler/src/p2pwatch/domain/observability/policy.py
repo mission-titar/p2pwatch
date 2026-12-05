@@ -462,7 +462,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case ServiceSendsFailedAlert():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.service} refuses our notifications",
+                message=f"{event.service} does not take our notifications",
                 detail="impact: the notifications sent to it are lost",
                 node_id=event.node_id,
                 skipped_service=event.service,
@@ -470,7 +470,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case ServiceSendsFailedAlertEnded():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.service} accepts our notifications again",
+                message=f"{event.service} takes our notifications again",
                 node_id=event.node_id,
                 skipped_service=event.service,
             )
