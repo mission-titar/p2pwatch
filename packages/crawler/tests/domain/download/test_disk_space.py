@@ -25,8 +25,8 @@ def test_the_disk_fails_at_its_first_low_reading_and_is_healthy_at_its_first_goo
     ]
 
 
-def test_the_disk_good_at_its_first_reading_is_healthy() -> None:
-    assert _changes(False) == [HealthState.HEALTHY]
+def test_the_disk_good_at_its_first_reading_changes_nothing() -> None:
+    assert _changes(False) == [None]
 
 
 def test_the_download_disk_is_named_after_it_and_by_no_client() -> None:

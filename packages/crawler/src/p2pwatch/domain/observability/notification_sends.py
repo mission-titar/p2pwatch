@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.external_dependency import ExternalDependency, HealthAlert
-from p2pwatch.domain.health.health_rule import Detections, HealthRule
+from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import (
     NotificationServiceSendsFailing,
@@ -55,19 +55,11 @@ class UnreadableNotification:
 
 
 # A send refused or past the notification timeout is detected; a bug of the notifier is not.
-SENDS_FAILED = HealthRule(
-    name="sends failed",
-    fails_at=Detections(times=3, among_last=3),
-    recovers_under=Detections(times=2, among_last=10),
-)
+SENDS_FAILED = HealthRule(name="sends failed", in_a_row=3)
 
 
 # A save of the notifications left that the local database refused, such as on a full disk.
-SAVES_FAILED = HealthRule(
-    name="saves failed",
-    fails_at=Detections(times=3, among_last=3),
-    recovers_under=Detections(times=2, among_last=10),
-)
+SAVES_FAILED = HealthRule(name="saves failed", in_a_row=3)
 
 
 def local_database_dependency(*, node_id: NodeId) -> ExternalDependency:

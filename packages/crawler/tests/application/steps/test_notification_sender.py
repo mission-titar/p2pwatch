@@ -48,10 +48,8 @@ _ONLINE = RelayedLogLine(message="🟢 node online", severity=Severity.INFO, nod
 # The fakes' one service for the community, which ``_COMPLETED`` is left for.
 _COMMUNITY = ONE_SERVICE_PER_AUDIENCE[0]
 _OPERATIONS = ONE_SERVICE_PER_AUDIENCE[1]
-# What the node's health logs once three turns recorded the same on the local database.
-_SAVED = LoggedLine(level="info", message="local database, saves failed: unknown to healthy")
 _FAILED_SENDS = LoggedLine(
-    level="warning", message="notifier fake community, sends failed: unknown to failing"
+    level="warning", message="notifier fake community, sends failed: healthy to failing"
 )
 
 
@@ -108,8 +106,9 @@ def _refusal_alert(service: NotificationService) -> RelayedLogLine:
     )
 
 
-def _empty_outbox() -> NotificationOutbox:
-    store = FakeNotificationOutboxStore()
+def _empty_outbox(store: FakeNotificationOutboxStore | None = None) -> NotificationOutbox:
+    if store is None:
+        store = FakeNotificationOutboxStore()
     return NotificationOutbox(
         writer=store,
         reader=store,
@@ -119,8 +118,10 @@ def _empty_outbox() -> NotificationOutbox:
     )
 
 
-def _completed_left(*, times: int = 1) -> NotificationOutbox:
-    outbox = _empty_outbox()
+def _completed_left(
+    *, times: int = 1, store: FakeNotificationOutboxStore | None = None
+) -> NotificationOutbox:
+    outbox = _empty_outbox(store)
     for _ in range(times):
         outbox.leave(_COMPLETED, services=[_COMMUNITY])
     return outbox
@@ -162,15 +163,19 @@ async def test_a_turn_sends_the_oldest_left_for_its_service_then_removes_it_anot
 
 
 async def test_sends_that_worked_record_their_service_s_sends_as_not_failed() -> None:
-    health_logger = FakeLogger()
-    sender = _sender(FakeNotifier(), outbox=_completed_left(times=3), health_logger=health_logger)
+    health_logger, refusing = FakeLogger(), {_COMMUNITY}
+    outbox = _completed_left(times=6)
+    sender = _sender(FakeNotifier(refusing=refusing), outbox=outbox, health_logger=health_logger)
+    for _ in range(3):
+        await sender.run_once()
+    refusing.clear()  # the fake reads it at each send
 
     await sender.send_what_is_left()
 
     assert health_logger.lines == [
-        _SAVED,
+        _FAILED_SENDS,
         LoggedLine(
-            level="info", message="notifier fake community, sends failed: unknown to healthy"
+            level="info", message="notifier fake community, sends failed: failing to healthy"
         ),
     ]
 
@@ -179,24 +184,19 @@ async def test_a_turn_records_on_the_local_database_whether_the_outbox_s_latest_
     None
 ):
     health_logger, store = FakeLogger(), FakeNotificationOutboxStore()
-    outbox = NotificationOutbox(
-        writer=store,
-        reader=store,
-        services=ONE_SERVICE_PER_AUDIENCE,
-        waker=FakeWaker(),
-        logger=FakeLogger(),
-    )
+    outbox = _completed_left(times=3, store=store)
+    sender = _sender(FakeNotifier(), outbox=outbox, health_logger=health_logger)
+    store.writes_fail = True
+    await sender.send_what_is_left()
+    store.writes_fail = False
     for _ in range(3):
         outbox.leave(_COMPLETED, services=[_COMMUNITY])
-    store.writes_fail = True
 
-    await _sender(FakeNotifier(), outbox=outbox, health_logger=health_logger).send_what_is_left()
+    await sender.send_what_is_left()
 
     assert health_logger.lines == [
-        LoggedLine(level="warning", message="local database, saves failed: unknown to failing"),
-        LoggedLine(
-            level="info", message="notifier fake community, sends failed: unknown to healthy"
-        ),
+        LoggedLine(level="warning", message="local database, saves failed: healthy to failing"),
+        LoggedLine(level="info", message="local database, saves failed: failing to healthy"),
     ]
 
 
@@ -209,7 +209,7 @@ async def test_a_refused_send_is_a_failed_send_logged_in_one_line_and_removed() 
 
     refused = "notifier fake community: notification not sent: the service refused it (FAILURE)"
     assert logger.lines == [LoggedLine(level="warning", message=refused)] * 3
-    assert health_logger.lines == [_SAVED, _FAILED_SENDS]
+    assert health_logger.lines == [_FAILED_SENDS]
     assert outbox.oldest(_COMMUNITY) is None
 
 
@@ -227,20 +227,33 @@ async def test_a_send_past_its_timeout_is_a_failed_send_logged_in_one_line_and_r
 
     past = "notifier fake community: notification not sent: past its timeout of 0.01 s"
     assert logger.lines == [LoggedLine(level="warning", message=past)] * 3
-    assert health_logger.lines == [_SAVED, _FAILED_SENDS]
+    assert health_logger.lines == [_FAILED_SENDS]
     assert outbox.oldest(_COMMUNITY) is None
 
 
 async def test_any_other_exception_of_the_notifier_is_a_bug_of_the_turn_its_entry_removed() -> None:
-    health_logger, outbox, bug = FakeLogger(), _completed_left(times=3), RuntimeError("canal mort")
+    health_logger, store, bug = (
+        FakeLogger(),
+        FakeNotificationOutboxStore(),
+        RuntimeError("canal mort"),
+    )
+    outbox = _completed_left(times=3, store=store)
     sender = _sender(FakeRaisingNotifier(bug), outbox=outbox, health_logger=health_logger)
+    store.writes_fail = True
 
     for _ in range(3):
         with pytest.raises(RuntimeError) as raised:
             await sender.run_once()
 
-    # A bug tells nothing of whether the service takes the sends, but the removal was saved.
-    assert (raised.value, health_logger.lines, outbox.oldest(_COMMUNITY)) == (bug, [_SAVED], None)
+    # A bug tells nothing of whether the service takes the sends, but its removal's save counts.
+    saves_failed = LoggedLine(
+        level="warning", message="local database, saves failed: healthy to failing"
+    )
+    assert (raised.value, health_logger.lines, outbox.oldest(_COMMUNITY)) == (
+        bug,
+        [saves_failed],
+        None,
+    )
 
 
 async def test_a_timeout_error_the_notifier_raises_itself_is_a_bug_not_a_timeout() -> None:
@@ -447,9 +460,8 @@ async def test_the_one_operations_service_refusing_every_send_is_alerted_in_the_
     await sender.send_what_is_left()
 
     assert health_logger.lines == [
-        LoggedLine(level="info", message="local database, saves failed: unknown to healthy"),
         LoggedLine(
-            level="warning", message="notifier fake operations, sends failed: unknown to failing"
+            level="warning", message="notifier fake operations, sends failed: healthy to failing"
         ),
     ]
     refusal = _refusal_alert(_OPERATIONS)
@@ -486,8 +498,5 @@ async def test_a_local_database_refusing_every_save_still_sends_every_entry_and_
         (Audience.OPERATIONS, not_saved)
     ]
     assert health_logger.lines == [
-        LoggedLine(level="warning", message="local database, saves failed: unknown to failing"),
-        LoggedLine(
-            level="info", message="notifier fake operations, sends failed: unknown to healthy"
-        ),
+        LoggedLine(level="warning", message="local database, saves failed: healthy to failing")
     ]

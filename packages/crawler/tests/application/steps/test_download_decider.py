@@ -351,7 +351,7 @@ async def test_the_disk_alerts_once_per_dip_under_its_floor_and_ends_back_at_it(
         ),
     )
     assert observability.notifications == [low, above_again, low]
-    changes = ("unknown to failing", "failing to healthy", "healthy to failing")
+    changes = ("healthy to failing", "failing to healthy", "healthy to failing")
     assert health_logger.lines == [
         LoggedLine(
             level="info" if change.endswith("healthy") else "warning",

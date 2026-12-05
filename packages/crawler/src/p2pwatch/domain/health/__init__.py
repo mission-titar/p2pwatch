@@ -8,9 +8,8 @@ At each check, the code records in ``NodeHealth`` whether the rule detected its 
 From its latest checks, the rule says whether the part is healthy or failing (a ``HealthState``).
 For example, the status reading asks aMule for its status every minute.
 Detected 3 times in a row, the client is failing: "amuled unreachable for 2 min".
-Detected fewer than 2 times in the last 10, it is healthy again: "amuled reachable again".
-Turning healthy takes longer than failing, so a flaky client does not alert on and off.
-Before its first 3 checks, its state is unknown, and nothing is sent.
+Not detected 3 times in a row, it is healthy again: "amuled reachable again".
+Each part starts healthy, so a node healthy from its start logs and sends nothing.
 Each notification sent is checked too: whether its service took it; and each save of the
 notifications left: whether the local database took it.
 A bug is no outage: the supervisor counts those of each object it rebuilds, never here.
