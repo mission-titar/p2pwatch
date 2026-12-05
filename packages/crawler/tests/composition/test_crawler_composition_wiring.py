@@ -42,7 +42,7 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.search.latest_search_start import LatestSearchStart
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
-from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
+from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi, error
 from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
 from tests.fakes.fake_notification_sink import FakeNotificationSink
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
@@ -585,6 +585,30 @@ async def test_a_node_whose_password_amuled_refuses_runs_alerts_and_logs_in_once
     assert [request.url.path for request in api.requests] == ["/api/v1/auth/login"]
     with closing(open_local(tmp_path / "local.db")) as local:
         assert SqliteNodeIdStore(local).read_node_id() is not None
+
+
+@pytest.mark.asyncio
+async def test_a_status_interval_of_50_ms_alerts_amuled_unreachable_for_a_tenth_of_a_second(
+    *, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = _config(tmp_path, health={"client_status_interval_seconds": 0.05})
+    config_path = _write(tmp_path / "crawler.yml", config=config)
+    api = FakeAmuleApi()
+    api.overrides[("POST", "/api/v1/auth/login")] = lambda _request: error(
+        503, code="daemon_unreachable"
+    )
+    alert = "amuled unreachable for 0.1 s: impact: no search, no download"
+    dispatcher_logger = logging.getLogger(ObservabilityDispatcher.__module__)
+    sigterm = _SigtermAtRecord(alert, default_handler=signal.getsignal(signal.SIGTERM))
+    dispatcher_logger.addHandler(sigterm)
+    try:
+        with FakeAmuleApiServer(api) as server, caplog.at_level(logging.INFO):
+            # Returns at the SIGTERM the alert raises, the third reading 0.1 s after the first.
+            await asyncio.wait_for(_crawl(server, config_path=config_path), _WAIT_SECONDS)
+    finally:
+        dispatcher_logger.removeHandler(sigterm)
+
+    assert alert in caplog.messages
 
 
 @pytest.mark.asyncio

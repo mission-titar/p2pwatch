@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import PurePath
 from typing import Any
@@ -9,6 +10,7 @@ from p2pwatch.domain.crawler_config import (
     BackoffConfig,
     CrawlerConfig,
     DownloadConfig,
+    HealthConfig,
     NotificationTarget,
     ObservabilityConfig,
     SearchConfig,
@@ -39,6 +41,7 @@ def _document() -> dict[str, Any]:
         "observability": {},
         "download": {"enabled": False},
         "webui": {},
+        "health": {},
     }
 
 
@@ -69,10 +72,14 @@ def test_a_valid_document_builds_its_crawler_config() -> None:
         webui=WebuiConfig(
             amule_url="http://localhost:4711", source_period_gap=timedelta(seconds=990)
         ),
+        health=HealthConfig(
+            client_status_interval=timedelta(minutes=1),
+            no_progress_alert_after=timedelta(minutes=15),
+        ),
     )
 
 
-@pytest.mark.parametrize("section", ["observability", "download", "webui"])
+@pytest.mark.parametrize("section", ["observability", "download", "webui", "health"])
 def test_an_absent_section_takes_its_defaults(section: str) -> None:
     document = _document()
     del document[section]
@@ -196,19 +203,26 @@ def test_a_search_key_absent_is_required(key: str) -> None:
     assert _problems(document) == [(f"search.{key}", "Field required")]
 
 
-def test_a_backoff_of_a_day_without_jitter_is_accepted() -> None:
-    backoff = {"base_seconds": 86_400, "cap_seconds": 86_400, "factor": 1, "jitter_ratio": 0}
-    config = crawler_config_from_document(_with("search.backoff", value=backoff), file_path=_FILE)
-    assert config.search.backoff == BackoffConfig(
-        base_seconds=86_400, cap_seconds=86_400, factor=1, jitter_ratio=0
+def _with_a_stall_delay_of_a_day(backoff: Mapping[str, float]) -> dict[str, Any]:
+    """``backoff`` beside the longest stall delay: its longest wait at most half a day."""
+    document = _with("search.backoff", value=backoff)
+    document["health"] = {"no_progress_alert_after_seconds": 86_400}
+    return document
+
+
+def test_a_backoff_of_half_a_day_without_jitter_is_accepted() -> None:
+    backoff = {"base_seconds": 43_200, "cap_seconds": 43_200, "factor": 1, "jitter_ratio": 0}
+    document = _with_a_stall_delay_of_a_day(backoff)
+    assert crawler_config_from_document(document, file_path=_FILE).search.backoff == (
+        BackoffConfig(base_seconds=43_200, cap_seconds=43_200, factor=1, jitter_ratio=0)
     )
 
 
-def test_a_backoff_at_its_upper_bounds_is_accepted() -> None:
-    backoff = {"base_seconds": 2, "cap_seconds": 86_400, "factor": 10, "jitter_ratio": 1}
-    config = crawler_config_from_document(_with("search.backoff", value=backoff), file_path=_FILE)
-    assert config.search.backoff == BackoffConfig(
-        base_seconds=2, cap_seconds=86_400, factor=10, jitter_ratio=1
+def test_a_backoff_at_the_upper_bounds_of_its_factor_and_jitter_is_accepted() -> None:
+    backoff = {"base_seconds": 2, "cap_seconds": 21_600, "factor": 10, "jitter_ratio": 1}
+    document = _with_a_stall_delay_of_a_day(backoff)
+    assert crawler_config_from_document(document, file_path=_FILE).search.backoff == (
+        BackoffConfig(base_seconds=2, cap_seconds=21_600, factor=10, jitter_ratio=1)
     )
 
 
@@ -404,7 +418,6 @@ def test_a_download_on_requires_its_poll_interval() -> None:
 @pytest.mark.parametrize(
     ("key", "seconds"),
     [
-        ("poll_interval_seconds", 86_400),
         ("sources_interval_seconds", 86_400),
         ("lost_after_seconds", 2_592_000),
         ("reappeared_after_seconds", 2_592_000),
@@ -466,6 +479,67 @@ def test_a_download_value_out_of_its_type_is_refused_whether_on_or_off(
     assert _problems(document) == [(f"download.{key}", message)]
 
 
+def test_a_poll_interval_of_300_s_is_refused_naming_its_key() -> None:
+    problems = _problems(_download(poll_interval_seconds=300))
+    assert [key for key, _ in problems] == ["download.poll_interval_seconds"]
+
+
+def test_the_health_values_build_its_config() -> None:
+    document = _with("search.backoff.cap_seconds", value=30.0)
+    document["health"] = {
+        "client_status_interval_seconds": 2,
+        "no_progress_alert_after_seconds": 120,
+    }
+    assert crawler_config_from_document(document, file_path=_FILE).health == HealthConfig(
+        client_status_interval=timedelta(seconds=2), no_progress_alert_after=timedelta(minutes=2)
+    )
+
+
+def test_a_health_duration_is_accepted_up_to_a_day() -> None:
+    health = {"client_status_interval_seconds": 86_400, "no_progress_alert_after_seconds": 86_400}
+    config = crawler_config_from_document(_document() | {"health": health}, file_path=_FILE)
+    assert config.health == HealthConfig(
+        client_status_interval=timedelta(days=1), no_progress_alert_after=timedelta(days=1)
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("client_status_interval_seconds", 0, "Input should be greater than 0"),
+        ("client_status_interval_seconds", 86_401, _A_DAY),
+        ("client_status_interval_seconds", "60", "Input should be a valid number"),
+        ("no_progress_alert_after_seconds", -1, "Input should be greater than 0"),
+        ("no_progress_alert_after_seconds", 86_401, _A_DAY),
+        ("no_progress_alert_after_seconds", True, "Input should be a valid number"),
+        ("unread", 1, "Extra inputs are not permitted"),
+    ]
+    + [
+        (key, number, "Input should be a finite number")
+        for key in ("client_status_interval_seconds", "no_progress_alert_after_seconds")
+        for number in (float("inf"), float("nan"))
+    ],
+)
+def test_a_health_value_out_of_its_type_is_refused(
+    *, key: str, value: object, message: str
+) -> None:
+    assert _problems(_with(f"health.{key}", value=value)) == [(f"health.{key}", message)]
+
+
+def test_a_stall_delay_the_shipped_backoff_can_wait_through_is_refused_naming_its_key() -> None:
+    problems = _problems(_with("health.no_progress_alert_after_seconds", value=120))
+    assert [key for key, _ in problems] == ["health.no_progress_alert_after_seconds"]
+
+
+def test_every_problem_across_values_is_listed() -> None:
+    document = _download(poll_interval_seconds=300)
+    document["search"]["backoff"]["cap_seconds"] = 1.0
+    assert [key for key, _ in _problems(document)] == [
+        "search.backoff.cap_seconds",
+        "download.poll_interval_seconds",
+    ]
+
+
 def test_a_root_key_nothing_reads_is_refused() -> None:
     document = _document() | {"amules": [{"name": "amule-1", "password": "x"}]}
     assert _problems(document) == [("amules", "Extra inputs are not permitted")]
@@ -496,7 +570,7 @@ def test_the_root_backoff_is_one_problem_naming_its_new_place() -> None:
     assert _problems(document) == [("backoff", "moved to 'search.backoff', move it in crawler.yml")]
 
 
-@pytest.mark.parametrize("section", ["search", "observability", "download", "webui"])
+@pytest.mark.parametrize("section", ["search", "observability", "download", "webui", "health"])
 def test_a_section_that_is_no_mapping_is_refused(section: str) -> None:
     assert _problems(_document() | {section: [1, 2]}) == [
         (section, "Input should be a valid dictionary")

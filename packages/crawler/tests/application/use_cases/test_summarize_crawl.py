@@ -1,7 +1,7 @@
 """``SummarizeCrawl``: the dashboard's clients, node and target coverage, in one read."""
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary, CrawlSummary
 from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
@@ -10,7 +10,7 @@ from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.node_state import NodeState
-from p2pwatch.domain.status_reading import READING_FRESH_FOR, StatusReading
+from p2pwatch.domain.status_reading import StatusReading
 from tests.fakes.adapters.driven.fake_coverage_reader import FakeCoverageReader
 from tests.fakes.adapters.driven.fake_node_state_reader import FakeNodeStateReader
 from tests.fakes.adapters.driven.fake_status_reading_store import FakeStatusReadingStore
@@ -28,6 +28,7 @@ def _summarize(
     tiers_by_target: Mapping[TargetId, tuple[DecisionTier, ...]] | None = None,
     status_reading_store: FakeStatusReadingStore | None = None,
     fake_time: FakeTime | None = None,
+    status_interval: timedelta = timedelta(minutes=1),
 ) -> CrawlSummary:
     return SummarizeCrawl(
         target_ids=target_ids,
@@ -35,6 +36,7 @@ def _summarize(
         node_state_reader=FakeNodeStateReader(_NODE_STATE),
         status_reading_reader=status_reading_store or FakeStatusReadingStore(()),
         monotonic_clock=(fake_time or FakeTime()).monotonic,
+        status_interval=status_interval,
     ).summarize_crawl()
 
 
@@ -67,10 +69,10 @@ def test_the_summary_holds_the_node_state() -> None:
     assert _summarize().node_state == _NODE_STATE
 
 
-def test_a_reading_is_fresh_until_it_is_older_than_its_freshness() -> None:
+def test_a_reading_is_fresh_for_two_status_intervals() -> None:
     fake_time = FakeTime()
     published_at = fake_time.monotonic.now()
-    fake_time.advance(READING_FRESH_FOR)
+    fake_time.advance(timedelta(seconds=4))
     status_reading_store = FakeStatusReadingStore(
         (ClientName("never"), ClientName("fresh"), ClientName("stale"))
     )
@@ -78,10 +80,16 @@ def test_a_reading_is_fresh_until_it_is_older_than_its_freshness() -> None:
         ClientName("fresh"), reading=_READING, published_at=published_at
     )
     status_reading_store.set_reading(
-        ClientName("stale"), reading=_READING, published_at=published_at - READING_FRESH_FOR / 2
+        ClientName("stale"),
+        reading=_READING,
+        published_at=published_at - timedelta(microseconds=1),
     )
 
-    summary = _summarize(status_reading_store=status_reading_store, fake_time=fake_time)
+    summary = _summarize(
+        status_reading_store=status_reading_store,
+        fake_time=fake_time,
+        status_interval=timedelta(seconds=2),
+    )
 
     assert summary.client_summaries == (
         ClientSummary(client_name=ClientName("never"), reading=None, is_fresh=False),

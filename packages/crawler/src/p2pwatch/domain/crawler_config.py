@@ -1,5 +1,6 @@
 """``crawler.yml``'s objects, which the config adapter builds, and its rules across values."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import PurePath
@@ -22,6 +23,11 @@ class BackoffConfig:
     cap_seconds: float
     factor: float
     jitter_ratio: float
+
+    @property
+    def longest_wait(self) -> timedelta:
+        """The cap and its whole jitter: 390 s at a cap of 300 s and a ratio of 0.3."""
+        return timedelta(seconds=self.cap_seconds * (1 + self.jitter_ratio))
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -92,11 +98,20 @@ class ObservabilityConfig:
 
 
 @dataclass(kw_only=True, frozen=True)
+class HealthConfig:
+    """The ``health`` section: amuled's status read every minute, and a watched function stalled
+    after 15 minutes without progress, by default."""
+
+    client_status_interval: timedelta
+    no_progress_alert_after: timedelta
+
+
+@dataclass(kw_only=True, frozen=True)
 class CrawlerConfig:
     """Unified crawler config (policy + wiring). All durations in SECONDS.
 
     Policy: ``search`` (keywords and backoff), ``shutdown_deadline_seconds`` (hard bound of the
-    clean shutdown).
+    clean shutdown), ``health`` (the status interval and the stall delay).
 
     Wiring (ex-local): ``amule_api_password`` (the daemon's amuleapi admin password, the same
     one the aMule web UI takes; host/port are code
@@ -112,22 +127,40 @@ class CrawlerConfig:
     observability: ObservabilityConfig
     download: DownloadConfig | None
     webui: WebuiConfig
+    health: HealthConfig
 
 
 def cross_value_problems(
     config: CrawlerConfig, *, file_path: PurePath
 ) -> tuple[ConfigProblem, ...]:
-    """The problems of ``config`` no single value shows, once each value of its file holds."""
+    """Every problem of ``config`` no single value shows, once each value of its file holds."""
+    return tuple(
+        ConfigProblem(file_path=file_path, key=key, message=message)
+        for key, message in _cross_value_problems(config)
+    )
+
+
+def _cross_value_problems(config: CrawlerConfig) -> Iterator[tuple[str, str]]:
+    """Each key and message: no message echoes a value, one resolved from ``${NAME}`` may be a
+    secret."""
     backoff = config.search.backoff
     if backoff.cap_seconds < backoff.base_seconds:
-        return (
-            ConfigProblem(
-                file_path=file_path,
-                key="search.backoff.cap_seconds",
-                message="should be at least base_seconds",
-            ),
+        yield "search.backoff.cap_seconds", "should be at least base_seconds"
+    stall_after = config.health.no_progress_alert_after
+    if stall_after < 2 * backoff.longest_wait:
+        yield (
+            "health.no_progress_alert_after_seconds",
+            "should be at least twice search.backoff.cap_seconds x (1 + jitter_ratio): "
+            "a channel refused twice in a row would read as stalled",
         )
-    return ()
+    download = config.download
+    poll_interval = None if download is None else timedelta(seconds=download.poll_interval_seconds)
+    if poll_interval is not None and 3 * poll_interval >= stall_after:
+        yield (
+            "download.poll_interval_seconds",
+            "should be under a third of health.no_progress_alert_after_seconds: "
+            "healthy download rounds would read as stalled",
+        )
 
 
 @dataclass(kw_only=True, frozen=True)

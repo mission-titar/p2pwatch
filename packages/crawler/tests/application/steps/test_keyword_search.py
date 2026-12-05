@@ -115,6 +115,8 @@ class _Searches:
             node_health=self.node_health,
             monotonic_clock=self.monotonic_clock,
             node_id=_NODE_ID,
+            look_interval=timedelta(minutes=1),
+            stall_after=timedelta(minutes=15),
         )
 
     def works(
@@ -163,7 +165,10 @@ class _Searches:
             node_health=self.node_health,
             channel_dependencies=[
                 channel_dependency(
-                    client_name=worker.client_name, channel=channel, node_id=_NODE_ID
+                    client_name=worker.client_name,
+                    channel=channel,
+                    status_interval=timedelta(minutes=1),
+                    node_id=_NODE_ID,
                 )
                 for channel in worker.channels
             ],

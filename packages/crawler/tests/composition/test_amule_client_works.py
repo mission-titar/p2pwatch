@@ -23,7 +23,7 @@ from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.amule_client_works import AmuleClientWorks, DownloadSteps
 from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
-from p2pwatch.domain.crawler_config import DownloadConfig
+from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.identifiers import ClientName, Keyword, NodeId
@@ -64,6 +64,12 @@ _FLOOR_NO_DISK_REACHES = 2**62
 _START = MonotonicInstant(nanoseconds=0)  # where ``FakeTime``'s monotonic clock starts
 _LOGIN = ("POST", "/api/v1/auth/login")
 _CONNECTED = {"state": "connected", "high_id": True, "firewalled_tcp": False}
+_DEFAULT_HEALTH = HealthConfig(
+    client_status_interval=timedelta(minutes=1), no_progress_alert_after=timedelta(minutes=15)
+)
+_SHORT_HEALTH = HealthConfig(
+    client_status_interval=timedelta(seconds=2), no_progress_alert_after=timedelta(minutes=2)
+)
 
 
 @pytest.fixture
@@ -110,7 +116,9 @@ class _Node:
         self.catalog_connection = catalog_connection
         self.local_connection = local_connection
 
-    def client_works(self, *, downloading: bool) -> AmuleClientWorks:
+    def client_works(
+        self, *, downloading: bool, health: HealthConfig = _DEFAULT_HEALTH
+    ) -> AmuleClientWorks:
         """The works over the client as the composition builds them, downloading or not."""
         return AmuleClientWorks(
             client_name=_AMULED,
@@ -134,6 +142,7 @@ class _Node:
                 search_budget=timedelta(seconds=120),
                 keywords=[Keyword(keyword) for keyword in _KEYWORDS],
             ),
+            health=health,
             node_id=_NODE_ID,
         )
 
@@ -208,21 +217,30 @@ class _Node:
         notifications = [notification for _, notification in self.observability.notifications]
         return [alert.message for alert in notifications if isinstance(alert, RelayedLogLine)]
 
-    async def alerts_minute_by_minute(
-        self, works: list[SupervisedWork], *, minutes: int
-    ) -> list[tuple[int, str]]:
-        """Each alert's minute since the start and first line, over a turn of every work at each
-        of ``minutes``, an expected error suppressed."""
-        alerts: list[tuple[int, str]] = []
-        for _ in range(minutes):
-            minute = (self.time.monotonic.now() - _START) // timedelta(minutes=1)
+    async def alerts_turn_by_turn(
+        self, works: list[SupervisedWork], *, turns: int, every: timedelta
+    ) -> list[tuple[timedelta, str]]:
+        """Each alert's time since the start and first line, over ``turns`` turns of every work,
+        ``every`` apart, an expected error suppressed."""
+        alerts: list[tuple[timedelta, str]] = []
+        for _ in range(turns):
+            elapsed = self.time.monotonic.now() - _START
             sent = len(self.alerts())
             for supervised in works:
                 with suppress(ExpectedError):
                     await supervised.work.run_once()
-            alerts += [(minute, alert) for alert in self.alerts()[sent:]]
-            self.time.advance(timedelta(minutes=1))
+            alerts += [(elapsed, alert) for alert in self.alerts()[sent:]]
+            self.time.advance(every)
         return alerts
+
+    async def alerts_minute_by_minute(
+        self, works: list[SupervisedWork], *, minutes: int
+    ) -> list[tuple[int, str]]:
+        """Each alert's minute since the start and first line, over a turn of every work at each
+        of ``minutes``."""
+        a_minute = timedelta(minutes=1)
+        alerts = await self.alerts_turn_by_turn(works, turns=minutes, every=a_minute)
+        return [(elapsed // a_minute, alert) for elapsed, alert in alerts]
 
     def parts_changed_under(self, rule: HealthRule) -> list[str]:
         """The part of each change of health its works recorded under ``rule``, as the log names
@@ -338,6 +356,36 @@ async def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_
         (16, "search on amuled kad moving again"),
         (18, "amuled reachable again"),
     ]
+
+
+async def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stalling_at_2_min(
+    node: _Node,
+) -> None:
+    api = FakeAmuleApi(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
+    api.overrides[_LOGIN] = lambda _request: error(503, code="daemon_unreachable")
+    works = node.client_works(downloading=False, health=_SHORT_HEALTH).over(node.client(api))
+
+    alerts = await node.alerts_turn_by_turn(works, turns=61, every=timedelta(seconds=2))
+
+    assert alerts == [
+        (timedelta(seconds=4), "amuled unreachable for 4 s"),
+        (timedelta(minutes=2), "search stalled on amuled ed2k for 2 min"),
+        (timedelta(minutes=2), "search stalled on amuled kad for 2 min"),
+    ]
+
+
+async def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
+    node: _Node,
+) -> None:
+    works = node.client_works(downloading=False, health=_SHORT_HEALTH).over(
+        node.client(FakeAmuleApi())
+    )
+
+    for name in ("status reading amuled", "stall watch amuled"):
+        await _named(works, name=name).work.run_once()
+        await _named(works, name=name).work.wait_for_next_turn()
+
+    assert node.time.sleeps == [timedelta(seconds=2)] * 2
 
 
 async def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_too(

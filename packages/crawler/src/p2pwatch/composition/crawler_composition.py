@@ -298,6 +298,7 @@ class CrawlerComposition(CrawlerRunner):
                 node_state_reader=node_state_reader,
                 status_reading_reader=status_reading_store,
                 monotonic_clock=monotonic_clock,
+                status_interval=crawler_config.health.client_status_interval,
             ),
             node_describer=DescribeNode(
                 node_state_reader=node_state_reader, open_alert_reader=open_alert_store
@@ -562,6 +563,7 @@ class CrawlerComposition(CrawlerRunner):
                     search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
                     keywords=[Keyword(keyword) for keyword in crawler_config.search.keywords],
                 ),
+                health=crawler_config.health,
                 node_id=node_id,
             )
             amule_client = self._amule_api_client(

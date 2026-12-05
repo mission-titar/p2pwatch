@@ -342,6 +342,8 @@ async def _alerts_over_a_quarter_hour(
         node_health=build_node_health(observability_dispatcher=observability.dispatcher),
         monotonic_clock=fake_time.monotonic,
         node_id=NODE_ID,
+        look_interval=timedelta(minutes=1),
+        stall_after=timedelta(minutes=15),
     )
     alerts: list[tuple[int, str]] = []
     for minute in range(16):

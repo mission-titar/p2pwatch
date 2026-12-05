@@ -3,6 +3,7 @@ the reading it starts and ends at, from the status readings and the free-space r
 
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import partial
 from typing import Protocol
 
@@ -37,6 +38,7 @@ pytestmark = pytest.mark.asyncio
 
 _AMULED = ClientName("amuled")
 _CHANNELS = (Channel("ed2k"), Channel("kad"))
+_A_MINUTE = timedelta(minutes=1)
 _GIB = 2**30
 _FLOOR = 10 * _GIB
 
@@ -134,11 +136,14 @@ async def _status_alerts(*readings: _StatusReading) -> list[_Alert]:
         observability_dispatcher=observability.dispatcher,
         status_reading_writer=FakeStatusReadingStore((_AMULED,)),
         node_health=build_node_health(observability_dispatcher=observability.dispatcher),
-        client_dependency=client_dependency(_AMULED, node_id=NODE_ID),
+        client_dependency=client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=NODE_ID),
         channel_dependencies={
-            channel: channel_dependency(client_name=_AMULED, channel=channel, node_id=NODE_ID)
+            channel: channel_dependency(
+                client_name=_AMULED, channel=channel, status_interval=_A_MINUTE, node_id=NODE_ID
+            )
             for channel in _CHANNELS
         },
+        status_interval=_A_MINUTE,
     )
     return await _alerts([watcher.run_once] * len(readings), observability=observability)
 

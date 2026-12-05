@@ -40,7 +40,7 @@ from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
-from p2pwatch.domain.crawler_config import DownloadConfig
+from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
 from p2pwatch.domain.download.disk_space import download_disk_dependency
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.models import TargetSegment
@@ -196,9 +196,11 @@ class AmuleClientWorks:
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
         time_limits: AmuleWorkTimeLimits,
+        health: HealthConfig,
         node_id: NodeId,
     ) -> None:
         self._client_name = client_name
+        self._health = health
         self._keywords = keywords
         self._download_steps = download_steps  # None: the node downloads nothing
         self._backoff = backoff
@@ -210,10 +212,17 @@ class AmuleClientWorks:
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
         self._time_limits = time_limits
-        self._client_dependency = client_dependency(client_name, node_id=node_id)
+        self._client_dependency = client_dependency(
+            client_name, status_interval=health.client_status_interval, node_id=node_id
+        )
         # Each channel's readings and the refusals of its searches are recorded on one part.
         self._channel_dependencies = {
-            channel: channel_dependency(client_name=client_name, channel=channel, node_id=node_id)
+            channel: channel_dependency(
+                client_name=client_name,
+                channel=channel,
+                status_interval=health.client_status_interval,
+                node_id=node_id,
+            )
             for channel in channels
         }
         self._node_id = node_id
@@ -236,6 +245,7 @@ class AmuleClientWorks:
             node_health=self._node_health,
             client_dependency=self._client_dependency,
             channel_dependencies=self._channel_dependencies,
+            status_interval=self._health.client_status_interval,
         )
         search_worker = SearchWorker(
             client_name=self._client_name,
@@ -252,6 +262,8 @@ class AmuleClientWorks:
             node_health=self._node_health,
             monotonic_clock=self._monotonic_clock,
             node_id=self._node_id,
+            look_interval=self._health.client_status_interval,
+            stall_after=self._health.no_progress_alert_after,
         )
         works = works_in_start_order(
             status_watcher=SupervisedWork(
