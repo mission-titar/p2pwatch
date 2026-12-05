@@ -13,10 +13,10 @@ extended by D56 (its appendix C), each marked `(Corrected ...)` in its own spec 
   service's sender. It judges each work on its own turns, counted in the work's own task under `BUGS`, a
   `HealthRule(name="bugs", in_a_row=3)`: three turns in a row meeting a bug (a raise other than an `ExpectedError`, or
   a turn past its time limit) open `WorkBugsAlert` through `NodeHealth`, three without end it. Texts: `search 'keroro'
-  amuled ed2k: a bug at each of its last 3 turns`, `cause: a bug in p2pwatch, its trace in the log`, the end `search
+  amuled ed2k: a bug at each of its last 3 turns`, `cause: see this work's lines in the log`, the end `search
   'keroro' amuled ed2k: 3 turns in a row without a bug`. The opening and the end run inside the turn's boundary: a
-  raise there is a bug of that turn alone, its work waiting the 60 s after a bug. `Restartable`, its builders, `_SupervisedObject`, `CrawlerFunction`,
-  `CrawlerRestartError`, `CrawlerFunctionLost`, `WorksStillFailing` and the command line's exit 1 on a restart are
+  raise there is a bug of that turn alone, its work waiting the 60 s after a bug. `Restartable`, its builders,
+  `_SupervisedObject`, `CrawlerFunction`, `CrawlerRestartError`, `CrawlerFunctionLost`, `WorksStillFailing` and the command line's exit 1 on a restart are
   gone; the composition opens the aMule client once and logs it out at the unwind, before the webui stops and the
   databases close.
 - **The webui is served by the composition and relaunched by its watch** (D49). `ServedWebui`
@@ -117,7 +117,7 @@ The spec's section 6, each reached by this lot:
 | 160 | #886 | `refactor/crawler-composition-steps` | the composition in named steps | 560, 1 (300, 2) |
 | 170 | #887 | `test/docker-fault-suite` | the Docker fault suite | 289, 4 (520, 7) |
 | 180 | #888 | `docs/health-architecture-and-glossary` | architecture's health table, the glossary's definitions | 186, 3 (420, 5) |
-| 190 | | `docs/lot-4d-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 166, 23 (100, 4) |
+| 190 | | `docs/lot-4d-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 169, 24 (100, 4) |
 
 - **19 blocks, the workflow's ceiling.** Each measured by the workflow's commands against its parent branch at its
   pushed tip, after the cascade (2026-12-05); the estimates are the spec's section 5. Blocks 40 and 50 grew with their
@@ -176,10 +176,11 @@ The spec's section 6, each reached by this lot:
     10.2 the external dependencies; 10.3 a work's bugs and the webui; 10.4 the stalls); the glossary's older
     `reevaluation`, which lot 4c rewrote, counted among lot 4's entries.
   - **190**: D53 marked `(Corrected: ...)` too, beside the names table and block 40, its form being the one the
-    operator's name changed; `ObservabilityPlan.skipped_service` kept, as the lead decided (its holistic finding
-    named it `skipped_service_name`, lot 4c's name, which block 30 made `skipped_service` once it held the service
-    typed); the login test stops at the unreachable alert rather than at `crawler started`, a turn cut while it
-    connects leaving a socket that a later test's garbage collection reports.
+    operator's name changed; `ObservabilityPlan.skipped_service`, typed `NotificationService` since block 30, kept:
+    a compound, which the glossary's rule allows (the lead, 2026-12-05); the login test stops at the unreachable alert
+    rather than at `crawler started`, a turn cut while it connects leaving a socket that a later test's garbage
+    collection reports; the Node page's test reads the new second line autoescaped (`work&#39;s`), as its other
+    assertions read the raw HTML.
 - **Class 1**: block 30, architecture's location table and §10's `skipped_service_name`, the glossary's `health alert`,
   `open alert` and `external dependency`; 40, a test local renamed `taking_again`; 80, `crawler_composition.py`'s
   module docstring and `HealthChecker.check_health`'s; 90, architecture §3 (`webui thread watch`) and §10.2 (the
@@ -216,7 +217,7 @@ The spec's section 6, each reached by this lot:
 
 `lot4d-holistic` over `git diff origin/main...origin/docs/health-architecture-and-glossary` (base `95001672`, top
 `a32ecdaa`, `.reviews/v5-lot4d-holistic.md`, gitignored): CRITICAL 0, MAJOR 2, MINOR 9. Every finding fixed in the
-lot, the closing block, but one MINOR whose exit was the operator's.
+lot, by the closing block, one MINOR's new text chosen by the operator.
 
 | Finding | Exit |
 |---|---|
@@ -224,9 +225,9 @@ lot, the closing block, but one MINOR whose exit was the operator's.
 | MAJOR: a 4.x backoff whose longest wait passes half the stall delay now refused, missing from lot 7's list | fixed: appendix D's migration-guide line, marked; this handoff's "For lot 7" |
 | The webui's freshness reading the setting held by no test | fixed: `test_crawler_composition_wiring.py::test_the_dashboard_reads_a_reading_older_than_two_status_intervals_out_of_date`, red against a minute |
 | The client's `open()` at start held by no test since block 90 | fixed: `test_crawler_composition_wiring.py::test_a_node_starting_while_amuled_is_down_tries_its_login_before_it_starts`, red against `pass`; the call kept, appendix A's block 90 asking for it |
-| `WorkBugsAlert`'s second line false for a turn cut at its time limit (no trace) and for the webui watch's port held elsewhere | **[pending]**: the operator's answer |
+| `WorkBugsAlert`'s second line false for a turn cut at its time limit (no trace) and for the webui watch's port held elsewhere | fixed: `cause: see this work's lines in the log`, true of every path (the operator, 2026-12-05); `test_policy.py` and the Node page's test watched red on the old text; appendix D and block 50 marked |
 | Spec claims contradicted by the code, unmarked | fixed: `(Corrected: ...)` beside each (durations off a whole minute, 310 s, the smoke's first alert, the contracts' sixth check) and beside the two operator decisions |
-| `SendsFailedAlert`'s bare field `service`; the glossary and §10.1 stating `<subject><condition>Alert` alone | fixed: `notification_service`; the form as built stated in the glossary's `health alert` and architecture §10.1; `ObservabilityPlan.skipped_service` kept, as the lead decided |
+| `SendsFailedAlert`'s bare field `service`; the glossary and §10.1 stating `<subject><condition>Alert` alone | fixed: `notification_service`; the form as built stated in the glossary's `health alert` and architecture §10.1; `ObservabilityPlan.skipped_service` kept, a compound the glossary's rule allows |
 | Two names for one concept: `degraded_for_seconds`, `stall_after` | fixed: `not_connected_for_seconds`; `no_progress_alert_after` in `StallWatch` and the cross-key rules |
 | This handoff's stale lines (rows 40 and 50, the current state's event name, the lot's total) | fixed: measured again at each pushed tip |
 | `architecture.md:998`, "sa règle entre valeurs" | fixed: "ses règles entre valeurs" |
@@ -256,7 +257,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 160 | none: no behaviour changed | the 20 wiring tests unchanged; the stack's pushes and the log lines up to `crawler started` identical, by a throwaway plugin outside the repository |
 | 170 | the three Docker tests on a stack without a service, then without the wrong-token service, then without the tmpfs and floor | local native engine: `17 passed, 1 skipped` |
 | 180 | none: no behaviour changed | the gate and `poe docs-build --strict` hold it |
-| 190 | the raising end, against the end out of the `try` (`ExceptionGroup: unhandled errors in a TaskGroup`, `RuntimeError: an end the outbox cannot hold`) and against the raise not counted (`At index 6 diff: 220.0 != 270.0`); the dashboard, against a minute (`AssertionError: Read at 2026-12-05 12:33Z.`); the start's login, against `pass` (`assert [] == ['amuled unre... loops retry']`) | tests of code already there, each watched red by a mutation of `src`, reverted; the renames proven by the gate |
+| 190 | the raising end, against the end out of the `try` (`ExceptionGroup: unhandled errors in a TaskGroup`, `RuntimeError: an end the outbox cannot hold`) and against the raise not counted (`At index 6 diff: 220.0 != 270.0`); the dashboard, against a minute (`AssertionError: Read at 2026-12-05 12:33Z.`); the start's login, against `pass` (`assert [] == ['amuled unre... loops retry']`); the work's bugs' second line, against the old text (`test_policy.py`: `... cause: a bug in p2pwatch, its trace in the log" != "... cause: see this work's lines in the log"`; the Node page: `At index 4 diff`) | the first three tests of code already there, each watched red by a mutation of `src`, reverted; the renames proven by the gate |
 
 ## Section 4's rows, where each is held
 
@@ -327,7 +328,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 - **`main` did not move during the lot**: its tip is the lot's base, `95001672` (`git fetch`, 2026-12-05).
 - **The operator's choices**: the spec (2026-12-04); block 10 at 22 files, and no more asking for a block past a bound
   (2026-12-05); block 150's fix (2026-12-05); the lead dropping three stale `gh stack` trackings of lot 4b (2026-12-05);
-  `SendsFailedAlert` and option A for the keyword refusal (2026-12-05); `WorkBugsAlert`'s second line **[pending]**.
+  `SendsFailedAlert` and option A for the keyword refusal (2026-12-05); `WorkBugsAlert`'s second line `cause: see this work's lines in the log` (2026-12-05).
 
 ## For lot 7 (the operator pages)
 
