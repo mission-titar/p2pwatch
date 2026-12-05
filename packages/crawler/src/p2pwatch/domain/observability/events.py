@@ -187,14 +187,14 @@ class NotificationsSavedAgain:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ServiceSendsFailedAlert:
-    # A service refusing our sends, such as "discord community": told through the others.
+class SendsFailedAlert:
+    # "discord community" not taking our sends, refused or timed out: told through the others.
     service: NotificationService
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
-class ServiceSendsFailedAlertEnded:
+class SendsFailedAlertEnded:
     service: NotificationService
     node_id: NodeId
 
@@ -304,8 +304,8 @@ type Event = (
     | DiskSpaceLowAlertEnded
     | NotificationsNotSaved
     | NotificationsSavedAgain
-    | ServiceSendsFailedAlert
-    | ServiceSendsFailedAlertEnded
+    | SendsFailedAlert
+    | SendsFailedAlertEnded
     | CrawlerFunctionLost
     | WorksStillFailing
     | WorksHealthyAgain

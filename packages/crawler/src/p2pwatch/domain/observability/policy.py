@@ -48,8 +48,8 @@ from p2pwatch.domain.observability.events import (
     ReevaluationReported,
     SearchExecuted,
     SearchFailed,
-    ServiceSendsFailedAlert,
-    ServiceSendsFailedAlertEnded,
+    SendsFailedAlert,
+    SendsFailedAlertEnded,
     SourceFirstUseful,
     SourceReappeared,
     TargetTitle,
@@ -459,7 +459,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _relayed(
                 Severity.INFO, message="notifications saved again", node_id=event.node_id
             )
-        case ServiceSendsFailedAlert():
+        case SendsFailedAlert():
             return _relayed(
                 Severity.WARNING,
                 message=f"{event.service} does not take our notifications",
@@ -467,7 +467,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 node_id=event.node_id,
                 skipped_service=event.service,
             )
-        case ServiceSendsFailedAlertEnded():
+        case SendsFailedAlertEnded():
             return _relayed(
                 Severity.INFO,
                 message=f"{event.service} takes our notifications again",
