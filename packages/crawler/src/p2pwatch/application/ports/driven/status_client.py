@@ -1,4 +1,5 @@
-"""What the crawler expects from any client that reports its status."""
+"""What the crawler expects from any client that reports its status; its errors are in
+``client_errors``."""
 
 from abc import ABC, abstractmethod
 
