@@ -426,6 +426,10 @@ definitions.
 
 - The adapter declares the most requests one call sends beside its relogin code; `work_time_limits.py` reads it, its
   test and the wiring test's copies go; an adapter test drives the worst path and counts the requests.
+- A call that waited behind a login that failed fails with it instead of trying its own, a refused password keeping
+  its `ApiAuthError`: the worst call is then 4 requests whatever the concurrency, and every time limit shortens.
+  (Corrected: added by the operator on 2026-12-05, a class 2 defect block 150 found: each call queued behind a login
+  that never answered tried its own, the n-th waiting n bounds.)
 - The two tests on real-time margins (`test_faulthandler_loop_watchdog.py`, the transport's trickle) widen them
   (critique Q4).
 
