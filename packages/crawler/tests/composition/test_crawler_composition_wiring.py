@@ -616,6 +616,75 @@ async def test_a_status_interval_of_50_ms_alerts_amuled_unreachable_for_a_tenth_
     assert alert in caplog.messages
 
 
+def _requests_to(api: FakeAmuleApi, /, *, path: str) -> int:
+    return sum(request.url.path == path for request in api.requests)
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_reads_a_reading_older_than_two_status_intervals_out_of_date(
+    *, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    interval_seconds = 0.05
+    config = _config(tmp_path, health={"client_status_interval_seconds": interval_seconds})
+    config_path = _write(tmp_path / "crawler.yml", config=config)
+    api = FakeAmuleApi()
+    default_sigterm = signal.getsignal(signal.SIGTERM)
+
+    with FakeAmuleApiServer(api) as server, caplog.at_level(logging.INFO):
+        run = _crawl(server, config_path=config_path)
+        assert await asyncio.to_thread(
+            server.wait_for,
+            lambda seen: _requests_to(seen, path="/api/v1/version") >= 1,
+            timeout_seconds=_WAIT_SECONDS,
+        )
+        # amuled's password changed: from the next reading on, none is published.
+        api.password = "changed"
+        api.overrides[("GET", "/api/v1/status")] = lambda _request: error(401, code="expired")
+        assert await asyncio.to_thread(
+            server.wait_for,
+            lambda seen: _requests_to(seen, path="/api/v1/auth/login") >= 2,
+            timeout_seconds=_WAIT_SECONDS,
+        )
+        await asyncio.sleep(4 * interval_seconds)  # noqa: TID251
+        host, port = _webui_bound_address(caplog.messages)
+        async with httpx.AsyncClient() as http:
+            dashboard = await http.get(f"http://{host}:{port}/")
+        _send_sigterm(default_sigterm)
+        await asyncio.wait_for(run, _WAIT_SECONDS)
+
+    [reading] = re.findall(r"<dt>Last reading</dt><dd>(.*?)</dd>", dashboard.text)
+    assert reading.startswith("Out of date: last reading at "), reading
+
+
+@pytest.mark.asyncio
+async def test_a_node_starting_while_amuled_is_down_tries_its_login_before_it_starts(
+    *, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _record_node_id(tmp_path, node_id=NodeId("wired-node"))
+    config = _config(tmp_path, health={"client_status_interval_seconds": 0.05})
+    config_path = _write(tmp_path / "crawler.yml", config=config)
+    api = FakeAmuleApi()
+    api.overrides[("POST", "/api/v1/auth/login")] = lambda _request: error(
+        503, code="daemon_unreachable"
+    )
+    alert = "amuled unreachable for 0.1 s: impact: no search, no download"
+    dispatcher_logger = logging.getLogger(ObservabilityDispatcher.__module__)
+    # Stopped once the first turns have ended: one cut at its connect would leave its socket open.
+    sigterm = _SigtermAtRecord(alert, default_handler=signal.getsignal(signal.SIGTERM))
+    dispatcher_logger.addHandler(sigterm)
+    try:
+        with FakeAmuleApiServer(api) as server, caplog.at_level(logging.INFO):
+            await asyncio.wait_for(_crawl(server, config_path=config_path), _WAIT_SECONDS)
+    finally:
+        dispatcher_logger.removeHandler(sigterm)
+
+    started = caplog.messages.index("crawler started: node_id=wired-node")
+    assert [message for message in caplog.messages[:started] if "amuled" in message] == [
+        "amuled unreachable at startup (POST /api/v1/auth/login: 503 daemon_unreachable: nope):"
+        " tolerated, the loops retry"
+    ]
+
+
 @pytest.mark.asyncio
 async def test_a_node_logs_in_to_amuled_once_then_out_at_its_stop(tmp_path: Path) -> None:
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
