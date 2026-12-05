@@ -25,10 +25,12 @@ from p2pwatch.adapters.driven.config.validation_problems import (
 )
 from p2pwatch.domain.config_defaults import (
     DEFAULT_AMULE_URL,
+    DEFAULT_CLIENT_STATUS_INTERVAL,
     DEFAULT_DOWNLOAD_ENABLED,
     DEFAULT_LOG_LEVEL,
     DEFAULT_LOST_AFTER,
     DEFAULT_MIN_FREE_BYTES,
+    DEFAULT_NO_PROGRESS_ALERT_AFTER,
     DEFAULT_NODE_PREFIX,
     DEFAULT_NOTIFICATION_TIMEOUT_SECONDS,
     DEFAULT_OUTPUT_DIRECTORY,
@@ -40,6 +42,7 @@ from p2pwatch.domain.crawler_config import (
     BackoffConfig,
     CrawlerConfig,
     DownloadConfig,
+    HealthConfig,
     NotificationTarget,
     ObservabilityConfig,
     SearchConfig,
@@ -157,6 +160,11 @@ _WEBUI_REFUSED: dict[str, Any] = {key: (_REMOVED, None) for key in ("enabled", "
 _WebuiSchema = create_model("_WebuiSchema", __base__=_WebuiKeysSchema, **_WEBUI_REFUSED)
 
 
+class _HealthSchema(StrictSchema):
+    client_status_interval_seconds: _Seconds = DEFAULT_CLIENT_STATUS_INTERVAL.total_seconds()
+    no_progress_alert_after_seconds: _Seconds = DEFAULT_NO_PROGRESS_ALERT_AFTER.total_seconds()
+
+
 class _NotificationKeysSchema(StrictSchema):
     url: _Text
     audience: Literal["community", "operations"]
@@ -203,6 +211,7 @@ class _RootKeysSchema(StrictSchema):
     webui: Annotated[
         _WebuiKeysSchema, GetPydanticSchema(lambda _source, handler: handler(_WebuiSchema))
     ] = Field(default_factory=_WebuiSchema)
+    health: _HealthSchema = Field(default_factory=_HealthSchema)
 
 
 _REMOVED_KEYS = (
@@ -251,6 +260,10 @@ def crawler_config_from_document(document: dict[str, Any], *, file_path: PurePat
         webui=WebuiConfig(
             amule_url=root.webui.amule_url,
             source_period_gap=timedelta(seconds=root.webui.source_period_gap_seconds),
+        ),
+        health=HealthConfig(
+            client_status_interval=timedelta(seconds=root.health.client_status_interval_seconds),
+            no_progress_alert_after=timedelta(seconds=root.health.no_progress_alert_after_seconds),
         ),
     )
     if rule_problems := cross_value_problems(crawler_config, file_path=file_path):

@@ -1,7 +1,8 @@
-"""``StallWatch``: looks every minute whether each of one client's watched functions made progress
-in the latest 15 minutes, such as the crawl on amuled's kad."""
+"""``StallWatch``: looks every interval whether each of one client's watched functions made
+progress within its stall delay, such as the crawl on amuled's kad within 15 minutes."""
 
 from collections.abc import Sequence
+from datetime import timedelta
 
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.steps.function_progress import FunctionProgress
@@ -10,13 +11,13 @@ from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.observability.events import ProgressStalledAlert, ProgressStalledAlertEnded
-from p2pwatch.domain.status_reading import STATUS_PERIOD
-from p2pwatch.domain.watched_function import STALL_AFTER, WatchedFunction
+from p2pwatch.domain.watched_function import WatchedFunction
 
 
 class StallWatch(Work):
-    """Looks every minute at each of one client's watched functions: one without progress for
-    ``STALL_AFTER`` has its stall alert opened through the node's health, ended once it moves."""
+    """Looks every ``look_interval``, a minute by default, at each of one client's watched
+    functions: one without progress for ``stall_after``, 15 minutes by default, has its stall
+    alert opened through the node's health, ended once it moves."""
 
     def __init__(
         self,
@@ -27,8 +28,12 @@ class StallWatch(Work):
         node_health: NodeHealth,
         monotonic_clock: MonotonicClock,
         node_id: NodeId,
+        look_interval: timedelta,
+        stall_after: timedelta,
     ) -> None:
         self._client_name = client_name
+        self._look_interval = look_interval
+        self._stall_after = stall_after
         self._watched = tuple(watched)
         self._function_progress = function_progress
         self._node_health = node_health
@@ -40,19 +45,19 @@ class StallWatch(Work):
         return f"stall watch {self._client_name}"
 
     async def wait_for_next_turn(self) -> None:
-        """Waits a minute between two looks; the first waits nothing, so the count starts with
-        the supervision."""
+        """Waits the interval between two looks; the first waits nothing, so the count starts
+        with the supervision."""
         if self._looked:
-            await self._monotonic_clock.sleep(STATUS_PERIOD)
+            await self._monotonic_clock.sleep(self._look_interval)
 
     async def run_once(self) -> None:
-        """Opens the stall alert of each watched function without progress for ``STALL_AFTER``,
+        """Opens the stall alert of each watched function without progress for ``stall_after``,
         ends that of each other."""
         self._looked = True
         self._function_progress.start_watching()
         for function in self._watched:
             alert = self._stall_alert(function)
-            if self._function_progress.time_without_progress(function) >= STALL_AFTER:
+            if self._function_progress.time_without_progress(function) >= self._stall_after:
                 await self._node_health.open_alert(alert)
             else:
                 await self._node_health.end_alert(alert)
@@ -61,7 +66,7 @@ class StallWatch(Work):
         return HealthAlert(
             when_failing=ProgressStalledAlert(
                 function=function,
-                stalled_for_seconds=STALL_AFTER.total_seconds(),
+                stalled_for_seconds=self._stall_after.total_seconds(),
                 node_id=self._node_id,
             ),
             when_healthy_again=ProgressStalledAlertEnded(function=function, node_id=self._node_id),

@@ -129,6 +129,13 @@ def _yes_no(flag: bool | None) -> str:
     return "unknown" if flag is None else "yes" if flag else "no"
 
 
+def _duration(seconds: float) -> str:
+    """An alert's duration: ``2 min``, else ``90 s`` or ``4 s``, never a rounded ``0 min``."""
+    if seconds % 60 == 0:
+        return f"{seconds / 60:.0f} min"
+    return f"{seconds:g} s"
+
+
 def code_span(name: str) -> str:
     """``name``, a filename or a source's name the network gave, as a Markdown code span, which a
     notification shows as is: ``Keroro 062.avi`` between backticks."""
@@ -368,7 +375,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _channel_alert(
                 Severity.WARNING,
                 event=event,
-                state_phrase=f"off its network for {event.degraded_for_seconds / 60:.0f} min",
+                state_phrase=f"off its network for {_duration(event.degraded_for_seconds)}",
                 detail=f"impact: no search on {event.channel}, fewer sources for our downloads",
             )
         case ChannelNotConnectedAlertEnded():
@@ -391,7 +398,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _relayed(
                 Severity.WARNING,
                 message=f"{event.client_name} unreachable "
-                f"for {event.unreachable_for_seconds / 60:.0f} min",
+                f"for {_duration(event.unreachable_for_seconds)}",
                 detail="impact: no search, no download",
                 node_id=event.node_id,
             )
@@ -468,7 +475,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             what, where = _watched(event.function)
             return _relayed(
                 Severity.WARNING,
-                message=f"{what} stalled on {where} for {event.stalled_for_seconds / 60:.0f} min",
+                message=f"{what} stalled on {where} for {_duration(event.stalled_for_seconds)}",
                 detail="cause: see the other alerts or the log",
                 node_id=event.node_id,
             )

@@ -26,3 +26,7 @@ DEFAULT_OUTPUT_DIRECTORY = "/downloads"  # the bind mount in deploy/compose.yml
 DEFAULT_REAPPEARED_AFTER = timedelta(hours=12)  # a night off does not notify (stage 4 spec, D9)
 # 5 min: enough to recognise a sharer, a tenth of the detail calls (source points spec, D3).
 DEFAULT_SOURCES_INTERVAL = timedelta(minutes=5)
+
+DEFAULT_CLIENT_STATUS_INTERVAL = timedelta(minutes=1)
+# Above twice the shipped backoff's longest wait (2 x 390 s): a channel refused twice stalls not.
+DEFAULT_NO_PROGRESS_ALERT_AFTER = timedelta(minutes=15)

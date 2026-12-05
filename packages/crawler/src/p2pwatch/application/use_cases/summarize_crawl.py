@@ -1,5 +1,7 @@
 """Summarizes the crawl from the catalog, local.db and the clients' readings."""
 
+from datetime import timedelta
+
 from p2pwatch.application.ports.driven.coverage_reader import CoverageReader
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.node_state_reader import NodeStateReader
@@ -15,7 +17,8 @@ from p2pwatch.domain.status_reading import is_reading_fresh
 
 
 class SummarizeCrawl(CrawlSummarizer):
-    """A reading's age is measured on the monotonic clock, which no wall clock step moves."""
+    """A reading's age is measured on the monotonic clock, which no wall clock step moves, and
+    ``status_interval`` is the clients' (``health.client_status_interval_seconds``)."""
 
     def __init__(
         self,
@@ -25,8 +28,10 @@ class SummarizeCrawl(CrawlSummarizer):
         node_state_reader: NodeStateReader,
         status_reading_reader: StatusReadingReader,
         monotonic_clock: MonotonicClock,
+        status_interval: timedelta,
     ) -> None:
         self._target_ids = target_ids
+        self._status_interval = status_interval
         self._coverage_reader = coverage_reader
         self._node_state_reader = node_state_reader
         self._status_reading_reader = status_reading_reader
@@ -42,7 +47,9 @@ class SummarizeCrawl(CrawlSummarizer):
                     client_name=client_name,
                     reading=None if published is None else published.reading,
                     is_fresh=published is not None
-                    and is_reading_fresh(now - published.published_at),
+                    and is_reading_fresh(
+                        now - published.published_at, status_interval=self._status_interval
+                    ),
                 )
                 for client_name, published in published_readings.items()
             ),

@@ -411,6 +411,36 @@ def test_plan_observability_maps_every_event() -> None:
         assert plan_observability(event) == expected, f"wrong ObservabilityPlan for {event!r}"
 
 
+def _first_line(event: ev.Event) -> str:
+    notification = plan_observability(event).notification
+    assert isinstance(notification, RelayedLogLine)
+    return notification.message
+
+
+@pytest.mark.parametrize(
+    ("seconds", "written"), [(4.0, "4 s"), (0.1, "0.1 s"), (90.0, "90 s"), (120.0, "2 min")]
+)
+def test_an_alert_s_duration_is_in_whole_minutes_or_else_in_seconds(
+    *, seconds: float, written: str
+) -> None:
+    amuled = ClientName("amuled")
+    unreachable = ev.ClientUnreachableAlert(
+        client_name=amuled, unreachable_for_seconds=seconds, node_id=_NODE_ID
+    )
+    off = ev.ChannelNotConnectedAlert(
+        client_name=amuled, channel=Channel("kad"), degraded_for_seconds=seconds, node_id=_NODE_ID
+    )
+    stalled = ev.ProgressStalledAlert(
+        function=_AMULED_KAD_CRAWL, stalled_for_seconds=seconds, node_id=_NODE_ID
+    )
+
+    assert [_first_line(event) for event in (unreachable, off, stalled)] == [
+        f"amuled unreachable for {written}",
+        f"amuled kad: off its network for {written}",
+        f"search stalled on amuled kad for {written}",
+    ]
+
+
 _HASH = "8f3a1c0b9e7d44a2b6c1f0e9d8a7b6c5"
 
 

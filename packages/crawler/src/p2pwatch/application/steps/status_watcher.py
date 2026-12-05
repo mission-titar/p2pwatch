@@ -1,4 +1,4 @@
-"""Reads one client's status every minute: each reading feeds the channel gauges and the health
+"""Reads one client's status every interval: each reading feeds the channel gauges and the health
 of the client, whether it answers and accepts our password, and of each channel.
 
 A field aMule did not give records nothing, so while aMule does not answer each channel and the
@@ -24,7 +24,6 @@ from p2pwatch.domain.status_reading import (
     CHANNEL_NOT_CONNECTED,
     CLIENT_UNREACHABLE,
     PASSWORD_REFUSED,
-    STATUS_PERIOD,
     ChannelStatus,
     ClientStatus,
     StatusReading,
@@ -32,8 +31,8 @@ from p2pwatch.domain.status_reading import (
 
 
 class StatusWatcher(Work):
-    """Reads one client's status every minute, a minute from the end of one reading to the start
-    of the next, each of ``channel_dependencies``' channels in it."""
+    """Reads one client's status every ``status_interval``, a minute by default, from the end of
+    one reading to the start of the next, each of ``channel_dependencies``' channels in it."""
 
     def __init__(
         self,
@@ -47,8 +46,10 @@ class StatusWatcher(Work):
         node_health: NodeHealth,
         client_dependency: ExternalDependency,
         channel_dependencies: Mapping[Channel, ExternalDependency],
+        status_interval: timedelta,
     ) -> None:
         self._client_name = client_name  # as alerts and metrics label it
+        self._status_interval = status_interval
         self._client = client
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
@@ -63,11 +64,12 @@ class StatusWatcher(Work):
         return f"status reading {self._client_name}"
 
     async def wait_for_next_turn(self) -> None:
-        """Waits until a minute has passed since the latest reading ended; the first one waits
+        """Waits until the interval has passed since the latest reading ended; the first one waits
         nothing."""
         if self._latest_reading_ended_at is None:
             return
-        left = STATUS_PERIOD - (self._monotonic_clock.now() - self._latest_reading_ended_at)
+        since = self._monotonic_clock.now() - self._latest_reading_ended_at
+        left = self._status_interval - since
         if left > timedelta(0):
             await self._monotonic_clock.sleep(left)
 
