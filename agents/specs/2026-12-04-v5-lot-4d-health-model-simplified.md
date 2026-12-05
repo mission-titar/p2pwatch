@@ -448,6 +448,8 @@ definitions.
 - `docs/contributing/architecture.md`'s health sections rewritten around one table: what is detected, by what, after
   how many, and its outcome (an alert, the webui relaunched, the watchdog's exit); `domain/health/__init__.py`'s
   header corrected.
+- The port-sync section's line naming the Low-ID alert (`architecture.md:749`) corrected too. (Corrected: added, found
+  by block 20 outside the health sections.)
 - The glossary's head states what an entry holds: what the word means, in a sentence or two (about 40 words at most),
   and what it is never called; no threshold, no text, no procedure, which the code and the specs carry.
 - Every entry those rules exclude is rewritten: lot 4's, and the two older ones over 40 words (`node metric`,
@@ -540,7 +542,8 @@ works` and `unknown to healthy`.
 ### For the operator pages
 
 - `/health` and `docker compose ps` failing under any alert (`operate.md:382`, `troubleshooting.md:83`, `install.md`).
-- No alert for Low-ID (`troubleshooting.md:113`, `operate.md:276`); every end after as many good checks as bad.
+- No alert for Low-ID (`troubleshooting.md:113`, `operate.md:276`, `high-id.md:49`, `migration-4x.md:145`); every end
+  after as many good checks as bad. (Corrected: `high-id.md` and `migration-4x.md` added, found by block 20.)
 - A work's bugs alert and its remedy: restart the node, report the bug (critique C6).
 - No crawler restart on a lost function; the webui relaunched in the process.
 - "node online"'s second line; a crash or a watchdog exit told by the log and `docker compose ps` alone.
