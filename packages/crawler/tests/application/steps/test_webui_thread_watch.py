@@ -1,11 +1,12 @@
 """The webui's thread watch: every minute, whether the webui's thread still runs; a thread that has
-ended is a bug of the webui, which the supervisor rebuilds at the third in a row."""
+ended is relaunched, then counts as a bug of the watch, three in a row opening its alert."""
 
-from collections.abc import Sequence
+import asyncio
 from datetime import timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.webui_thread_watch import (
     WebuiThreadEndedError,
@@ -13,21 +14,27 @@ from p2pwatch.application.steps.webui_thread_watch import (
 )
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.domain.expected_error import ExpectedError
+from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import NodeId
+from p2pwatch.domain.observability.events import WorkBugsAlert, WorkBugsAlertEnded
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
+from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.composition.fake_restartable_builder import FakeRestartableBuilder
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.virtual_time import VirtualLoop
+from tests.support.virtual_time import EPOCH, VirtualLoop
 
 
-class _WebuiThread:
-    """The webui's thread, running until the test ends it."""
+class _Webui:
+    """The webui on its latest thread, running until the test ends it; each relaunch serves it on a
+    thread built anew, ended at once, its port held elsewhere, unless
+    ``relaunched_threads_serve``."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, relaunched_threads_serve: bool = True) -> None:
         self.alive = True
+        self.relaunched_at: list[float] = []
+        self._relaunched_threads_serve = relaunched_threads_serve
 
     def is_alive(self) -> bool:
         return self.alive
@@ -35,35 +42,46 @@ class _WebuiThread:
     def end(self) -> None:
         self.alive = False
 
+    async def relaunch(self) -> None:
+        self.relaunched_at.append(asyncio.get_running_loop().time())
+        self.alive = self._relaunched_threads_serve
 
-def _watch(thread: _WebuiThread, *, fake_time: FakeTime | None = None) -> WebuiThreadWatch:
+
+def _watch(webui: _Webui, *, fake_time: FakeTime | None = None) -> WebuiThreadWatch:
     clock = (fake_time or FakeTime()).monotonic
-    return WebuiThreadWatch(thread_alive=thread.is_alive, monotonic_clock=clock)
+    return WebuiThreadWatch(
+        thread_alive=webui.is_alive, relaunch=webui.relaunch, monotonic_clock=clock
+    )
 
 
 @pytest.mark.asyncio
-async def test_a_turn_over_a_running_thread_raises_nothing() -> None:
-    await _watch(_WebuiThread()).run_once()
+async def test_a_turn_over_a_running_thread_relaunches_nothing_and_raises_nothing() -> None:
+    webui = _Webui()
+
+    await _watch(webui).run_once()
+
+    assert webui.relaunched_at == []
 
 
 @pytest.mark.asyncio
-async def test_a_turn_over_an_ended_thread_raises_a_bug() -> None:
-    thread = _WebuiThread()
-    watch = _watch(thread)
-    thread.end()
+async def test_a_turn_over_an_ended_thread_relaunches_it_then_raises_a_bug() -> None:
+    webui = _Webui()
+    watch = _watch(webui)
+    webui.end()
 
     with pytest.raises(WebuiThreadEndedError) as raised:
         await watch.run_once()
 
-    # A bug, never an expected error: the supervisor counts it, and three in a row rebuild.
+    assert (len(webui.relaunched_at), webui.alive) == (1, True)
+    # A bug, never an expected error: the supervisor counts it, and three in a row alert.
     assert not isinstance(raised.value, ExpectedError)
-    assert str(raised.value) == "the webui's thread has ended while the node runs"
+    assert str(raised.value) == "the webui's thread had ended: relaunched"
 
 
 @pytest.mark.asyncio
 async def test_each_turn_waits_a_minute_the_first_included() -> None:
     fake_time = FakeTime()
-    watch = _watch(_WebuiThread(), fake_time=fake_time)
+    watch = _watch(_Webui(), fake_time=fake_time)
 
     for _ in range(2):
         await watch.wait_for_next_turn()
@@ -72,82 +90,76 @@ async def test_each_turn_waits_a_minute_the_first_included() -> None:
     assert fake_time.sleeps == [timedelta(minutes=1), timedelta(minutes=1)]
 
 
-@pytest.mark.asyncio
-async def test_the_log_names_it_as_its_part_the_webui() -> None:
-    assert str(_watch(_WebuiThread())) == "webui"
+def test_the_log_names_it_webui_thread_watch() -> None:
+    assert str(_watch(_Webui())) == "webui thread watch"
 
 
-class _Webui:
-    """The webui and its thread watch under the supervisor, as the node wires them; each rebuild
-    builds a thread anew, serving if ``rebuilt_threads_serve``."""
-
-    def __init__(self, loop: VirtualLoop, *, rebuilt_threads_serve: bool) -> None:
-        self.loop = loop
-        self.logger = FakeLogger()
-        self.first_thread = _WebuiThread()
-        self._rebuilt_threads_serve = rebuilt_threads_serve
-        self.webui = FakeRestartableBuilder("webui", works_over=self._works_over_a_thread)
-        self._run_state = FakeRunStateStore()
-        self._supervisor = Supervisor(
-            run_state_reader=self._run_state,
-            monotonic_clock=FakeLoopMonotonicClock(loop),
-            node_health=build_node_health(),
-            node_id=NodeId("n1"),
-            logger=self.logger,
-        )
-        self._first_works = self._watch_over(self.first_thread)
-
-    def _watch_over(self, thread: _WebuiThread) -> Sequence[SupervisedWork]:
-        watch = WebuiThreadWatch(
-            thread_alive=thread.is_alive, monotonic_clock=FakeLoopMonotonicClock(self.loop)
-        )
-        return [SupervisedWork(work=watch, time_limit=timedelta(minutes=5))]
-
-    def _works_over_a_thread(self, _state: object, /) -> Sequence[SupervisedWork]:
-        """The first thread's watch at the first build, then a watch over a thread built anew."""
-        if not self.webui.built:
-            return self._first_works
-        thread = _WebuiThread()
-        if not self._rebuilt_threads_serve:
-            thread.end()  # its bind failed: the port is held elsewhere
-        return self._watch_over(thread)
-
-    def run_for(self, seconds: float) -> None:
-        self.loop.call_later(seconds, self._run_state.set_shutdown_requested)
-        self.loop.run_until_complete(self._run())
-
-    async def _run(self) -> None:
-        await self._supervisor.build_first(self.webui)
-        await self._supervisor.supervise(arm_shutdown_bound=lambda: None)
-
-    def bug_lines(self) -> int:
-        return sum(1 for line in self.logger.lines if line.message == "bug in webui")
+def _watched_until(
+    loop: VirtualLoop, *, webui: _Webui, seconds: float, logger: FakeLogger
+) -> InMemoryOpenAlertStore:
+    """Has the supervisor take the turns of ``webui``'s watch, the first work of its list, until
+    the shutdown requested at ``seconds``; returns the alerts left open."""
+    open_alerts = InMemoryOpenAlertStore()
+    run_state = FakeRunStateStore()
+    loop.call_later(seconds, run_state.set_shutdown_requested)
+    watch = WebuiThreadWatch(
+        thread_alive=webui.is_alive,
+        relaunch=webui.relaunch,
+        monotonic_clock=FakeLoopMonotonicClock(loop),
+    )
+    supervisor = Supervisor(
+        works=[SupervisedWork(work=watch, time_limit=timedelta(minutes=5))],
+        run_state_reader=run_state,
+        monotonic_clock=FakeLoopMonotonicClock(loop),
+        node_health=build_node_health(
+            open_alert_writer=open_alerts, wall_clock=FakeLoopWallClock(loop)
+        ),
+        node_id=NodeId("n1"),
+        logger=logger,
+    )
+    loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
+    return open_alerts
 
 
-def test_a_thread_ended_has_the_webui_rebuilt_a_minute_after_the_third_watch_meeting_it(
+def _bug_lines(logger: FakeLogger) -> int:
+    return sum(1 for line in logger.lines if line.message == "bug in webui thread watch")
+
+
+def test_a_thread_ended_is_relaunched_at_the_watch_s_next_look_one_bug_and_no_alert(
     virtual_loop: VirtualLoop,
 ) -> None:
-    webui = _Webui(virtual_loop, rebuilt_threads_serve=True)
+    webui = _Webui()
+    logger = FakeLogger()
     # Ended between the watch's first look, at 60 s, which found it running, and its second.
-    virtual_loop.call_later(90.0, webui.first_thread.end)
+    virtual_loop.call_later(90.0, webui.end)
 
-    webui.run_for(900.0)
+    open_alerts = _watched_until(virtual_loop, webui=webui, seconds=600.0, logger=logger)
 
-    # Its looks at 120, 180 and 240 s met the ended thread; the new thread's watch finds it serving.
-    assert webui.webui.built_at == [0.0, 300.0]
-    assert webui.bug_lines() == 3
+    assert webui.relaunched_at == [120.0]
+    assert _bug_lines(logger) == 1
+    assert open_alerts.read_open_alerts() == ()
 
 
-def test_a_webui_whose_rebuilt_threads_never_serve_is_rebuilt_three_times_in_vain_then_no_more(
+def test_threads_ending_at_each_relaunch_are_relaunched_every_minute_alerting_at_the_third(
     virtual_loop: VirtualLoop,
 ) -> None:
-    webui = _Webui(virtual_loop, rebuilt_threads_serve=False)
-    webui.first_thread.end()
+    webui = _Webui(relaunched_threads_serve=False)
+    webui.end()  # its bind failed: the port is held elsewhere
+    logger = FakeLogger()
 
-    webui.run_for(1800.0)
+    open_alerts = _watched_until(virtual_loop, webui=webui, seconds=250.0, logger=logger)
 
-    # Each thread's watch meets it ended three times, a minute apart, from a minute on; each
-    # rebuild 1, 2, then 4 min after the third. Its fourth thread found ended three times too, at
-    # 1140 s, leaves it unrepaired, its watch failing on every minute until the shutdown.
-    assert webui.webui.built_at == [0.0, 240.0, 540.0, 960.0]
-    assert webui.bug_lines() == 3 * 3 + 13
+    assert webui.relaunched_at == [60.0, 120.0, 180.0, 240.0]
+    assert _bug_lines(logger) == 4
+    alert = HealthAlert(
+        when_failing=WorkBugsAlert(
+            work_name="webui thread watch", in_a_row=3, node_id=NodeId("n1")
+        ),
+        when_healthy_again=WorkBugsAlertEnded(
+            work_name="webui thread watch", in_a_row=3, node_id=NodeId("n1")
+        ),
+    )
+    assert [
+        (open_alert.alert, (open_alert.opened_at - EPOCH).total_seconds())
+        for open_alert in open_alerts.read_open_alerts()
+    ] == [(alert, 180.0)]

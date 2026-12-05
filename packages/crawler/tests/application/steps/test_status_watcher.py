@@ -453,6 +453,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     run_state, logger = FakeRunStateStore(), FakeLogger()
     virtual_loop.call_later(4 * 60.0 + 1.0, run_state.set_shutdown_requested)
     supervisor = Supervisor(
+        works=(),
         run_state_reader=run_state,
         monotonic_clock=monotonic_clock,
         node_health=observability.node_health,
@@ -520,6 +521,7 @@ class _RebuiltNode:
             self._works.extend([bug] * 3)
         self._run_state = FakeRunStateStore()
         self._supervisor = Supervisor(
+            works=(),
             run_state_reader=self._run_state,
             monotonic_clock=self._monotonic_clock,
             node_health=self.observability.node_health,

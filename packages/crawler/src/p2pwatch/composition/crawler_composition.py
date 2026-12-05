@@ -10,19 +10,19 @@ COMPOSITION ring (the only one allowed to import adapters AND application). Buil
 - ONE ``AmuleApiClient`` at a time on the one amuled the core drives, whose session every work
   over it shares, those works built by ``AmuleClientWorks``; ``AmuleClientRestartableBuilder``
   builds the client and its works at the start, and anew when the ``Supervisor`` rebuilds it.
-- ONE ``UvicornServerThread`` at a time serving the webui; ``WebuiRestartableBuilder`` builds it
-  and the watch over it at the start, and anew when the ``Supervisor`` rebuilds it.
+- ONE ``UvicornServerThread`` at a time serving the webui, which ``ServedWebui`` holds from the
+  start, relaunched by its watch, the first work of the ``Supervisor``'s list, and stops at the
+  unwind.
 - ONE ``AppriseNotifier`` at a time for the works, which ``NotifierRestartableBuilder`` builds
   with the work sending the outbox's notifications through it at the start, and anew when the
   ``Supervisor`` rebuilds it, and one for the lifecycle's last sends at the shutdown.
-The ``Supervisor`` holds the object each builder built latest, runs its works, counts their bugs,
-and closes them at the unwind.
+The ``Supervisor`` holds the object each builder built latest, runs its works and those of its
+list, counts their bugs, and closes the objects at the unwind.
 
 Works: one search per channel and keyword (``KeywordSearch``), the status watcher, download and
 source tracking when configured, the stall watch, the webui's thread watch, and the
 notifications' sending when a service is configured, which ``CrawlerLifecycle`` runs until
-``PosixProcess`` or the webui requests the shutdown, or a function of the crawler lost ends the
-supervision.
+``PosixProcess`` or the webui requests the shutdown.
 OBSERVABLE & BOUNDED shutdown (spec §6): long-lived resources are closed AFTER the full unwind of
 the works (no worker can write anymore), all within ``shutdown_deadline_seconds``, what a fired
 deadline leaves within ``CLOSE_TIMEOUT_SECONDS``.
@@ -116,6 +116,7 @@ from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS
 from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
+from p2pwatch.application.steps.webui_thread_watch import WebuiThreadWatch
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.application.use_cases.describe_file import DescribeFile
 from p2pwatch.application.use_cases.describe_health import DescribeHealth
@@ -134,7 +135,7 @@ from p2pwatch.composition.notifier_restartable import (
     NotifierRestartableBuilder,
     notification_sending,
 )
-from p2pwatch.composition.webui_restartable import WebuiRestartableBuilder, webui_thread_watch_over
+from p2pwatch.composition.served_webui import serve_webui
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.console_query import ConsoleDatabase
 from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig
@@ -460,15 +461,6 @@ class CrawlerComposition(CrawlerRunner):
                 open_alert_writer=open_alert_store,
                 wall_clock=wall_clock,
             )
-            supervisor = Supervisor(
-                run_state_reader=run_state_store,
-                monotonic_clock=monotonic_clock,
-                node_health=node_health,
-                node_id=node_id,
-                logger=StdlibLogger(Supervisor.__module__),
-            )
-            # The objects it holds then, closed at the unwind before the database connections.
-            stack.push_async_callback(supervisor.close)
 
             def notification_senders_over(built: AppriseNotifier) -> list[NotificationSender]:
                 return [
@@ -505,7 +497,7 @@ class CrawlerComposition(CrawlerRunner):
             status_reading_store = InMemoryStatusReadingStore((_AMULE_CLIENT_NAME,))
             # In-process webui (spec §5): own thread + loop, started EARLY (before the daemon client
             # + startup re-evaluation) so it is up promptly and stays isolated from the crawler's
-            # synchronous work. A crash degrades the webui alone, and its watch has it rebuilt.
+            # synchronous work. A thread that ends is relaunched by its watch.
 
             def build_webui_thread() -> UvicornServerThread:
                 return self._webui_thread(
@@ -520,13 +512,30 @@ class CrawlerComposition(CrawlerRunner):
                     database_opener=database_opener,
                 )
 
-            def webui_works_over(thread: UvicornServerThread) -> Sequence[SupervisedWork]:
-                return webui_thread_watch_over(thread, monotonic_clock=monotonic_clock)
-
-            webui = WebuiRestartableBuilder(
-                build_thread=build_webui_thread, works_over=webui_works_over
+            # Its latest thread stopped at the unwind, before the database connections.
+            webui = await stack.enter_async_context(serve_webui(build_webui_thread))
+            webui_watch = WebuiThreadWatch(
+                thread_alive=webui.is_alive,
+                relaunch=webui.relaunch,
+                monotonic_clock=monotonic_clock,
             )
-            webui_works = await supervisor.build_first(webui)
+            # A relaunch: the latest thread's join, then a new one's start.
+            relaunch_bound = timedelta(
+                seconds=_WEBUI_JOIN_TIMEOUT_SECONDS + _WEBUI_START_TIMEOUT_SECONDS
+            )
+            webui_works = [
+                SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN)
+            ]
+            supervisor = Supervisor(
+                works=webui_works,
+                run_state_reader=run_state_store,
+                monotonic_clock=monotonic_clock,
+                node_health=node_health,
+                node_id=node_id,
+                logger=StdlibLogger(Supervisor.__module__),
+            )
+            # The objects it holds then, closed at the unwind before the webui.
+            stack.push_async_callback(supervisor.close)
             # SHARED backoff registry: built ONCE, resumes its waits at the lifecycle's start
             # (backoff survives restart, spec §3/§7), injected into ALL workers + the saver the
             # searches share. Single writer on the event loop.
@@ -618,8 +627,8 @@ class CrawlerComposition(CrawlerRunner):
                 build_notifier=build_notifier, works_over=notifier_works_over
             )
             works = [
-                *await supervisor.build_first(amule_client),
                 *webui_works,
+                *await supervisor.build_first(amule_client),
                 *await supervisor.build_first(notifier),
             ]
             for supervised in works:

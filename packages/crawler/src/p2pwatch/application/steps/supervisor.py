@@ -1,8 +1,9 @@
-"""Runs every task the node repeats, such as the status reading, the works of the objects it
-built, until the shutdown is requested, then cancels them all; a turn that raises or outlasts its
-time limit fails alone, the others go on. It judges each work on its own turns, opens the alert of
-one that keeps meeting bugs, and rebuilds its object, such as the aMule client, waiting longer
-each time; its third rebuild in vain leaves it unrepaired, with an alert."""
+"""Runs every task the node repeats, such as the webui's thread watch in its list or the status
+reading over an object it built, until the shutdown is requested, then cancels them all; a turn
+that raises or outlasts its time limit fails alone, the others go on. It judges each work on its
+own turns, opens the alert of one that keeps meeting bugs, and rebuilds its object, such as the
+aMule client, waiting longer each time; its third rebuild in vain leaves it unrepaired, with an
+alert."""
 
 import asyncio
 from collections.abc import Sequence
@@ -176,27 +177,30 @@ class _SupervisedObject:
 
 
 class Supervisor:
-    """Takes the turns of the works of each object it built, until the run state says the shutdown
-    was requested; holds the object each builder built latest, and rebuilds it when one of its
-    works keeps meeting bugs, three times in vain at most."""
+    """Takes the turns of the works of its list and of each object it built, until the run state
+    says the shutdown was requested; holds the object each builder built latest, and rebuilds it
+    when one of its works keeps meeting bugs, three times in vain at most."""
 
     def __init__(
         self,
         *,
+        works: Sequence[SupervisedWork],
         run_state_reader: RunStateReader,
         monotonic_clock: MonotonicClock,
         node_health: NodeHealth,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
+        self._works = tuple(works)
         self._run_state_reader = run_state_reader
         self._monotonic_clock = monotonic_clock
         self._node_health = node_health
         self._node_id = node_id
         self._logger = logger
         self._rebuilds_decided: asyncio.Queue[_SupervisedObject] = asyncio.Queue()
-        # Each work's task while it runs, and the object it is over, which a rebuild stops it with.
-        self._running: dict[asyncio.Task[None], _SupervisedObject] = {}
+        # Each work's task while it runs, and the object it is over, which a rebuild stops it with;
+        # ``None`` for a work of its list.
+        self._running: dict[asyncio.Task[None], _SupervisedObject | None] = {}
         self._objects: dict[RestartableBuilder[SupervisedWork], _SupervisedObject] = {}
         # Each unrepaired object's alert as it opened, its works failing then, to end that one.
         self._unrepaired_alerts: dict[_SupervisedObject, HealthAlert] = {}
@@ -204,8 +208,8 @@ class Supervisor:
     async def build_first(
         self, builder: RestartableBuilder[SupervisedWork]
     ) -> Sequence[SupervisedWork]:
-        """Has ``builder`` build its first object, such as the webui serving on its thread, holds
-        it until a rebuild or the shutdown, and returns the works ``supervise`` runs over it."""
+        """Has ``builder`` build its first object, such as the aMule client logged in, holds it
+        until a rebuild or the shutdown, and returns the works ``supervise`` runs over it."""
         first = await builder.build()
         self._objects[builder] = _SupervisedObject(builder, first=first, logger=self._logger)
         return first.works()
@@ -218,9 +222,12 @@ class Supervisor:
                 closing.push_async_callback(supervised.latest.close)
 
     async def supervise(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
-        """Takes the turns of each object's works and runs each rebuild until the shutdown is
-        requested, arms the bound, then cancels them; a wait's exception escapes in a group."""
+        """Takes the turns of the works of its list and of each object, and runs each rebuild until
+        the shutdown is requested, arms the bound, then cancels them; a wait's exception escapes in
+        a group."""
         async with asyncio.TaskGroup() as group:
+            for work in self._works:
+                self._add(work, over=None, group=group)
             for supervised in self._objects.values():
                 for work in supervised.latest.works():
                     self._add(work, over=supervised, group=group)
@@ -236,7 +243,11 @@ class Supervisor:
                 task.cancel()
 
     def _add(
-        self, supervised: SupervisedWork, *, over: _SupervisedObject, group: asyncio.TaskGroup
+        self,
+        supervised: SupervisedWork,
+        *,
+        over: _SupervisedObject | None,
+        group: asyncio.TaskGroup,
     ) -> None:
         task = group.create_task(self._take_turns(supervised, over=over))
         self._running[task] = over
@@ -298,8 +309,11 @@ class Supervisor:
             self._add(work, over=supervised, group=group)
         return True
 
-    async def _take_turns(self, supervised: SupervisedWork, *, over: _SupervisedObject) -> None:
-        turns = over.turns_of(supervised)
+    async def _take_turns(
+        self, supervised: SupervisedWork, *, over: _SupervisedObject | None
+    ) -> None:
+        # A work of its list is never rebuilt: its task alone keeps its turns.
+        turns = _WorkTurns() if over is None else over.turns_of(supervised)
         met_a_bug = False
         while True:
             await self._wait(supervised.work, after_a_bug=met_a_bug)
@@ -308,20 +322,29 @@ class Supervisor:
                 return
             met_a_bug = await self._take_turn(supervised)
             previous = turns.bugs
-            verdict = over.record_turn(supervised, met_a_bug=met_a_bug)
+            verdict: _Verdict = "nothing"
+            if over is None:
+                turns.record(met_a_bug=met_a_bug)
+            else:
+                verdict = over.record_turn(supervised, met_a_bug=met_a_bug)
             alert_raised = await self._alert_on_bugs(
                 supervised.work, previous=previous, current=turns.bugs
             )
             met_a_bug = met_a_bug or alert_raised
-            match verdict:
-                case "rebuild":
-                    self._rebuilds_decided.put_nowait(over)
-                case "unrepaired":
-                    await self._alert_unrepaired(over)
-                case "repaired":
-                    await self._node_health.end_alert(self._unrepaired_alerts.pop(over))
-                case _:  # nothing decided
-                    pass
+            if over is not None:
+                await self._act_on(verdict, over=over)
+
+    async def _act_on(self, verdict: _Verdict, *, over: _SupervisedObject) -> None:
+        """Does what a turn decided of the object its work is over, such as its rebuild."""
+        match verdict:
+            case "rebuild":
+                self._rebuilds_decided.put_nowait(over)
+            case "unrepaired":
+                await self._alert_unrepaired(over)
+            case "repaired":
+                await self._node_health.end_alert(self._unrepaired_alerts.pop(over))
+            case _:  # nothing decided
+                pass
 
     async def _alert_on_bugs(
         self, work: Work, *, previous: HealthState, current: HealthState
