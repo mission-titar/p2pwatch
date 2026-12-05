@@ -11,10 +11,9 @@ from p2pwatch.domain.observability.events import Event
 
 @dataclass(kw_only=True, frozen=True)
 class HealthAlert:
-    """An alert and its end, opened and ended through the node's health: a rule of a part's, such
-    as Kad's "off its network for 5 min", then "back on its network", or an object unrepaired."""
+    """An alert and its end, such as Kad's "off its network for 5 min": its own key, so its events
+    carry what names its subject and the run's constants, never a value varying between openings."""
 
-    about: str  # its key among the open ones: "client amuled, unreachable", "client amuled"
     when_failing: Event
     when_healthy_again: Event
 
@@ -42,7 +41,7 @@ class ExternalDependency:
         rules: Mapping[HealthRule, HealthAlert],
     ) -> None:
         self.name = name  # "client amuled", as the log names it
-        self.client_name = client_name  # "amuled"; None for the disk, the services, local.db
+        self.client_name = client_name  # "amuled"; None for the services, local.db
         self.channel = channel  # "kad" for a part of one channel
         self._alerts = dict(rules)
         self._latest_detected: dict[HealthRule, tuple[bool, ...]] = dict.fromkeys(rules, ())

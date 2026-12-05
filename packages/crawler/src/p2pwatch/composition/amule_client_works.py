@@ -119,7 +119,7 @@ class DownloadSteps:
             observability_dispatcher=observability_dispatcher,
             node_health=node_health,
             download_disk_dependency=download_disk_dependency(
-                min_free_bytes=download_config.min_free_bytes, node_id=node_id
+                client_name, min_free_bytes=download_config.min_free_bytes, node_id=node_id
             ),
             logger=StdlibLogger(DownloadDecider.__module__),
         )

@@ -249,16 +249,18 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.DiskSpaceLow(min_free_bytes=10 * 2**30, node_id=_NODE_ID),
+        ev.DiskSpaceLow(
+            client_name=ClientName("amuled"), min_free_bytes=10 * 2**30, node_id=_NODE_ID
+        ),
         _relayed(
             Severity.WARNING,
-            message="download disk low: under the 10.0 GiB floor",
+            message="amuled download disk low: under the 10.0 GiB floor",
             detail="impact: no new download",
         ),
     ),
     (
-        ev.DiskSpaceSufficientAgain(node_id=_NODE_ID),
-        _relayed(Severity.INFO, message="download disk above its floor again"),
+        ev.DiskSpaceSufficientAgain(client_name=ClientName("amuled"), node_id=_NODE_ID),
+        _relayed(Severity.INFO, message="amuled download disk above its floor again"),
     ),
     (
         ev.NotificationsNotSaved(node_id=_NODE_ID),

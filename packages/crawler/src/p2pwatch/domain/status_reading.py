@@ -49,7 +49,6 @@ def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDe
         client_name=client_name,
         rules={
             CLIENT_UNREACHABLE: HealthAlert(
-                about=f"{name}, {CLIENT_UNREACHABLE.name}",
                 when_failing=ClientUnreachableLasting(
                     client_name=client_name,
                     unreachable_for_seconds=UNREACHABLE_ALERT_AFTER.total_seconds(),
@@ -58,7 +57,6 @@ def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDe
                 when_healthy_again=ClientReachableAgain(client_name=client_name, node_id=node_id),
             ),
             PASSWORD_REFUSED: HealthAlert(
-                about=f"{name}, {PASSWORD_REFUSED.name}",
                 when_failing=ClientPasswordRefused(client_name=client_name, node_id=node_id),
                 when_healthy_again=ClientPasswordAcceptedAgain(
                     client_name=client_name, node_id=node_id
@@ -80,7 +78,6 @@ def channel_dependency(
         channel=channel,
         rules={
             CHANNEL_NOT_CONNECTED: HealthAlert(
-                about=f"{name}, {CHANNEL_NOT_CONNECTED.name}",
                 when_failing=ChannelDegraded(
                     client_name=client_name,
                     channel=channel,
@@ -92,7 +89,6 @@ def channel_dependency(
                 ),
             ),
             SEARCHES_FAILED: HealthAlert(
-                about=f"{name}, {SEARCHES_FAILED.name}",
                 when_failing=SearchesRefused(
                     client_name=client_name, channel=channel, node_id=node_id
                 ),

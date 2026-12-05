@@ -163,12 +163,14 @@ class FreeSpaceSampled:
 @dataclass(kw_only=True, frozen=True)
 class DiskSpaceLow:
     # Sent once per dip: when the disk's health rule turns failing, until above its floor again.
+    client_name: ClientName
     min_free_bytes: int
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
 class DiskSpaceSufficientAgain:
+    client_name: ClientName
     node_id: NodeId
 
 

@@ -15,7 +15,6 @@ from p2pwatch.domain.observability.events import (
 _NODE_ID = NodeId("n1")
 UNREACHABLE = OpenAlert(
     alert=HealthAlert(
-        about="client amuled, unreachable",
         when_failing=ClientUnreachableLasting(
             client_name=ClientName("amuled"), unreachable_for_seconds=120.0, node_id=_NODE_ID
         ),
@@ -25,7 +24,6 @@ UNREACHABLE = OpenAlert(
 )
 UNREPAIRED = OpenAlert(
     alert=HealthAlert(
-        about="client amuled",
         when_failing=WorksStillFailing(
             object_name="client amuled", works=("status reading",), rebuilds=3, node_id=_NODE_ID
         ),

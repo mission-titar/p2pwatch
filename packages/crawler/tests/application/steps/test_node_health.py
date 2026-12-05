@@ -4,10 +4,17 @@ import pytest
 
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.node_health import NodeHealth
+from p2pwatch.domain.download.disk_space import DISK_SPACE_LOW, download_disk_dependency
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.health.open_alert import OpenAlert
 from p2pwatch.domain.identifiers import ClientName, NodeId
-from p2pwatch.domain.observability.events import WorksHealthyAgain, WorksStillFailing
+from p2pwatch.domain.observability.events import (
+    ClientReachableAgain,
+    ClientUnreachableLasting,
+    DiskSpaceLow,
+    WorksHealthyAgain,
+    WorksStillFailing,
+)
 from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.status_reading import CLIENT_UNREACHABLE, client_dependency
@@ -56,18 +63,25 @@ class _AmuleHealth:
         return [n.message for n in self.alerts() if isinstance(n, RelayedLogLine)]
 
 
-def _unrepaired(work: str) -> HealthAlert:
-    """The supervisor's alert on the aMule client left unrepaired, ``work`` failing."""
-    return HealthAlert(
-        about="client amuled",
-        when_failing=WorksStillFailing(
-            object_name="client amuled", works=(work,), rebuilds=3, node_id=_NODE_ID
-        ),
-        when_healthy_again=WorksHealthyAgain(object_name="client amuled", node_id=_NODE_ID),
-    )
-
-
-_UNREPAIRED = _unrepaired("search 'keroro' amuled ed2k")
+_AMULED = ClientName("amuled")
+_UNREACHABLE_ALERT = HealthAlert(
+    when_failing=ClientUnreachableLasting(
+        client_name=_AMULED, unreachable_for_seconds=120.0, node_id=_NODE_ID
+    ),
+    when_healthy_again=ClientReachableAgain(client_name=_AMULED, node_id=_NODE_ID),
+)
+# The supervisor's alert on the aMule client left unrepaired.
+_UNREPAIRED = HealthAlert(
+    when_failing=WorksStillFailing(
+        object_name="client amuled",
+        works=("search 'keroro' amuled ed2k",),
+        rebuilds=3,
+        node_id=_NODE_ID,
+    ),
+    when_healthy_again=WorksHealthyAgain(object_name="client amuled", node_id=_NODE_ID),
+)
+_TWO_CLIENTS = (ClientName("amuled"), ClientName("amuled 2"))
+_FLOOR = 10 * 2**30
 _STILL_FAILING = "client amuled: search 'keroro' amuled ed2k still failing after 3 rebuilds"
 _HEALTHY_AGAIN = "client amuled: every work healthy again"
 
@@ -122,6 +136,18 @@ async def test_nothing_is_awaited_between_a_rule_turning_failing_and_its_alert()
     assert amule_health.observability.suspended_before_each_leave == [False]
 
 
+async def test_the_download_disks_of_two_clients_both_low_keep_an_alert_each() -> None:
+    amule_health = _AmuleHealth()
+    for client_name in _TWO_CLIENTS:
+        disk = download_disk_dependency(client_name, min_free_bytes=_FLOOR, node_id=_NODE_ID)
+        await amule_health.node_health.record(on=disk, rule=DISK_SPACE_LOW, detected=True)
+    open_alerts = amule_health.open_alerts.read_open_alerts()
+    assert [open_alert.alert.when_failing for open_alert in open_alerts] == [
+        DiskSpaceLow(client_name=client_name, min_free_bytes=_FLOOR, node_id=_NODE_ID)
+        for client_name in _TWO_CLIENTS
+    ]
+
+
 async def test_an_alert_opened_dispatches_its_opening() -> None:
     amule_health = _AmuleHealth()
     await amule_health.node_health.open_alert(_UNREPAIRED)
@@ -131,29 +157,29 @@ async def test_an_alert_opened_dispatches_its_opening() -> None:
 async def test_an_alert_opened_again_while_open_dispatches_nothing_more() -> None:
     amule_health = _AmuleHealth()
     await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.open_alert(_unrepaired("search 'titar' amuled kad"))
+    await amule_health.node_health.open_alert(_UNREPAIRED)
     assert amule_health.messages() == [_STILL_FAILING]
 
 
 async def test_an_alert_ended_dispatches_the_end_of_the_one_opened() -> None:
     amule_health = _AmuleHealth()
     await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.end_alert(about="client amuled")
+    await amule_health.node_health.end_alert(_UNREPAIRED)
     assert amule_health.messages() == [_STILL_FAILING, _HEALTHY_AGAIN]
 
 
 async def test_an_alert_ended_again_once_ended_dispatches_nothing_more() -> None:
     amule_health = _AmuleHealth()
     await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.end_alert(about="client amuled")
-    await amule_health.node_health.end_alert(about="client amuled")
+    await amule_health.node_health.end_alert(_UNREPAIRED)
+    await amule_health.node_health.end_alert(_UNREPAIRED)
     assert amule_health.messages() == [_STILL_FAILING, _HEALTHY_AGAIN]
 
 
 async def test_an_alert_ended_opens_again_with_its_opening() -> None:
     amule_health = _AmuleHealth()
     await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.end_alert(about="client amuled")
+    await amule_health.node_health.end_alert(_UNREPAIRED)
     await amule_health.node_health.open_alert(_UNREPAIRED)
     assert amule_health.messages() == [_STILL_FAILING, _HEALTHY_AGAIN, _STILL_FAILING]
 
@@ -163,9 +189,7 @@ async def test_an_alert_opened_is_set_open_after_the_ones_opened_before() -> Non
     await amule_health.check(detected=True, times=3)
     await amule_health.node_health.open_alert(_UNREPAIRED)
     open_alerts = amule_health.open_alerts.read_open_alerts()
-    assert [open_alert.alert.about for open_alert in open_alerts] == [
-        *("client amuled, unreachable", "client amuled")
-    ]
+    assert [open_alert.alert for open_alert in open_alerts] == [_UNREACHABLE_ALERT, _UNREPAIRED]
 
 
 async def test_an_alert_ended_is_set_open_no_more() -> None:
@@ -191,7 +215,7 @@ async def test_an_alert_opened_again_while_open_keeps_the_instant_of_its_first_o
     amule_health.time.advance(timedelta(minutes=2))
     await amule_health.node_health.open_alert(_UNREPAIRED)
     amule_health.time.advance(timedelta(minutes=2))
-    await amule_health.node_health.open_alert(_unrepaired("search 'titar' amuled kad"))
+    await amule_health.node_health.open_alert(_UNREPAIRED)
     assert amule_health.open_alerts.read_open_alerts() == (
         OpenAlert(alert=_UNREPAIRED, opened_at=datetime(2026, 6, 12, 0, 2, tzinfo=UTC)),
     )

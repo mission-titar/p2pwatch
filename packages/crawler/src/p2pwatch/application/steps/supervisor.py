@@ -204,6 +204,8 @@ class Supervisor:
         # Each work's task while it runs, and the object it is over, which a rebuild stops it with.
         self._running: dict[asyncio.Task[None], _SupervisedObject] = {}
         self._objects: dict[RestartableBuilder[SupervisedWork], _SupervisedObject] = {}
+        # Each unrepaired object's alert as it opened, its works failing then, to end that one.
+        self._unrepaired_alerts: dict[_SupervisedObject, HealthAlert] = {}
         # A function of the crawler wholly lost, which ends the supervision.
         self._restarts_decided: asyncio.Queue[CrawlerRestartError] = asyncio.Queue()
 
@@ -282,9 +284,8 @@ class Supervisor:
             node_id=self._node_id,
         )
         healthy_again = WorksHealthyAgain(object_name=object_name, node_id=self._node_id)
-        alert = HealthAlert(
-            about=object_name, when_failing=still_failing, when_healthy_again=healthy_again
-        )
+        alert = HealthAlert(when_failing=still_failing, when_healthy_again=healthy_again)
+        self._unrepaired_alerts[supervised] = alert
         await self._node_health.open_alert(alert)
 
     def _restart_if_a_function_is_lost(self) -> None:
@@ -339,7 +340,7 @@ class Supervisor:
                 case "unrepaired":
                     await self._alert_unrepaired(over)
                 case "repaired":
-                    await self._node_health.end_alert(about=str(over.builder))
+                    await self._node_health.end_alert(self._unrepaired_alerts.pop(over))
                 case _:  # nothing decided
                     pass
             if over.unrepaired:

@@ -382,8 +382,8 @@ async def test_a_disk_under_its_floor_alerts_with_the_floor_from_the_config(
         _send_sigterm(default_sigterm)
         await asyncio.wait_for(run, _WAIT_SECONDS)
 
-    assert "download disk, disk space low: healthy to failing" in caplog.messages
-    low = "download disk low: under the 1073741824.0 GiB floor: impact: no new download"
+    assert "download disk amuled, disk space low: healthy to failing" in caplog.messages
+    low = "amuled download disk low: under the 1073741824.0 GiB floor: impact: no new download"
     assert caplog.messages.count(low) == 1
 
 

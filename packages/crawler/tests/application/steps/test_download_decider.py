@@ -338,7 +338,7 @@ async def test_the_disk_alerts_once_per_dip_under_its_floor_and_ends_back_at_it(
     low = (
         Audience.OPERATIONS,
         RelayedLogLine(
-            message="download disk low: under the 10.0 GiB floor",
+            message="amuled download disk low: under the 10.0 GiB floor",
             detail="impact: no new download",
             severity=Severity.WARNING,
             node_id=NODE_ID,
@@ -347,7 +347,9 @@ async def test_the_disk_alerts_once_per_dip_under_its_floor_and_ends_back_at_it(
     above_again = (
         Audience.OPERATIONS,
         RelayedLogLine(
-            message="download disk above its floor again", severity=Severity.INFO, node_id=NODE_ID
+            message="amuled download disk above its floor again",
+            severity=Severity.INFO,
+            node_id=NODE_ID,
         ),
     )
     assert observability.notifications == [low, above_again, low]
@@ -355,7 +357,7 @@ async def test_the_disk_alerts_once_per_dip_under_its_floor_and_ends_back_at_it(
     assert health_logger.lines == [
         LoggedLine(
             level="info" if change.endswith("healthy") else "warning",
-            message=f"download disk, disk space low: {change}",
+            message=f"download disk amuled, disk space low: {change}",
         )
         for change in changes
     ]
