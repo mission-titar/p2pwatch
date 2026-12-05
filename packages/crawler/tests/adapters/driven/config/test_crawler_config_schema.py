@@ -175,6 +175,16 @@ def test_a_keyword_is_a_non_empty_string(*, keywords: list[object], key: str, me
     assert _problems(_with("search.keywords", value=keywords)) == [(key, message)]
 
 
+def test_a_keyword_listed_twice_is_refused_naming_each_repeat_without_its_text() -> None:
+    keywords = ["keroro", "titar", "keroro", "titar", "keroro mission"]
+    assert _problems(_with("search.keywords", value=keywords)) == [
+        (
+            "search.keywords",
+            "should list each keyword once: item 2 repeats item 0, item 3 repeats item 1",
+        )
+    ]
+
+
 @pytest.mark.parametrize("key", ["keywords", "backoff", "backoff.factor"])
 def test_a_search_key_absent_is_required(key: str) -> None:
     document = _document()

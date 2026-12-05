@@ -465,6 +465,10 @@ def test_a_function_lost_has_its_alert_sent_local_db_refusing_then_raises_its_er
         virtual_loop.run_until_complete(crawl.run_a_client_buggy_at_every_turn())
 
     online = ("🟢 node online (download off)", None)
+    bugs = (
+        "search 'keroro' amuled kad: a bug at each of its last 3 turns",
+        "cause: a bug in p2pwatch, its trace in the log",
+    )
     unrepaired = (
         "client amuled: search 'keroro' amuled kad still failing after 3 rebuilds",
         "cause: a bug of its own, or a shared state a crawler restart would renew",
@@ -480,6 +484,7 @@ def test_a_function_lost_has_its_alert_sent_local_db_refusing_then_raises_its_er
         )
         for (message, detail), s in [
             (online, Severity.INFO),
+            (bugs, Severity.WARNING),
             (unrepaired, Severity.WARNING),
             (lost, Severity.WARNING),
             (not_saved, Severity.WARNING),
@@ -507,8 +512,8 @@ def test_a_function_lost_disarms_the_watchdog_as_its_error_leaves_the_run(
     with pytest.raises(CrawlerRestartError):
         virtual_loop.run_until_complete(crawl.run_a_client_buggy_at_every_turn())
 
-    # The node online, the object left unrepaired, the function lost.
-    assert crawl.steps == ["watchdog armed, 0 event(s) out", "watchdog disarmed, 3 event(s) out"]
+    # The node online, the work's bugs, the object left unrepaired, the function lost.
+    assert crawl.steps == ["watchdog armed, 0 event(s) out", "watchdog disarmed, 4 event(s) out"]
 
 
 def test_a_deadline_cutting_the_drain_of_a_function_lost_keeps_its_error(

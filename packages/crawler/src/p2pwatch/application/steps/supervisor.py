@@ -1,9 +1,9 @@
 """Runs every task the node repeats, such as the status reading, the works of the objects it
 built, until the shutdown is requested, then cancels them all; a turn that raises or outlasts its
-time limit fails alone, the others go on. It judges each work on its own turns, and rebuilds the
-object, such as the aMule client, one of whose works keeps meeting bugs, waiting longer each time;
-its third rebuild in vain leaves it unrepaired, with an alert, and a function of the crawler
-wholly lost, such as the crawl, every search failing, ends the supervision with a
+time limit fails alone, the others go on. It judges each work on its own turns, opens the alert of
+one that keeps meeting bugs, and rebuilds its object, such as the aMule client, waiting longer
+each time; its third rebuild in vain leaves it unrepaired, with an alert, and a function of the
+crawler wholly lost, such as the crawl, every search failing, ends the supervision with a
 ``CrawlerRestartError``."""
 
 import asyncio
@@ -25,12 +25,17 @@ from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.health.health_rule import HealthRule, HealthState
 from p2pwatch.domain.identifiers import NodeId
-from p2pwatch.domain.observability.events import WorksHealthyAgain, WorksStillFailing
+from p2pwatch.domain.observability.events import (
+    WorkBugsAlert,
+    WorkBugsAlertEnded,
+    WorksHealthyAgain,
+    WorksStillFailing,
+)
 
 # A bug that strikes at once would otherwise rerun at full speed, one trace per turn.
 WAIT_AFTER_A_BUG = timedelta(seconds=60)
 
-# One bug now and then fails its turn alone: three turns in a row of one work rebuild its object.
+# One bug now and then fails its turn alone: three turns in a row of one work open its alert.
 BUGS = HealthRule(name="bugs", in_a_row=3)
 
 # Past three, nothing tells a work's own bug from a shared state but a crawler restart: the object
@@ -120,10 +125,14 @@ class _SupervisedObject:
             if turns.function is function
         ]
 
+    def turns_of(self, supervised: SupervisedWork) -> _WorkTurns:
+        """The turns of one of its works, kept across its rebuilds."""
+        return self._works[str(supervised.work)]
+
     def record_turn(self, supervised: SupervisedWork, *, met_a_bug: bool) -> _Verdict:
         """Counts one turn of one of its works, such as a search that met a bug, and returns what
         it decided, such as a rebuild, which stops its works."""
-        turns = self._works[str(supervised.work)]
+        turns = self.turns_of(supervised)
         previous = turns.record(met_a_bug=met_a_bug)
         if self._works_stopped:
             return "nothing"
@@ -327,6 +336,7 @@ class Supervisor:
         return True
 
     async def _take_turns(self, supervised: SupervisedWork, *, over: _SupervisedObject) -> None:
+        turns = over.turns_of(supervised)
         met_a_bug = False
         while True:
             await self._wait(supervised.work, after_a_bug=met_a_bug)
@@ -334,7 +344,13 @@ class Supervisor:
             if self._run_state_reader.is_shutdown_requested():
                 return
             met_a_bug = await self._take_turn(supervised)
-            match over.record_turn(supervised, met_a_bug=met_a_bug):
+            previous = turns.bugs
+            verdict = over.record_turn(supervised, met_a_bug=met_a_bug)
+            alert_raised = await self._alert_on_bugs(
+                supervised.work, previous=previous, current=turns.bugs
+            )
+            met_a_bug = met_a_bug or alert_raised
+            match verdict:
                 case "rebuild":
                     self._rebuilds_decided.put_nowait(over)
                 case "unrepaired":
@@ -345,6 +361,32 @@ class Supervisor:
                     pass
             if over.unrepaired:
                 self._restart_if_a_function_is_lost()
+
+    async def _alert_on_bugs(
+        self, work: Work, *, previous: HealthState, current: HealthState
+    ) -> bool:
+        """Opens the work's alert once its bugs turn failing, ends it once healthy again, within
+        the turn's boundary; returns whether that raised, a bug of the turn."""
+        if current is previous:
+            return False
+        work_name = str(work)
+        alert = HealthAlert(
+            when_failing=WorkBugsAlert(
+                work_name=work_name, in_a_row=BUGS.in_a_row, node_id=self._node_id
+            ),
+            when_healthy_again=WorkBugsAlertEnded(
+                work_name=work_name, in_a_row=BUGS.in_a_row, node_id=self._node_id
+            ),
+        )
+        try:
+            if current is HealthState.FAILING:
+                await self._node_health.open_alert(alert)
+            else:
+                await self._node_health.end_alert(alert)
+        except Exception as error:  # the boundary of a turn, its alert included
+            self._logger.exception("bug in %s", work, error=error)
+            return True
+        return False
 
     async def _wait(self, work: Work, *, after_a_bug: bool) -> None:
         """The work's own wait; after a bug, the later of it and ``WAIT_AFTER_A_BUG``."""

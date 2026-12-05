@@ -221,7 +221,7 @@ def searches(
 def test_each_channel_and_keyword_searches_in_its_own_task(searches: _Searches) -> None:
     # A channel named `x` needs no code: the searches never test a channel's name.
     client = FakeTimedSearchClient({Channel("x"): 30.0, Channel("y"): 30.0})
-    searches.run_for(100.0, client=client, keywords=["keroro", "titar", "keroro", ""])
+    searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
     assert sorted(client.searches) == sorted(
         (start, keyword, channel)
         for start in (0.0, 30.0, 60.0, 90.0)

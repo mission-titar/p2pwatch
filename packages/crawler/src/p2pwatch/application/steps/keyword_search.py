@@ -15,7 +15,6 @@ from p2pwatch.domain.client_errors import SearchFailedError
 from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.identifiers import Channel, Keyword
-from p2pwatch.domain.search.keywords import dedupe_keywords
 from p2pwatch.domain.status_reading import SEARCHES_FAILED
 from p2pwatch.domain.watched_function import WatchedCrawl
 
@@ -94,10 +93,8 @@ def keyword_searches(
     channel_dependencies: Iterable[ExternalDependency],
     function_progress: FunctionProgress,
 ) -> list[SupervisedWork]:
-    """One search per client, channel and keyword of the config, with its time limit, a keyword
-    listed twice searched once and an empty one never; each records its refusals on its channel,
-    and its progress in ``function_progress``."""
-    each_keyword_once = dedupe_keywords(keywords)
+    """One search per client, channel and keyword of the config, with its time limit; each records
+    its refusals on its channel, and its progress in ``function_progress``."""
     channel_of = {
         (channel.client_name, channel.channel): channel for channel in channel_dependencies
     }
@@ -118,5 +115,5 @@ def keyword_searches(
         )
         for search_worker in search_workers
         for channel in search_worker.channels
-        for keyword in each_keyword_once
+        for keyword in map(Keyword, keywords)
     ]

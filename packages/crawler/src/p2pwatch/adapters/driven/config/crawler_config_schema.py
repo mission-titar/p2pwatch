@@ -85,8 +85,24 @@ class _BackoffSchema(StrictSchema):
     jitter_ratio: Annotated[float, Field(ge=0, le=1)]
 
 
+def _each_keyword_once(keywords: list[str]) -> list[str]:
+    """``keywords``, refused when one is listed twice: two works would share its name."""
+    first_at: dict[str, int] = {}
+    repeats = [
+        f"item {index} repeats item {first_at[keyword]}"
+        for index, keyword in enumerate(keywords)
+        if first_at.setdefault(keyword, index) != index
+    ]
+    if repeats:
+        # By index: no problem echoes a value, one resolved from ``${NAME}`` may be a secret.
+        raise PydanticCustomError(
+            "keyword_listed_twice", f"should list each keyword once: {', '.join(repeats)}"
+        )
+    return keywords
+
+
 class _SearchSchema(StrictSchema):
-    keywords: Annotated[list[_Text], Field(min_length=1)]
+    keywords: Annotated[list[_Text], Field(min_length=1), AfterValidator(_each_keyword_once)]
     backoff: _BackoffSchema
 
 
