@@ -21,7 +21,7 @@ from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.observation_writer import ObservationWriter
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.file_judge import FileJudge
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.events import ObservationRecorded
 from p2pwatch.domain.observation import FileObservation, ReportedFile
@@ -36,14 +36,14 @@ class Cataloguer:
         *,
         observation_writer: ObservationWriter,
         file_judge: FileJudge,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         wall_clock: WallClock,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
         self._observation_writer = observation_writer
         self._file_judge = file_judge
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._wall_clock = wall_clock
         self._node_id = node_id
         self._logger = logger
@@ -68,9 +68,7 @@ class Cataloguer:
                     node_id=self._node_id,
                 )
             )
-            await self._observability_dispatcher.dispatch(
-                ObservationRecorded(client_name=client_name, channel=channel)
-            )
+            await self._dispatch(ObservationRecorded(client_name=client_name, channel=channel))
             return await self._file_judge.rejudge(
                 reported_file.file, base_candidate=reported_file.to_candidate()
             )

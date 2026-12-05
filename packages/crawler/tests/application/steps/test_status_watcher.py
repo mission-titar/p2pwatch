@@ -7,17 +7,25 @@ from datetime import timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.application.ports.driven.status_client import StatusClient
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.domain.client_errors import ClientAuthError, ClientError, ReadRejectedError
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
-from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
-from p2pwatch.domain.observability.notification_service import NotificationService
-from p2pwatch.domain.observability.severity import Severity
+from p2pwatch.domain.observability.events import (
+    ChannelNotConnectedAlert,
+    ChannelNotConnectedAlertEnded,
+    ChannelStatusSampled,
+    ClientPasswordRefusedAlert,
+    ClientPasswordRefusedAlertEnded,
+    ClientUnreachable,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
+    Event,
+)
 from p2pwatch.domain.status_reading import (
     ChannelStatus,
     ClientStatus,
@@ -29,13 +37,11 @@ from p2pwatch.domain.status_reading import (
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_node_metric_store import FakeNodeMetricStore
-from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_search_client import make_unreachable
 from tests.fakes.adapters.driven.fake_status_client import FakeStatusClient
-from tests.fakes.adapters.driven.fake_status_reading_store import FakeStatusReadingStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import VirtualLoop
 
@@ -50,31 +56,26 @@ _CHANNELS = (Channel("ed2k"), Channel("kad"))
 _A_MINUTE = timedelta(minutes=1)
 
 
-class _Observability:
-    """The dispatch step over fakes, each notification left timed: an alert is one."""
+class _Dispatched:
+    """The events a status watcher dispatches, and its rules' alerts, which the node's health
+    dispatches, each timed by ``time_the_latest_alerts``."""
 
     def __init__(self, fake_time: FakeTime) -> None:
-        self.logger = FakeLogger()
+        self.dispatch = FakeEventDispatch()
+        self.alert_dispatch = FakeEventDispatch()
         self._fake_time, self._start = fake_time, fake_time.monotonic.now()
-        self.notifications: list[tuple[float, Notification]] = []
-        self.dispatcher = ObservabilityDispatcher(
-            logger=self.logger,
-            node_metric_writer=FakeNodeMetricStore(),
-            leave_notification=self._leave,
-            services=ONE_SERVICE_PER_AUDIENCE,
-        )
+        self.alerts: list[tuple[float, Event]] = []
         self.health_logger = FakeLogger()
         self.node_health = build_node_health(
-            observability_dispatcher=self.dispatcher, logger=self.health_logger
+            dispatch=self.alert_dispatch, logger=self.health_logger
         )
 
-    def _leave(
-        self, notification: Notification, *, services: Sequence[NotificationService]
-    ) -> None:
-        """Keeps ``notification`` for each of ``services``, with the seconds elapsed on the
+    def time_the_latest_alerts(self) -> None:
+        """Keeps each alert dispatched since the previous call, with the seconds elapsed on the
         monotonic clock."""
         elapsed = (self._fake_time.monotonic.now() - self._start).total_seconds()
-        self.notifications.extend((elapsed, notification) for _ in services)
+        latest = self.alert_dispatch.events[len(self.alerts) :]
+        self.alerts += [(elapsed, alert) for alert in latest]
 
 
 def _status(**channels: tuple[bool, bool | None]) -> ClientStatus:
@@ -92,7 +93,7 @@ def _status_watcher(
     *,
     client: StatusClient,
     fake_time: FakeTime,
-    observability: _Observability,
+    dispatched: _Dispatched,
     status_reading_writer: StatusReadingWriter | None = None,
     channels: Sequence[Channel] = _CHANNELS,
     status_interval: timedelta = _A_MINUTE,
@@ -102,9 +103,9 @@ def _status_watcher(
         client=client,
         wall_clock=fake_time.wall,
         monotonic_clock=fake_time.monotonic,
-        observability_dispatcher=observability.dispatcher,
-        status_reading_writer=status_reading_writer or FakeStatusReadingStore((client_name,)),
-        node_health=observability.node_health,
+        dispatch=dispatched.dispatch,
+        status_reading_writer=status_reading_writer or InMemoryStatusReadingStore((client_name,)),
+        node_health=dispatched.node_health,
         client_dependency=client_dependency(
             client_name, status_interval=status_interval, node_id=_NODE_ID
         ),
@@ -121,10 +122,11 @@ def _status_watcher(
     )
 
 
-async def _take_turns(watcher: StatusWatcher, *, turns: int) -> None:
+async def _take_turns(watcher: StatusWatcher, *, turns: int, dispatched: _Dispatched) -> None:
     for _ in range(turns):
         await watcher.wait_for_next_turn()
         await watcher.run_once()
+        dispatched.time_the_latest_alerts()
 
 
 async def _run(
@@ -132,61 +134,68 @@ async def _run(
     client: ClientName = _AMULED,
     channels: Sequence[Channel] = _CHANNELS,
     status_interval: timedelta = _A_MINUTE,
-) -> _Observability:
+) -> _Dispatched:
     fake_time = FakeTime()
-    observability = _Observability(fake_time)
+    dispatched = _Dispatched(fake_time)
     watcher = _status_watcher(
         client,
         client=FakeStatusClient(list(readings)),
         fake_time=fake_time,
-        observability=observability,
+        dispatched=dispatched,
         channels=channels,
         status_interval=status_interval,
     )
-    await _take_turns(watcher, turns=len(readings))
-    return observability
+    await _take_turns(watcher, turns=len(readings), dispatched=dispatched)
+    return dispatched
 
 
-async def _alerts(*readings: _Reading) -> list[tuple[float, Notification]]:
-    return (await _run(*readings)).notifications
+async def _alerts(*readings: _Reading) -> list[tuple[float, Event]]:
+    return (await _run(*readings)).alerts
 
 
-async def _alerts_past_refusals(*readings: _Reading) -> list[tuple[float, Notification]]:
+async def _alerts_past_refusals(*readings: _Reading) -> list[tuple[float, Event]]:
     """``_alerts``, each refused password raised out of its turn, as the supervisor takes it."""
     fake_time = FakeTime()
-    observability = _Observability(fake_time)
-    watcher = _watcher_over(fake_time, *readings, observability=observability)
+    dispatched = _Dispatched(fake_time)
+    watcher = _watcher_over(fake_time, *readings, dispatched=dispatched)
     for _ in readings:
         await watcher.wait_for_next_turn()
         with contextlib.suppress(ClientAuthError):
             await watcher.run_once()
-    return observability.notifications
+        dispatched.time_the_latest_alerts()
+    return dispatched.alerts
 
 
-def _warning(message: str, *, detail: str) -> RelayedLogLine:
-    return RelayedLogLine(
-        message=message, detail=detail, severity=Severity.WARNING, node_id=_NODE_ID
+def _off_its_network(channel: str, *, client_name: str = _AMULED) -> ChannelNotConnectedAlert:
+    return ChannelNotConnectedAlert(
+        client_name=ClientName(client_name),
+        channel=Channel(channel),
+        degraded_for_seconds=300.0,
+        node_id=_NODE_ID,
     )
 
 
-def _info(message: str) -> RelayedLogLine:
-    return RelayedLogLine(message=message, severity=Severity.INFO, node_id=_NODE_ID)
+def _sampled(
+    channel: str, *, connected: bool | None, connectable: bool | None
+) -> ChannelStatusSampled:
+    return ChannelStatusSampled(
+        client_name=_AMULED, channel=Channel(channel), connected=connected, connectable=connectable
+    )
 
 
-_NO_SEARCH_NO_DOWNLOAD = "impact: no search, no download"
-_KAD_OFF = _warning(
-    "amuled kad: off its network for 5 min",
-    detail="impact: no search on kad, fewer sources for our downloads",
+_KAD_OFF = _off_its_network("kad")
+_UNREACHABLE = ClientUnreachableAlert(
+    client_name=_AMULED, unreachable_for_seconds=120.0, node_id=_NODE_ID
 )
-_UNREACHABLE = _warning("amuled unreachable for 2 min", detail=_NO_SEARCH_NO_DOWNLOAD)
+_REACHABLE_AGAIN = ClientUnreachableAlertEnded(client_name=_AMULED, node_id=_NODE_ID)
 
 
 @pytest.mark.asyncio
 async def test_a_node_in_low_id_for_ten_minutes_alerts_nothing() -> None:
     # Low-ID is the default state, not an outage: the dashboard and the metrics show it.
-    observability = await _run(*[_status(ed2k=_LOW_ID, kad=_LOW_ID)] * 11)
-    assert observability.notifications == []
-    assert observability.health_logger.lines == []
+    dispatched = await _run(*[_status(ed2k=_LOW_ID, kad=_LOW_ID)] * 11)
+    assert dispatched.alerts == []
+    assert dispatched.health_logger.lines == []
 
 
 @pytest.mark.asyncio
@@ -197,28 +206,23 @@ async def test_a_channel_failing_for_four_minutes_never_alerts() -> None:
 
 @pytest.mark.asyncio
 async def test_off_the_network_alerts_whatever_the_client_and_channel() -> None:
-    observability = await _run(
+    dispatched = await _run(
         *[_status(x=(False, None))] * 6, client=ClientName("fake"), channels=(Channel("x"),)
     )
-    assert observability.notifications == [
-        (
-            300.0,
-            _warning(
-                "fake x: off its network for 5 min",
-                detail="impact: no search on x, fewer sources for our downloads",
-            ),
-        )
-    ]
+    assert dispatched.alerts == [(300.0, _off_its_network("x", client_name="fake"))]
     assert (
         LoggedLine(level="warning", message="channel fake x, not connected: healthy to failing")
-        in observability.health_logger.lines
+        in dispatched.health_logger.lines
     )
 
 
 @pytest.mark.asyncio
 async def test_off_the_network_ends_at_the_sixth_reading_back_on_it() -> None:
     alerts = await _alerts(*[_status(kad=(False, None))] * 6, *[_status(kad=_UP)] * 6)
-    assert alerts == [(300.0, _KAD_OFF), (660.0, _info("amuled kad: back on its network"))]
+    back_on_it = ChannelNotConnectedAlertEnded(
+        client_name=_AMULED, channel=Channel("kad"), node_id=_NODE_ID
+    )
+    assert alerts == [(300.0, _KAD_OFF), (660.0, back_on_it)]
 
 
 @pytest.mark.asyncio
@@ -231,18 +235,15 @@ async def test_an_unreachable_reading_between_two_runs_off_the_network_ends_noth
 
 @pytest.mark.asyncio
 async def test_unreachable_alerts_at_two_minutes_and_ends_at_the_third_answer() -> None:
-    observability = await _run(_DOWN, _DOWN, _DOWN, *[_status(ed2k=_UP)] * 3)
-    assert observability.notifications == [
-        (120.0, _UNREACHABLE),
-        (300.0, _info("amuled reachable again")),
-    ]
+    dispatched = await _run(_DOWN, _DOWN, _DOWN, *[_status(ed2k=_UP)] * 3)
+    assert dispatched.alerts == [(120.0, _UNREACHABLE), (300.0, _REACHABLE_AGAIN)]
     assert (
-        observability.logger.lines.count(LoggedLine(level="warning", message="amuled unreachable"))
-        == 3
+        dispatched.dispatch.events_of(ClientUnreachable)
+        == [ClientUnreachable(client_name=_AMULED)] * 3
     )
     unreachable_lines = [
         line
-        for line in observability.health_logger.lines
+        for line in dispatched.health_logger.lines
         if line.message.startswith("client amuled, unreachable: ")
     ]
     assert unreachable_lines == [
@@ -253,9 +254,14 @@ async def test_unreachable_alerts_at_two_minutes_and_ends_at_the_third_answer() 
 
 @pytest.mark.asyncio
 async def test_a_status_interval_of_2_s_reads_every_2_s_and_alerts_unreachable_for_4_s() -> None:
-    observability = await _run(_DOWN, _DOWN, _DOWN, status_interval=timedelta(seconds=2))
-    assert observability.notifications == [
-        (4.0, _warning("amuled unreachable for 4 s", detail=_NO_SEARCH_NO_DOWNLOAD))
+    dispatched = await _run(_DOWN, _DOWN, _DOWN, status_interval=timedelta(seconds=2))
+    assert dispatched.alerts == [
+        (
+            4.0,
+            ClientUnreachableAlert(
+                client_name=_AMULED, unreachable_for_seconds=4.0, node_id=_NODE_ID
+            ),
+        )
     ]
 
 
@@ -264,21 +270,20 @@ async def test_amuled_down_3_min_then_answering_3_min_over_and_over_alerts_and_e
     None
 ):
     alerts = await _alerts(*([_DOWN] * 3 + [_status(ed2k=_UP)] * 3) * 3)
-    reachable_again = _info("amuled reachable again")
     assert alerts == [
         (120.0, _UNREACHABLE),
-        (300.0, reachable_again),
+        (300.0, _REACHABLE_AGAIN),
         (480.0, _UNREACHABLE),
-        (660.0, reachable_again),
+        (660.0, _REACHABLE_AGAIN),
         (840.0, _UNREACHABLE),
-        (1020.0, reachable_again),
+        (1020.0, _REACHABLE_AGAIN),
     ]
 
 
 @pytest.mark.asyncio
 async def test_a_start_with_every_part_healthy_logs_no_change_of_health() -> None:
-    observability = await _run(*[_status(ed2k=_UP, kad=_UP)] * 10)
-    assert observability.health_logger.lines == []
+    dispatched = await _run(*[_status(ed2k=_UP, kad=_UP)] * 10)
+    assert dispatched.health_logger.lines == []
 
 
 @pytest.mark.asyncio
@@ -296,9 +301,7 @@ async def test_a_refused_password_raises_out_of_the_turn() -> None:
 
 
 _REFUSED = ClientAuthError("amuleapi refused the admin password")
-_PASSWORD_REFUSED = _warning(
-    "amuled refuses the password: check the configuration", detail=_NO_SEARCH_NO_DOWNLOAD
-)
+_PASSWORD_REFUSED = ClientPasswordRefusedAlert(client_name=_AMULED, node_id=_NODE_ID)
 
 
 @pytest.mark.asyncio
@@ -312,7 +315,7 @@ async def test_a_refused_password_ends_at_the_first_answered_reading() -> None:
     alerts = await _alerts_past_refusals(_REFUSED, _REFUSED, _status(ed2k=_UP))
     assert alerts == [
         (0.0, _PASSWORD_REFUSED),
-        (120.0, _info("amuled accepts the password again")),
+        (120.0, ClientPasswordRefusedAlertEnded(client_name=_AMULED, node_id=_NODE_ID)),
     ]
 
 
@@ -325,8 +328,8 @@ async def test_an_unreachable_reading_tells_nothing_of_the_password() -> None:
 
 @pytest.mark.asyncio
 async def test_no_channel_connected_fails_each_channel_and_nothing_of_the_client() -> None:
-    observability = await _run(*[_status(ed2k=(False, None), kad=(False, None))] * 6)
-    failing = [line for line in observability.health_logger.lines if line.level == "warning"]
+    dispatched = await _run(*[_status(ed2k=(False, None), kad=(False, None))] * 6)
+    failing = [line for line in dispatched.health_logger.lines if line.level == "warning"]
     assert [line.message for line in failing] == [
         "channel amuled ed2k, not connected: healthy to failing",
         "channel amuled kad, not connected: healthy to failing",
@@ -343,33 +346,23 @@ async def test_while_unreachable_the_channels_keep_their_latest_readings() -> No
     # The two readings after the outage complete the channel's six; the third ends the client's.
     off = _status(ed2k=(False, None))
     alerts = await _alerts(*[off] * 4, *[_DOWN] * 5, *[off] * 6)
-    ed2k_off = _warning(
-        "amuled ed2k: off its network for 5 min",
-        detail="impact: no search on ed2k, fewer sources for our downloads",
-    )
     assert alerts == [
         (360.0, _UNREACHABLE),
-        (600.0, ed2k_off),
-        (660.0, _info("amuled reachable again")),
+        (600.0, _off_its_network("ed2k")),
+        (660.0, _REACHABLE_AGAIN),
     ]
 
 
 @pytest.mark.asyncio
 async def test_each_reading_samples_every_channel_and_unreachable_makes_them_unknown() -> None:
-    observability = await _run(_DOWN, _status(ed2k=_UP, kad=(False, None)), _DOWN)
-    unknown = [
-        LoggedLine(
-            level="debug",
-            message=f"status amuled {channel}: connected unknown, connectable unknown",
-        )
-        for channel in _CHANNELS
-    ]
-    assert observability.logger.lines == [
-        LoggedLine(level="warning", message="amuled unreachable"),
+    dispatched = await _run(_DOWN, _status(ed2k=_UP, kad=(False, None)), _DOWN)
+    unknown = [_sampled(channel, connected=None, connectable=None) for channel in _CHANNELS]
+    assert dispatched.dispatch.events == [
+        ClientUnreachable(client_name=_AMULED),
         *unknown,
-        LoggedLine(level="debug", message="status amuled ed2k: connected yes, connectable yes"),
-        LoggedLine(level="debug", message="status amuled kad: connected no, connectable unknown"),
-        LoggedLine(level="warning", message="amuled unreachable"),
+        _sampled("ed2k", connected=True, connectable=True),
+        _sampled("kad", connected=False, connectable=None),
+        ClientUnreachable(client_name=_AMULED),
         *unknown,
     ]
 
@@ -383,15 +376,16 @@ async def test_each_reading_is_published_with_its_wall_and_monotonic_instants(
 ) -> None:
     fake_time = FakeTime()
     fake_time.step_wall(timedelta(hours=1))  # the two clocks part: each instant shows its clock
-    status_reading_store = FakeStatusReadingStore((ClientName("amuled"),))
+    status_reading_store = InMemoryStatusReadingStore((ClientName("amuled"),))
+    dispatched = _Dispatched(fake_time)
     watcher = _status_watcher(
         ClientName("amuled"),
         client=FakeStatusClient([_status(kad=_UP), reading]),
         fake_time=fake_time,
-        observability=_Observability(fake_time),
+        dispatched=dispatched,
         status_reading_writer=status_reading_store,
     )
-    await _take_turns(watcher, turns=2)
+    await _take_turns(watcher, turns=2, dispatched=dispatched)
     assert status_reading_store.read_readings() == {
         "amuled": PublishedReading(
             reading=StatusReading(read_at=fake_time.wall.now(), status=published),
@@ -401,13 +395,13 @@ async def test_each_reading_is_published_with_its_wall_and_monotonic_instants(
 
 
 def _watcher_over(
-    fake_time: FakeTime, *readings: _Reading, observability: _Observability | None = None
+    fake_time: FakeTime, *readings: _Reading, dispatched: _Dispatched | None = None
 ) -> StatusWatcher:
     return _status_watcher(
         _AMULED,
         client=FakeStatusClient(list(readings)),
         fake_time=fake_time,
-        observability=observability or _Observability(fake_time),
+        dispatched=dispatched or _Dispatched(fake_time),
     )
 
 
@@ -454,16 +448,16 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     virtual_loop: VirtualLoop,
 ) -> None:
     refused = ClientAuthError("amuleapi refused the admin password")
-    observability = _Observability(FakeTime())
+    dispatched = _Dispatched(FakeTime())
     monotonic_clock = FakeLoopMonotonicClock(virtual_loop)
     watcher = StatusWatcher(
         client_name=_AMULED,
         client=FakeStatusClient([refused] * 5),
         wall_clock=FakeLoopWallClock(virtual_loop),
         monotonic_clock=monotonic_clock,
-        observability_dispatcher=observability.dispatcher,
-        status_reading_writer=FakeStatusReadingStore((_AMULED,)),
-        node_health=observability.node_health,
+        dispatch=dispatched.dispatch,
+        status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
+        node_health=dispatched.node_health,
         client_dependency=client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=_NODE_ID),
         channel_dependencies={},
         status_interval=_A_MINUTE,
@@ -474,7 +468,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
         works=[SupervisedWork(work=watcher, time_limit=timedelta(hours=1))],
         run_state_reader=run_state,
         monotonic_clock=monotonic_clock,
-        node_health=observability.node_health,
+        node_health=dispatched.node_health,
         node_id=_NODE_ID,
         logger=logger,
     )
@@ -485,7 +479,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     # A refused password is an expected error: no turn met a bug.
     message = "status reading amuled: amuleapi refused the admin password"
     assert logger.lines == [LoggedLine(level="warning", message=message)] * 5
-    assert [notification for _, notification in observability.notifications] == [_PASSWORD_REFUSED]
+    assert dispatched.alert_dispatch.events == [_PASSWORD_REFUSED]
 
 
 def test_the_status_reading_is_named_after_its_client() -> None:

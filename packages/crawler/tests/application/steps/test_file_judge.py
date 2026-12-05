@@ -1,11 +1,11 @@
 """Tests for ``FileJudge`` (spec §7): set diff keyed by (hash, target_id).
 
-Real engine + real SQLite stores + the real dispatch step over fakes; ``waker`` and
-``wall_clock`` are fakes. ``_record`` observes the name first: the judge reads every name the
-catalog knows.
+Real engine + real SQLite stores; ``waker``, ``wall_clock`` and the dispatch are fakes.
+``_record`` observes the name first: the judge reads every name the catalog knows.
 """
 
 import sqlite3
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -18,23 +18,21 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.domain.file_key import FileKey, Network
-from p2pwatch.domain.file_target_decision import DatedDecision, Retraction
+from p2pwatch.domain.file_target_decision import DatedDecision, FileTargetDecision, Retraction
 from p2pwatch.domain.identifiers import Keyword, NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import DecisionRecord, MatchingEngine
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.events import TargetTitle
-from p2pwatch.domain.observability.notification import TierRise
+from p2pwatch.domain.observability.events import DecisionChange, DecisionsRecorded
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.store_error import StoreError
 from p2pwatch.domain.wake_subject import WakeSubject
-from tests.fakes.adapters.driven.fake_logger import LoggedLine
 from tests.fakes.adapters.driven.fake_ticking_wall_clock import FakeTickingWallClock
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.adapters.driven.fake_wall_clock import FakeWallClock
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 from tests.support.catalog_rows import count_decisions, decision_node_ids, insert_file
 
 _NODE_ID = NodeId("n1")
@@ -61,9 +59,56 @@ def _key(native_id: str) -> FileKey:
     return FileKey(network=Network.ED2K, native_id=native_id)
 
 
-def _decisions_line(native_id: str, *, filename: str, changes: str) -> LoggedLine:
-    """The line the dispatch step logs for the file's ``DecisionsRecorded``."""
-    return LoggedLine(level="info", message=f"decisions for {filename} ({native_id}): {changes}")
+def _title_review(target_id: str) -> DecisionRecord:
+    """The notify decision ``_seed_decision`` records, and the one ``_NOTIFY_NAME`` takes."""
+    return DecisionRecord(
+        target_id=TargetId(target_id), rule_name="title_review", tier=DecisionTier.NOTIFY
+    )
+
+
+def _numero_nu(target_id: str) -> DecisionRecord:
+    """The download decision ``_MULTI_NAME`` takes for each of its segments."""
+    return DecisionRecord(
+        target_id=TargetId(target_id), rule_name="numero_nu_confirmed", tier=DecisionTier.DOWNLOAD
+    )
+
+
+def _change(
+    target_id: str,
+    *,
+    title: str,
+    previous: FileTargetDecision | None,
+    new: FileTargetDecision,
+) -> DecisionChange:
+    return DecisionChange(
+        target_id=TargetId(target_id), title=title, previous_decision=previous, new_decision=new
+    )
+
+
+def _decisions(
+    native_id: str, *, filename: str, changes: Sequence[DecisionChange]
+) -> DecisionsRecorded:
+    """The event the judge dispatches for the file, every name of it the same size."""
+    return DecisionsRecorded(
+        file=_key(native_id),
+        filename=filename,
+        size_bytes=_SIZE,
+        changes=tuple(changes),
+        node_id=_NODE_ID,
+    )
+
+
+def _retracted(target_id: str, *, title: str) -> DecisionChange:
+    """A target seeded by ``_seed_decision`` that no name supports any more."""
+    retraction = Retraction(target_id=TargetId(target_id))
+    return _change(target_id, title=title, previous=_title_review(target_id), new=retraction)
+
+
+_DL_DECIDED = _change("062A", title=_TITLE_A, previous=None, new=_ID_SEGMENT_DOWNLOAD)
+_MULTI_DECIDED = (
+    _change("062A", title=_TITLE_A, previous=None, new=_numero_nu("062A")),
+    _change("062B", title=_TITLE_B, previous=None, new=_numero_nu("062B")),
+)
 
 
 def _reported_file(native_id: str, *, filename: str, sources: int = 3) -> ReportedFile:
@@ -104,7 +149,7 @@ def _file_judge(
     decision_store: SqliteDecisionStore,
     engine: MatchingEngine,
     waker: FakeWaker,
-    observability: ObservabilityOverFakes,
+    dispatch: FakeEventDispatch,
     wall_clock: WallClock,
 ) -> FileJudge:
     return FileJudge(
@@ -113,7 +158,7 @@ def _file_judge(
         decision_reader=decision_store,
         engine=engine,
         waker=waker,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
         wall_clock=wall_clock,
         node_id=_NODE_ID,
     )
@@ -127,7 +172,7 @@ async def _record(
     decision_store: SqliteDecisionStore,
     engine: MatchingEngine,
     waker: FakeWaker,
-    observability: ObservabilityOverFakes,
+    dispatch: FakeEventDispatch,
     wall_clock: FakeWallClock,
 ) -> int:
     observation_store.record_observation(
@@ -142,7 +187,7 @@ async def _record(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     return await judge.rejudge(
@@ -160,7 +205,7 @@ async def test_new_decision_is_recorded_emitted_and_nudged(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = await _record(
         _HASH_DL,
         filename=_DL_NAME,
@@ -168,7 +213,7 @@ async def test_new_decision_is_recorded_emitted_and_nudged(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -176,10 +221,7 @@ async def test_new_decision_is_recorded_emitted_and_nudged(
         {"target_id": "062A", "tier": "download"}
     ]
     assert decision_node_ids(catalog_connection) == {_NODE_ID}
-    assert observability.logger.lines == [
-        _decisions_line(_HASH_DL, filename=_DL_NAME, changes="062A none → download")
-    ]
-    assert observability.node_ids == [_NODE_ID]
+    assert dispatch.events == [_decisions(_HASH_DL, filename=_DL_NAME, changes=[_DL_DECIDED])]
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD]
 
 
@@ -192,7 +234,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = await _record(
         _HASH_MULTI,
         filename=_MULTI_NAME,
@@ -200,7 +242,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 2
@@ -210,20 +252,9 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
         {"target_id": "062A", "rule_name": "numero_nu_confirmed", "tier": "download"},
         {"target_id": "062B", "rule_name": "numero_nu_confirmed", "tier": "download"},
     ]
-    assert observability.logger.lines == [
-        _decisions_line(
-            _HASH_MULTI, filename=_MULTI_NAME, changes="062A none → download, 062B none → download"
-        )
+    assert dispatch.events == [
+        _decisions(_HASH_MULTI, filename=_MULTI_NAME, changes=_MULTI_DECIDED)
     ]
-    [(_, notification)] = observability.notifications
-    assert isinstance(notification, TierRise)
-    assert (notification.tier, notification.target_titles) == (
-        DecisionTier.DOWNLOAD,
-        (
-            TargetTitle(target_id=TargetId("062A"), title=_TITLE_A),
-            TargetTitle(target_id=TargetId("062B"), title=_TITLE_B),
-        ),
-    )
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD, WakeSubject.DOWNLOAD]
     again = await _record(
         _HASH_MULTI,
@@ -232,7 +263,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert again == 0
@@ -252,7 +283,7 @@ async def test_a_refused_second_decision_writes_none_and_the_next_judgement_redo
         "CREATE TRIGGER refuse_062b BEFORE INSERT ON match_decisions WHEN NEW.target_id = '062B'"
         " BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
     )
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     with pytest.raises(StoreError, match="injected failure"):
         await _record(
             _HASH_MULTI,
@@ -261,11 +292,11 @@ async def test_a_refused_second_decision_writes_none_and_the_next_judgement_redo
             decision_store=decision_store,
             engine=engine,
             waker=waker,
-            observability=observability,
+            dispatch=dispatch,
             wall_clock=wall_clock,
         )
     assert decision_store.read_latest_decisions(_key(_HASH_MULTI)) == {}
-    assert (observability.logger.lines, waker.woken_subjects) == ([], [])
+    assert (dispatch.events, waker.woken_subjects) == ([], [])
     catalog_connection.execute("DROP TRIGGER refuse_062b")
     written = await _record(
         _HASH_MULTI,
@@ -274,16 +305,13 @@ async def test_a_refused_second_decision_writes_none_and_the_next_judgement_redo
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 2
-    assert observability.logger.lines == [
-        _decisions_line(
-            _HASH_MULTI, filename=_MULTI_NAME, changes="062A none → download, 062B none → download"
-        )
+    assert dispatch.events == [
+        _decisions(_HASH_MULTI, filename=_MULTI_NAME, changes=_MULTI_DECIDED)
     ]
-    assert observability.node_ids == [_NODE_ID]
 
 
 @pytest.mark.asyncio
@@ -295,7 +323,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     await _record(
         _HASH_DL,
         filename=_NOTIFY_NAME,
@@ -303,7 +331,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     written = await _record(
@@ -313,7 +341,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -322,9 +350,18 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
         for decision in rows(catalog_connection, sql="SELECT tier FROM match_decisions ORDER BY id")
     ]
     assert tiers == ["notify", "download"]
-    assert observability.logger.lines == [
-        _decisions_line(_HASH_DL, filename=_NOTIFY_NAME, changes="062A none → notify"),
-        _decisions_line(_HASH_DL, filename=_NOTIFY_NAME, changes="062A notify → download"),
+    notify = _title_review("062A")
+    assert dispatch.events == [
+        _decisions(
+            _HASH_DL,
+            filename=_NOTIFY_NAME,
+            changes=[_change("062A", title=_TITLE_A, previous=None, new=notify)],
+        ),
+        _decisions(
+            _HASH_DL,
+            filename=_NOTIFY_NAME,
+            changes=[_change("062A", title=_TITLE_A, previous=notify, new=_ID_SEGMENT_DOWNLOAD)],
+        ),
     ]
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD]
 
@@ -338,7 +375,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     first = await _record(
         _HASH_CAT,
         filename=_CAT_NAME,
@@ -346,7 +383,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     second = await _record(
@@ -356,12 +393,12 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert (first, second) == (1, 0)
     assert count_decisions(catalog_connection) == 1
-    assert len(observability.logger.lines) == 1
+    assert len(dispatch.events) == 1
     assert waker.woken_subjects == []
 
 
@@ -388,7 +425,7 @@ async def test_a_target_no_name_supports_is_retracted_without_nudge(
         decided_at=wall_clock.now(),
         node_id=NodeId("seed-node"),
     )
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = await _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
@@ -396,7 +433,7 @@ async def test_a_target_no_name_supports_is_retracted_without_nudge(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -404,10 +441,9 @@ async def test_a_target_no_name_supports_is_retracted_without_nudge(
         TargetId("062A"): Retraction(target_id=TargetId("062A"))
     }
     assert decision_node_ids(catalog_connection) == {"seed-node", _NODE_ID}
-    assert observability.logger.lines == [
-        _decisions_line(_HASH_CAT, filename=_DISCARD_NAME, changes="062A notify → retracted")
+    assert dispatch.events == [
+        _decisions(_HASH_CAT, filename=_DISCARD_NAME, changes=[_retracted("062A", title=_TITLE_A)])
     ]
-    assert observability.notifications == []
     assert waker.woken_subjects == []
 
 
@@ -438,7 +474,7 @@ async def test_every_unsupported_target_is_retracted(
         target_id=TargetId("062B"),
         decided_at=wall_clock.now(),
     )
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = await _record(
         _HASH_MULTI,
         filename=_DISCARD_NAME,
@@ -446,7 +482,7 @@ async def test_every_unsupported_target_is_retracted(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 2
@@ -454,11 +490,11 @@ async def test_every_unsupported_target_is_retracted(
         TargetId("062A"): Retraction(target_id=TargetId("062A")),
         TargetId("062B"): Retraction(target_id=TargetId("062B")),
     }
-    assert observability.logger.lines == [
-        _decisions_line(
+    assert dispatch.events == [
+        _decisions(
             _HASH_MULTI,
             filename=_DISCARD_NAME,
-            changes="062A notify → retracted, 062B notify → retracted",
+            changes=[_retracted("062A", title=_TITLE_A), _retracted("062B", title=_TITLE_B)],
         )
     ]
 
@@ -491,7 +527,7 @@ async def test_already_retracted_then_none_is_a_no_op(
             )
         ]
     )
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = await _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
@@ -499,11 +535,11 @@ async def test_already_retracted_then_none_is_a_no_op(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 0
-    assert observability.logger.lines == []
+    assert dispatch.events == []
 
 
 @pytest.mark.asyncio
@@ -515,7 +551,7 @@ async def test_never_matched_then_none_is_a_no_op(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = await _record(
         _HASH_NEVER,
         filename=_DISCARD_NAME,
@@ -523,12 +559,12 @@ async def test_never_matched_then_none_is_a_no_op(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 0
     assert count_decisions(catalog_connection) == 0
-    assert observability.logger.lines == []
+    assert dispatch.events == []
     assert waker.woken_subjects == []
 
 
@@ -540,7 +576,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = await _record(
         _HASH_CAT,
         filename=_CAT_NAME,
@@ -548,7 +584,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -564,7 +600,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
     wall_clock: FakeWallClock,
 ) -> None:
     # Regression (spec amuleapi-migration §8.4): names of one hash used to alternate verdicts.
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = [
         await _record(
             _HASH_DL,
@@ -573,7 +609,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
             decision_store=decision_store,
             engine=engine,
             waker=waker,
-            observability=observability,
+            dispatch=dispatch,
             wall_clock=wall_clock,
         )
         for name in (_DL_NAME, _DISCARD_NAME, _DL_NAME, _DISCARD_NAME)
@@ -590,7 +626,7 @@ async def test_a_weaker_name_seen_again_does_not_downgrade_the_verdict(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = [
         await _record(
             _HASH_DL,
@@ -599,7 +635,7 @@ async def test_a_weaker_name_seen_again_does_not_downgrade_the_verdict(
             decision_store=decision_store,
             engine=engine,
             waker=waker,
-            observability=observability,
+            dispatch=dispatch,
             wall_clock=wall_clock,
         )
         for name in (_NOTIFY_NAME, _DL_NAME, _NOTIFY_NAME, _DL_NAME)
@@ -626,7 +662,7 @@ async def test_the_event_names_the_file_by_its_most_sourced_name(
             node_id=_NODE_ID,
         )
     )
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     await _record(
         _HASH_DL,
         filename=_NOTIFY_NAME,
@@ -634,12 +670,10 @@ async def test_the_event_names_the_file_by_its_most_sourced_name(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
-    assert observability.logger.lines == [
-        _decisions_line(_HASH_DL, filename=_DL_NAME, changes="062A none → download")
-    ]
+    assert dispatch.events == [_decisions(_HASH_DL, filename=_DL_NAME, changes=[_DL_DECIDED])]
 
 
 @pytest.mark.asyncio
@@ -660,7 +694,7 @@ async def test_a_target_gone_from_the_targets_is_retracted(
     _seed_decision(
         decision_store, native_id=_HASH_CAT, target_id=TargetId("999Z"), decided_at=wall_clock.now()
     )
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     await _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
@@ -668,11 +702,12 @@ async def test_a_target_gone_from_the_targets_is_retracted(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
-    assert observability.logger.lines == [
-        _decisions_line(_HASH_CAT, filename=_DISCARD_NAME, changes="999Z notify → retracted")
+    # The target gone, its change carries no title.
+    assert dispatch.events == [
+        _decisions(_HASH_CAT, filename=_DISCARD_NAME, changes=[_retracted("999Z", title="")])
     ]
 
 
@@ -690,13 +725,13 @@ async def test_a_file_never_observed_raises_naming_it_before_any_write(
     _seed_decision(
         decision_store, native_id=_HASH_CAT, target_id=TargetId("062A"), decided_at=wall_clock.now()
     )
-    observability, waker = ObservabilityOverFakes(), FakeWaker()
+    dispatch, waker = FakeEventDispatch(), FakeWaker()
     judge = _file_judge(
         observation_store,
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
     with pytest.raises(RuntimeError, match=_HASH_CAT):
@@ -705,7 +740,7 @@ async def test_a_file_never_observed_raises_naming_it_before_any_write(
             base_candidate=_reported_file(_HASH_CAT, filename=_DISCARD_NAME).to_candidate(),
         )
     assert count_decisions(catalog_connection) == 1
-    assert observability.logger.lines == []
+    assert dispatch.events == []
 
 
 @pytest.mark.asyncio
@@ -733,7 +768,7 @@ async def test_each_row_carries_the_instant_read_right_before_its_write(
         decision_store=decision_store,
         engine=engine,
         waker=FakeWaker(),
-        observability=ObservabilityOverFakes(),
+        dispatch=FakeEventDispatch(),
         wall_clock=FakeTickingWallClock(FakeTime(start)),
     )
     await judge.rejudge(
@@ -769,8 +804,8 @@ async def test_nothing_is_awaited_between_a_decision_s_write_and_its_notificatio
     wall_clock: FakeWallClock,
 ) -> None:
     # The next judgement sees no change, so a turn cut between the two would lose it for good.
-    observability = ObservabilityOverFakes()
-    observability.watch_for_a_suspension()
+    dispatch = FakeEventDispatch()
+    dispatch.watch_for_a_suspension()
 
     await _record(
         _HASH_DL,
@@ -779,9 +814,9 @@ async def test_nothing_is_awaited_between_a_decision_s_write_and_its_notificatio
         decision_store=decision_store,
         engine=engine,
         waker=FakeWaker(),
-        observability=observability,
+        dispatch=dispatch,
         wall_clock=wall_clock,
     )
 
     assert count_decisions(catalog_connection) == 1
-    assert observability.suspended_before_each_leave == [False]
+    assert dispatch.suspended_before_each_event == [False]

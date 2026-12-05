@@ -9,7 +9,7 @@ from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDow
 from p2pwatch.application.ports.driven.tracked_download_writer import TrackedDownloadWriter
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.download.states import DownloadState, FailureReason
 from p2pwatch.domain.download.status import DownloadStatus
 from p2pwatch.domain.file_key import FileKey
@@ -32,7 +32,7 @@ class DownloadTracker:
         lost_after: timedelta,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
@@ -42,7 +42,7 @@ class DownloadTracker:
         self._lost_after = lost_after
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._node_id = node_id
         self._logger = logger
         # Each queued or downloading download's instant from which it counts as lost.
@@ -129,7 +129,7 @@ class DownloadTracker:
         """
         self._tracked_download_writer.set_completed(file, completed_at=self._wall_clock.now())
         states[file] = DownloadState.COMPLETED
-        await self._observability_dispatcher.dispatch(
+        await self._dispatch(
             DownloadCompleted(
                 file=file,
                 filename=self._download_labeler.best_filename(file),

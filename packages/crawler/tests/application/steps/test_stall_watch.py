@@ -10,12 +10,15 @@ import pytest
 from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
-from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
-from p2pwatch.domain.observability.severity import Severity
+from p2pwatch.domain.observability.events import (
+    Event,
+    ProgressStalledAlert,
+    ProgressStalledAlertEnded,
+)
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
 from tests.fakes.adapters.driven.fake_time import FakeTime
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 pytestmark = pytest.mark.asyncio
 
@@ -23,25 +26,13 @@ _AMULED = ClientName("amuled")
 _NODE_ID = NodeId("n1")
 _ED2K = WatchedCrawl(client_name=_AMULED, channel=Channel("ed2k"))
 _KAD = WatchedCrawl(client_name=_AMULED, channel=Channel("kad"))
-_KAD_STALLED = RelayedLogLine(
-    message="search stalled on amuled kad for 15 min",
-    detail="cause: see the other alerts or the log",
-    severity=Severity.WARNING,
-    node_id=_NODE_ID,
-)
-_KAD_MOVING_AGAIN = RelayedLogLine(
-    message="search on amuled kad moving again", severity=Severity.INFO, node_id=_NODE_ID
-)
+_KAD_STALLED = ProgressStalledAlert(function=_KAD, stalled_for_seconds=900.0, node_id=_NODE_ID)
+_KAD_MOVING_AGAIN = ProgressStalledAlertEnded(function=_KAD, node_id=_NODE_ID)
 _DOWNLOADS = WatchedDownloads(client_name=_AMULED)
-_DOWNLOADS_STALLED = RelayedLogLine(
-    message="downloads stalled on amuled for 15 min",
-    detail="cause: see the other alerts or the log",
-    severity=Severity.WARNING,
-    node_id=_NODE_ID,
+_DOWNLOADS_STALLED = ProgressStalledAlert(
+    function=_DOWNLOADS, stalled_for_seconds=900.0, node_id=_NODE_ID
 )
-_DOWNLOADS_MOVING_AGAIN = RelayedLogLine(
-    message="downloads on amuled moving again", severity=Severity.INFO, node_id=_NODE_ID
-)
+_DOWNLOADS_MOVING_AGAIN = ProgressStalledAlertEnded(function=_DOWNLOADS, node_id=_NODE_ID)
 
 
 class _Watch:
@@ -56,12 +47,12 @@ class _Watch:
     ) -> None:
         self.time = FakeTime()
         self._progress = FunctionProgress(monotonic_clock=self.time.monotonic)
-        self._observability = ObservabilityOverFakes()
+        self._dispatch = FakeEventDispatch()
         self.watch = StallWatch(
             client_name=_AMULED,
             watched=[_ED2K, _KAD, _DOWNLOADS],
             function_progress=self._progress,
-            node_health=build_node_health(observability_dispatcher=self._observability.dispatcher),
+            node_health=build_node_health(dispatch=self._dispatch),
             monotonic_clock=self.time.monotonic,
             node_id=_NODE_ID,
             look_interval=look_interval,
@@ -70,10 +61,10 @@ class _Watch:
 
     async def alerts_over(
         self, *, minutes: int, moving_from: Mapping[WatchedFunction, int]
-    ) -> list[tuple[int, Notification]]:
-        """Each alert and the minute it is sent at, over the watch's turns for ``minutes``, each
-        function of ``moving_from`` progressing before each turn from its minute on."""
-        start, alerts = self.time.monotonic.now(), list[tuple[int, Notification]]()
+    ) -> list[tuple[int, Event]]:
+        """Each alert and the minute it is dispatched at, over the watch's turns for ``minutes``,
+        each function of ``moving_from`` progressing before each turn from its minute on."""
+        start, alerts = self.time.monotonic.now(), list[tuple[int, Event]]()
         while True:
             await self.watch.wait_for_next_turn()
             elapsed = self.time.monotonic.now() - start
@@ -83,9 +74,9 @@ class _Watch:
             for function, from_minute in moving_from.items():
                 if minute >= from_minute:
                     self._progress.record_progress(function)
-            sent = len(self._observability.notifications)
+            dispatched = len(self._dispatch.events)
             await self.watch.run_once()
-            alerts += [(minute, alert) for _, alert in self._observability.notifications[sent:]]
+            alerts += [(minute, alert) for alert in self._dispatch.events[dispatched:]]
 
 
 async def test_kad_searches_never_completing_alert_at_15_min_once_until_one_completes() -> None:
@@ -113,7 +104,7 @@ async def test_a_stall_delay_of_2_min_alerts_kad_at_2_min_looked_at_every_2_s() 
     alerts = await watch.alerts_over(minutes=3, moving_from={_ED2K: 0, _KAD: 3, _DOWNLOADS: 0})
 
     assert alerts == [
-        (2, dataclasses.replace(_KAD_STALLED, message="search stalled on amuled kad for 2 min")),
+        (2, dataclasses.replace(_KAD_STALLED, stalled_for_seconds=120.0)),
         (3, _KAD_MOVING_AGAIN),
     ]
     assert set(watch.time.sleeps) == {timedelta(seconds=2)}

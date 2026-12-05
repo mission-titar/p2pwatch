@@ -554,7 +554,9 @@ works` and `unknown to healthy`.
 - A work's bugs alert and its remedy: restart the node, report the bug (critique C6).
 - No crawler restart on a lost function; the webui relaunched in the process.
 - "node online"'s second line; a crash or a watchdog exit told by the log and `docker compose ps` alone.
-- The two `health` settings and the poll interval's bound (`settings.md`, written by block 120).
+- The two `health` settings and the poll interval's bound (`settings.md`, written by block 120); in
+  `migration-4x.md`, a 4.x config whose poll interval is 300 s or more now refused. (Corrected: the migration guide's
+  line added, found by block 120.)
 - A second operations service, or an outside watch of `/health`, so that a failing service does not leave the node
   mute (critique A3).
 - Several alerts per outage, without the "four at most" (critique A5).

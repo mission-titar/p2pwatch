@@ -8,14 +8,20 @@ from collections.abc import Mapping
 
 import pytest
 
+from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender, empty_the_outbox
+from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.events import TargetTitle
+from p2pwatch.domain.observability.events import (
+    SendsFailedAlert,
+    SendsFailedAlertEnded,
+    TargetTitle,
+)
 from p2pwatch.domain.observability.notification import CompletedDownload, RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import (
     NotificationRefusedError,
@@ -23,6 +29,7 @@ from p2pwatch.domain.observability.notification_sends import (
     notification_service_dependencies,
 )
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from p2pwatch.domain.observability.policy import plan_observability
 from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_hanging_notifier import FakeHangingNotifier
 from tests.fakes.adapters.driven.fake_held_notifier import FakeHeldNotifier
@@ -30,8 +37,8 @@ from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 pytestmark = pytest.mark.asyncio
 
@@ -73,31 +80,22 @@ def _sender(
 
 
 def _sender_over(
-    observability: ObservabilityOverFakes,
+    outbox: NotificationOutbox,
     *,
     notifier: Notifier,
     service: NotificationService,
     node_health: NodeHealth,
     service_parts: Mapping[NotificationService, ExternalDependency],
 ) -> NotificationSender:
-    """A sender over ``observability``'s outbox, whose alerts ``node_health`` dispatches."""
+    """A sender over ``outbox``, whose alerts ``node_health`` dispatches."""
     return NotificationSender(
         service=service,
-        outbox=observability.outbox,
+        outbox=outbox,
         notifier=notifier,
         notification_timeout_seconds=5.0,
         node_health=node_health,
         service_dependencies=service_parts,
         logger=FakeLogger(),
-    )
-
-
-def _refusal_alert(service: NotificationService) -> RelayedLogLine:
-    return RelayedLogLine(
-        message=f"{service} does not take our notifications",
-        detail="impact: the notifications sent to it are lost",
-        severity=Severity.WARNING,
-        node_id=_NODE_ID,
     )
 
 
@@ -284,12 +282,19 @@ async def test_emptying_the_outbox_sends_each_service_s_at_once_a_held_send_hold
 
 
 async def test_emptying_the_outbox_sends_what_a_send_left_for_a_service_already_emptied() -> None:
-    observability, notifier = ObservabilityOverFakes(), FakeNotifier(refusing=[_COMMUNITY])
-    node_health = build_node_health(observability_dispatcher=observability.dispatcher)
+    outbox, notifier = _empty_outbox(), FakeNotifier(refusing=[_COMMUNITY])
+    # As the composition wires it: the alert a send opens is left in the outbox it sends from.
+    dispatcher = ObservabilityDispatcher(
+        logger=FakeLogger(),
+        node_metric_writer=InMemoryNodeMetricStore(),
+        leave_notification=outbox.leave,
+        services=ONE_SERVICE_PER_AUDIENCE,
+    )
+    node_health = build_node_health(dispatch=dispatcher.dispatch)
     parts = notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID)
     senders = [
         _sender_over(
-            observability,
+            outbox,
             notifier=notifier,
             service=service,
             node_health=node_health,
@@ -298,12 +303,13 @@ async def test_emptying_the_outbox_sends_what_a_send_left_for_a_service_already_
         for service in (_OPERATIONS, _COMMUNITY)
     ]
     for _ in range(3):
-        observability.outbox.leave(_COMPLETED, services=[_COMMUNITY])
+        outbox.leave(_COMPLETED, services=[_COMMUNITY])
 
     await empty_the_outbox(senders)
 
     # The third community send refused opens its alert, once the operations' had none.
-    assert notifier.calls == [(Audience.OPERATIONS, _refusal_alert(_COMMUNITY))]
+    refusal = SendsFailedAlert(service=_COMMUNITY, node_id=_NODE_ID)
+    assert notifier.calls == [(Audience.OPERATIONS, plan_observability(refusal).notification)]
 
 
 async def test_two_services_one_refusing_the_other_sent_once_the_refused_tried_once() -> None:
@@ -327,15 +333,13 @@ async def test_two_services_one_refusing_the_other_sent_once_the_refused_tried_o
     assert (outbox.oldest(refused), outbox.oldest(taking)) == (None, None)
 
 
-async def test_a_community_service_refusing_is_alerted_through_the_operations_one_then_ended() -> (
-    None
-):
-    observability = ObservabilityOverFakes()
-    node_health = build_node_health(observability_dispatcher=observability.dispatcher)
+async def test_a_community_service_refusing_is_alerted_then_ended() -> None:
+    outbox, dispatch = _empty_outbox(), FakeEventDispatch()
+    node_health = build_node_health(dispatch=dispatch)
     parts = notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID)
     refusing, taking = (
         _sender_over(
-            observability,
+            outbox,
             notifier=notifier,
             service=_COMMUNITY,
             node_health=node_health,
@@ -345,57 +349,46 @@ async def test_a_community_service_refusing_is_alerted_through_the_operations_on
     )
     for sender, sends in ((refusing, 3), (taking, 9)):
         for _ in range(sends):
-            observability.outbox.leave(_COMPLETED, services=[_COMMUNITY])
+            outbox.leave(_COMPLETED, services=[_COMMUNITY])
         await sender.send_what_is_left()
 
-    taking_again = RelayedLogLine(
-        message="fake community takes our notifications again",
-        severity=Severity.INFO,
-        node_id=_NODE_ID,
-    )
-    assert observability.notifications == [
-        (Audience.OPERATIONS, _refusal_alert(_COMMUNITY)),
-        (Audience.OPERATIONS, taking_again),
+    assert dispatch.events == [
+        SendsFailedAlert(service=_COMMUNITY, node_id=_NODE_ID),
+        SendsFailedAlertEnded(service=_COMMUNITY, node_id=_NODE_ID),
     ]
 
 
-async def test_two_operations_services_one_refusing_its_alert_is_left_for_the_other_alone() -> None:
+async def test_two_operations_services_one_refusing_its_alert_names_it() -> None:
     refused = NotificationService(scheme="discord", audience=Audience.OPERATIONS)
     taking = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS)
-    observability = ObservabilityOverFakes((refused, taking))
+    outbox, dispatch = _empty_outbox(), FakeEventDispatch()
     sender = _sender_over(
-        observability,
+        outbox,
         notifier=FakeNotifier((refused, taking), refusing=[refused]),
         service=refused,
-        node_health=build_node_health(observability_dispatcher=observability.dispatcher),
+        node_health=build_node_health(dispatch=dispatch),
         service_parts=notification_service_dependencies((refused, taking), node_id=_NODE_ID),
     )
     for _ in range(3):
-        observability.outbox.leave(_ONLINE, services=[refused])
+        outbox.leave(_ONLINE, services=[refused])
 
-    for _ in range(3):  # one turn per send, so that an alert left for it stays left
+    for _ in range(3):
         await sender.run_once()
 
-    left = PendingNotification(notification=_refusal_alert(refused), service=taking)
-    assert (observability.outbox.oldest(refused), observability.outbox.oldest(taking)) == (
-        None,
-        left,
-    )
+    assert dispatch.events == [SendsFailedAlert(service=refused, node_id=_NODE_ID)]
 
 
-async def test_the_one_operations_service_refusing_every_send_is_alerted_in_the_log_alone() -> None:
-    observability, health_logger = ObservabilityOverFakes(), FakeLogger()
+async def test_the_one_operations_service_refusing_every_send_turns_its_part_failing() -> None:
+    outbox, dispatch, health_logger = _empty_outbox(), FakeEventDispatch(), FakeLogger()
     sender = _sender_over(
-        observability,
+        outbox,
         notifier=FakeNotifier(refusing=[_OPERATIONS]),
         service=_OPERATIONS,
-        node_health=build_node_health(
-            observability_dispatcher=observability.dispatcher, logger=health_logger
-        ),
+        node_health=build_node_health(dispatch=dispatch, logger=health_logger),
         service_parts=notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID),
     )
     for _ in range(3):
-        observability.outbox.leave(_ONLINE, services=[_OPERATIONS])
+        outbox.leave(_ONLINE, services=[_OPERATIONS])
 
     await sender.send_what_is_left()
 
@@ -404,8 +397,5 @@ async def test_the_one_operations_service_refusing_every_send_is_alerted_in_the_
             level="warning", message="notifier fake operations, sends failed: healthy to failing"
         ),
     ]
-    refusal = _refusal_alert(_OPERATIONS)
-    assert observability.logger.lines == [
-        LoggedLine(level="warning", message=f"{refusal.message}: {refusal.detail}")
-    ]
-    assert (observability.notifications, observability.outbox.oldest(_OPERATIONS)) == ([], None)
+    assert dispatch.events == [SendsFailedAlert(service=_OPERATIONS, node_id=_NODE_ID)]
+    assert outbox.oldest(_OPERATIONS) is None
