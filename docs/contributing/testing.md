@@ -271,8 +271,9 @@ sollicitée). Six choses :
 
 1. `docker compose build` réussit (les deux images se construisent) ;
 2. les deux conteneurs tournent et deviennent **`healthy`** (amuleapi répond ; la webui du cœur
-   répond `200` à `/health`), le cœur joint amuleapi à `ed2k:4711`, sa webui répond depuis `ed2k`
-   et son tableau de bord montre une lecture
+   répond `200` à `/health`, avant que l'alerte du canal eD2k, sans serveur, ne le fasse passer à
+   `503` quelques minutes plus tard), le cœur joint amuleapi à `ed2k:4711`, sa webui répond depuis `ed2k`
+   (`/metrics`) et son tableau de bord montre une lecture
    d'`amuled` (interrogés via `docker compose exec`, donc aucun port hôte n'est nécessaire), et
    `data/catalog.db` appartient à `PUID`, lu dans le conteneur ;
 3. le port-sync reste arrêté sans `PORT_SYNC` (`false false false` pour `up`, `wantedup` et
