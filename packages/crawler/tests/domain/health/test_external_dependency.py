@@ -6,10 +6,10 @@ from p2pwatch.domain.health.external_dependency import (
 from p2pwatch.domain.health.health_rule import HealthRule, HealthState
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.observability.events import (
-    ClientPasswordAcceptedAgain,
-    ClientPasswordRefused,
-    ClientReachableAgain,
-    ClientUnreachableLasting,
+    ClientPasswordRefusedAlert,
+    ClientPasswordRefusedAlertEnded,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
 )
 
 _UNREACHABLE = HealthRule(name="unreachable", in_a_row=3)
@@ -20,17 +20,17 @@ _AMULED = ClientName("amuled")
 
 def _unreachable_alert(client_name: ClientName) -> HealthAlert:
     return HealthAlert(
-        when_failing=ClientUnreachableLasting(
+        when_failing=ClientUnreachableAlert(
             client_name=client_name, unreachable_for_seconds=120.0, node_id=_NODE_ID
         ),
-        when_healthy_again=ClientReachableAgain(client_name=client_name, node_id=_NODE_ID),
+        when_healthy_again=ClientUnreachableAlertEnded(client_name=client_name, node_id=_NODE_ID),
     )
 
 
 _UNREACHABLE_ALERT = _unreachable_alert(_AMULED)
 _PASSWORD_ALERT = HealthAlert(
-    when_failing=ClientPasswordRefused(client_name=_AMULED, node_id=_NODE_ID),
-    when_healthy_again=ClientPasswordAcceptedAgain(client_name=_AMULED, node_id=_NODE_ID),
+    when_failing=ClientPasswordRefusedAlert(client_name=_AMULED, node_id=_NODE_ID),
+    when_healthy_again=ClientPasswordRefusedAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
 )
 
 

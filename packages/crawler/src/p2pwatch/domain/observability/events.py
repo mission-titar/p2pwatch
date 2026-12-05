@@ -99,7 +99,7 @@ class ChannelStatusSampled:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ChannelDegraded:
+class ChannelNotConnectedAlert:
     # A channel off its network for ``degraded_for_seconds``: emitted once until it is back on it.
     client_name: ClientName
     channel: Channel
@@ -108,14 +108,14 @@ class ChannelDegraded:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ChannelRecovered:
+class ChannelNotConnectedAlertEnded:
     client_name: ClientName
     channel: Channel
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
-class SearchesRefused:
+class ChannelSearchesFailedAlert:
     # A channel's network refusing our searches, such as eD2k off its network: once, until accepted.
     client_name: ClientName
     channel: Channel
@@ -123,14 +123,14 @@ class SearchesRefused:
 
 
 @dataclass(kw_only=True, frozen=True)
-class SearchesAcceptedAgain:
+class ChannelSearchesFailedAlertEnded:
     client_name: ClientName
     channel: Channel
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
-class ClientUnreachableLasting:
+class ClientUnreachableAlert:
     # No answer from the client's API for ``unreachable_for_seconds``: once, until reachable again.
     client_name: ClientName
     unreachable_for_seconds: float
@@ -138,20 +138,20 @@ class ClientUnreachableLasting:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ClientReachableAgain:
+class ClientUnreachableAlertEnded:
     client_name: ClientName
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
-class ClientPasswordRefused:
+class ClientPasswordRefusedAlert:
     # The client's API refused our password: once, until it accepts it again.
     client_name: ClientName
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
-class ClientPasswordAcceptedAgain:
+class ClientPasswordRefusedAlertEnded:
     client_name: ClientName
     node_id: NodeId
 
@@ -162,7 +162,7 @@ class FreeSpaceSampled:
 
 
 @dataclass(kw_only=True, frozen=True)
-class DiskSpaceLow:
+class DiskSpaceLowAlert:
     # Sent once per dip: when the disk's health rule turns failing, until above its floor again.
     client_name: ClientName
     min_free_bytes: int
@@ -170,7 +170,7 @@ class DiskSpaceLow:
 
 
 @dataclass(kw_only=True, frozen=True)
-class DiskSpaceSufficientAgain:
+class DiskSpaceLowAlertEnded:
     client_name: ClientName
     node_id: NodeId
 
@@ -187,14 +187,14 @@ class NotificationsSavedAgain:
 
 
 @dataclass(kw_only=True, frozen=True)
-class NotificationServiceSendsFailing:
+class ServiceSendsFailedAlert:
     # A service refusing our sends, such as "discord community": told through the others.
     service: NotificationService
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
-class NotificationServiceSendsPassingAgain:
+class ServiceSendsFailedAlertEnded:
     service: NotificationService
     node_id: NodeId
 
@@ -224,7 +224,7 @@ class WorksHealthyAgain:
 
 
 @dataclass(kw_only=True, frozen=True)
-class FunctionStalled:
+class ProgressStalledAlert:
     # A watched function, such as the crawl on amuled's kad, without progress for that long.
     function: WatchedFunction
     stalled_for_seconds: float
@@ -232,7 +232,7 @@ class FunctionStalled:
 
 
 @dataclass(kw_only=True, frozen=True)
-class FunctionMovingAgain:
+class ProgressStalledAlertEnded:
     function: WatchedFunction
     node_id: NodeId
 
@@ -291,26 +291,26 @@ type Event = (
     | DownloadCompleted
     | DownloadRejected
     | ChannelStatusSampled
-    | ChannelDegraded
-    | ChannelRecovered
-    | SearchesRefused
-    | SearchesAcceptedAgain
-    | ClientUnreachableLasting
-    | ClientReachableAgain
-    | ClientPasswordRefused
-    | ClientPasswordAcceptedAgain
+    | ChannelNotConnectedAlert
+    | ChannelNotConnectedAlertEnded
+    | ChannelSearchesFailedAlert
+    | ChannelSearchesFailedAlertEnded
+    | ClientUnreachableAlert
+    | ClientUnreachableAlertEnded
+    | ClientPasswordRefusedAlert
+    | ClientPasswordRefusedAlertEnded
     | FreeSpaceSampled
-    | DiskSpaceLow
-    | DiskSpaceSufficientAgain
+    | DiskSpaceLowAlert
+    | DiskSpaceLowAlertEnded
     | NotificationsNotSaved
     | NotificationsSavedAgain
-    | NotificationServiceSendsFailing
-    | NotificationServiceSendsPassingAgain
+    | ServiceSendsFailedAlert
+    | ServiceSendsFailedAlertEnded
     | CrawlerFunctionLost
     | WorksStillFailing
     | WorksHealthyAgain
-    | FunctionStalled
-    | FunctionMovingAgain
+    | ProgressStalledAlert
+    | ProgressStalledAlertEnded
     | SourceFirstUseful
     | SourceReappeared
     | CrawlerStarted

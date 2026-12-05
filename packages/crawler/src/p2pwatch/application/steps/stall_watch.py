@@ -9,7 +9,7 @@ from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import ClientName, NodeId
-from p2pwatch.domain.observability.events import FunctionMovingAgain, FunctionStalled
+from p2pwatch.domain.observability.events import ProgressStalledAlert, ProgressStalledAlertEnded
 from p2pwatch.domain.status_reading import STATUS_PERIOD
 from p2pwatch.domain.watched_function import STALL_AFTER, WatchedFunction
 
@@ -59,10 +59,10 @@ class StallWatch(Work):
 
     def _stall_alert(self, function: WatchedFunction) -> HealthAlert:
         return HealthAlert(
-            when_failing=FunctionStalled(
+            when_failing=ProgressStalledAlert(
                 function=function,
                 stalled_for_seconds=STALL_AFTER.total_seconds(),
                 node_id=self._node_id,
             ),
-            when_healthy_again=FunctionMovingAgain(function=function, node_id=self._node_id),
+            when_healthy_again=ProgressStalledAlertEnded(function=function, node_id=self._node_id),
         )
