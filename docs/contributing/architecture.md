@@ -922,14 +922,14 @@ candidats écrits, les téléchargements démarrés. Un candidat sauté pour une
 différé faute d'espace, laisse le tour fait. `FunctionProgress`, construit une fois par client à
 côté de ses parties, garde le dernier progrès de chacune sur l'horloge monotone. `StallWatch`, un
 `Work` par client
-(`stall watch amuled`), regarde chaque minute : une fonction sans progrès depuis 15 minutes
-(`STALL_AFTER`), comptées depuis son dernier progrès ou depuis le premier regard, ouvre son alerte
-par `NodeHealth`, « search stalled on amuled kad for 15 min » ou « downloads stalled on amuled for 15
+(`stall watch amuled`), regarde chaque minute (`health.client_status_interval_seconds`) : une
+fonction sans progrès depuis 15 minutes (`health.no_progress_alert_after_seconds`), comptées depuis
+son dernier progrès ou depuis le premier regard, ouvre son alerte par `NodeHealth`, « search stalled on amuled kad for 15 min » ou « downloads stalled on amuled for 15
 min », puis « cause: see the other alerts or the log », et la finit au premier progrès, « search on
 amuled kad moving again » ou « downloads on amuled moving again ». Une panne envoie ainsi plusieurs
 alertes : amuled injoignable envoie la sienne à 2 minutes, puis une par fonction surveillée à 15.
-15 minutes dépassent deux fois l'attente la plus longue du backoff (2 x 390 s) : un canal refusé
-deux fois de suite n'alerte pas.
+La configuration refuse un délai sous deux fois l'attente la plus longue du backoff (2 x 390 s avec
+celui livré) : un canal refusé deux fois de suite n'alerte pas.
 
 ## 11. Invariants de conception (récapitulatif)
 

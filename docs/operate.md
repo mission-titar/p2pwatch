@@ -275,8 +275,9 @@ L'audience *operations* reçoit l'état du nœud, et rien d'autre :
 Une alerte part sur un état dégradé qui dure, quel que soit l'état d'avant, démarrage compris : un
 nœud qui démarre en Low-ID est signalé au bout de 5 minutes, et la fenêtre où Kad se croit derrière
 un pare-feu après chaque reconnexion ne l'est pas tant qu'elle dure moins de 5 minutes. Le retour
-n'est notifié que si l'alerte est partie. Ces durées sont fixes, et un redémarrage du crawler remet
-ces délais à zéro.
+n'est notifié que si l'alerte est partie. Ces durées suivent
+[la fréquence de lecture du statut](settings.md#la-fréquence-de-lecture-du-statut-damule), et un
+redémarrage du crawler remet ces délais à zéro.
 
 Les messages partent en markdown : Discord les affiche en embed, signé `p2pwatch - <node-id>` en
 ligne d'auteur, bleu pour une découverte (`🔎 Notify`, `📥 Download`) ou une source
