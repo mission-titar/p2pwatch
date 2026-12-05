@@ -1,10 +1,12 @@
-# Written for main before v5 lot 2 (fe691fbc): lot 2's opener and copier also take ticker, free_bytes, memory_releaser.
+# Repaired for v5 lot 4d, block 100: local.db at version 19, its fingerprint and outbox tables gone.
 """Opens v4.1.0-made databases with main's opener, then checks every value field by field.
 
-Usage: uv run python main_check.py <dbs_dir> (from packages/crawler of main).
+Usage: uv run python main_check.py <dbs_dir> (from packages/crawler of main), <dbs_dir> made by
+v4_create.py with v4.1.0's code.
 Expected values are computed here from the v4 rows, independently of main's SQL functions.
 """
 
+import ctypes
 import json
 import shutil
 import sqlite3
@@ -14,6 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from shutil import disk_usage
 
+from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
+from p2pwatch.adapters.driven.glibc_memory_releaser import GlibcMemoryReleaser
 from p2pwatch.adapters.driven.persistence_sqlite.errors import MigrationError
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
     SqliteDatabaseOpener,
@@ -23,9 +27,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import Sql
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_policy_fingerprint_store import (
-    SqlitePolicyFingerprintStore,
-)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     SqlitePreMigrationCopier,
 )
@@ -33,6 +34,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
     SqliteTrackedDownloadStore,
 )
 from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
+from p2pwatch.adapters.driven.threading_ticker import ThreadingTicker
 from p2pwatch.domain.file_key import FileKey, Network
 
 NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "https://mission-titar.github.io/p2pwatch/file")
@@ -72,8 +74,15 @@ def fold(raw: str, codec: str | None, file_type: str | None, complete: int) -> s
 
 
 def opener() -> SqliteDatabaseOpener:
+    ticker = ThreadingTicker(AsyncioMonotonicClock())
     return SqliteDatabaseOpener(
-        SqlitePreMigrationCopier(SystemWallClock(), free_bytes=lambda d: disk_usage(d).free)
+        SqlitePreMigrationCopier(
+            SystemWallClock(), ticker=ticker, free_bytes=lambda d: disk_usage(d).free
+        ),
+        ticker=ticker,
+        free_bytes=lambda d: disk_usage(d).free,
+        memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
+        is_shutdown_requested=lambda: False,
     )
 
 
@@ -96,7 +105,6 @@ def check_base(directory: Path, v4: Path) -> None:
     old_dec = rows(v4 / "catalog.db", "SELECT * FROM match_decisions ORDER BY id")
     old_runtime = {r["key"]: r["value"] for r in rows(v4 / "local.db", "SELECT * FROM node_runtime")}
     old_downloads = rows(v4 / "local.db", "SELECT * FROM downloads ORDER BY ed2k_hash")
-    old_backfill = rows(v4 / "local.db", "SELECT * FROM backfill_state")
 
     db_opener = opener()
     catalog = db_opener.open_catalog(directory / "catalog.db")
@@ -150,8 +158,6 @@ def check_base(directory: Path, v4: Path) -> None:
     check("node_identity node_id", node[0]["node_id"], old_runtime["node_id"])
     check("node_identity created_at_micros", node[0]["created_at_micros"],
           micros(old_runtime["created_at"]))
-    check("reevaluation_state", [tuple(r.values()) for r in local.execute("SELECT * FROM reevaluation_state")],
-          [(r["id"], r["policy_sha256"]) for r in old_backfill])
     new_downloads = {r["native_id"]: r for r in local.execute("SELECT * FROM downloads")}
     check("download count", len(new_downloads), len(old_downloads))
     for old in old_downloads:
@@ -170,7 +176,8 @@ def check_base(directory: Path, v4: Path) -> None:
             check(f"download {h} {column}", new[column], None)
     check("backoff_states", local.execute("SELECT COUNT(*) AS n FROM backoff_states").fetchone()["n"], 0)
     tables = {r["name"] for r in local.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    check("local tables", tables, {"node_identity", "reevaluation_state", "downloads", "backoff_states"})
+    check("local tables", tables, {"node_identity", "downloads", "backoff_states", "latest_search_starts"})
+    check("local user_version", local.execute("PRAGMA user_version").fetchone()["user_version"], 19)
     strict = {r["name"]: r["strict"] for r in catalog.execute("PRAGMA table_list") if r["schema"] == "main" and not r["name"].startswith("sqlite_")}
     check("catalog strict", set(strict.values()), {1})
     strict_local = {r["name"]: r["strict"] for r in local.execute("PRAGMA table_list") if r["schema"] == "main" and not r["name"].startswith("sqlite_")}
@@ -181,8 +188,6 @@ def check_base(directory: Path, v4: Path) -> None:
 
     # Through main's stores, as the crawler reads them.
     check("node id store", SqliteNodeIdStore(local).read_node_id(), old_runtime["node_id"])
-    check("fingerprint store", SqlitePolicyFingerprintStore(local).read_policy_fingerprint(),
-          old_backfill[0]["policy_sha256"])
     tracked = SqliteTrackedDownloadStore(local).read_tracked_states()
     check("tracked states", {k.native_id: v.value for k, v in tracked.items()},
           {r["ed2k_hash"]: r["state"] for r in old_downloads})

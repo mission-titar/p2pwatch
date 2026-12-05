@@ -1,3 +1,4 @@
+# Repaired for v5 lot 4d, block 100: local.db at version 19, its fingerprint and outbox tables gone.
 """Compares a 4.x data/ (catalog v5, local v5) with its 5.0 migration, read-only both sides.
 
 compare.py ORIGINAL_DATA MIGRATED_DATA
@@ -147,16 +148,13 @@ def compare_catalog(original: sqlite3.Connection, migrated: sqlite3.Connection) 
 
 
 def compare_local(original: sqlite3.Connection, migrated: sqlite3.Connection) -> None:
-    check("local user_version", migrated.execute("PRAGMA user_version").fetchone()[0] == 15)
+    check("local user_version", migrated.execute("PRAGMA user_version").fetchone()[0] == 19)
     check("local integrity_check", migrated.execute("PRAGMA integrity_check").fetchone()[0] == "ok")
     tables = {r["name"]: r["strict"] for r in migrated.execute("PRAGMA table_list") if r["schema"] == "main" and not r["name"].startswith("sqlite_")}
-    check("local tables", sorted(tables) == ["backoff_states", "downloads", "node_identity", "reevaluation_state"], tables)
+    check("local tables", sorted(tables) == ["backoff_states", "downloads", "latest_search_starts", "node_identity"], tables)
     runtime = {r["key"]: r["value"] for r in original.execute("SELECT * FROM node_runtime")}
     identity = migrated.execute("SELECT * FROM node_identity").fetchall()
     check("node_identity = node_runtime", [tuple(r) for r in identity] == [(1, runtime["node_id"], micros(runtime["created_at"]))])
-    orig_state = original.execute("SELECT policy_sha256 FROM backfill_state").fetchone()[0]
-    mig_state = migrated.execute("SELECT policy_fingerprint FROM reevaluation_state").fetchone()[0]
-    print(f"     reevaluation fingerprint unchanged since 4.x: {orig_state == mig_state}")
     print(f"     backoff_states rows: {migrated.execute('SELECT COUNT(*) FROM backoff_states').fetchone()[0]}")
 
     def opt(value):
