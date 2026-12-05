@@ -495,6 +495,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _relayed(
                 Severity.INFO,
                 message=f"🟢 node online (download {'on' if event.download_enabled else 'off'})",
+                detail="alerts reset",
                 node_id=event.node_id,
             )
         case ReevaluationReported():
