@@ -74,7 +74,7 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
-from p2pwatch.domain.observability.notification_service import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
 
@@ -101,7 +101,7 @@ class ObservabilityPlan:
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = ()
     notification: Notification | None = None
     # "discord community", which cannot carry its own refusals.
-    skipped_service_name: str | None = None
+    skipped_service: NotificationService | None = None
 
 
 def audience_of(notification: Notification) -> Audience:
@@ -173,7 +173,7 @@ def _relayed(
     detail: str | None = None,
     node_id: NodeId,
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = (),
-    skipped_service_name: str | None = None,
+    skipped_service: NotificationService | None = None,
 ) -> ObservabilityPlan:
     """An operations plan: its log line relayed under ``node_id``, its two lines joined."""
     return ObservabilityPlan(
@@ -183,7 +183,7 @@ def _relayed(
         notification=RelayedLogLine(
             message=message, detail=detail, severity=severity, node_id=node_id
         ),
-        skipped_service_name=skipped_service_name,
+        skipped_service=skipped_service,
     )
 
 
@@ -462,17 +462,17 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case NotificationServiceSendsFailing():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.service_name} refuses our notifications",
+                message=f"{event.service} refuses our notifications",
                 detail="impact: the notifications sent to it are lost",
                 node_id=event.node_id,
-                skipped_service_name=event.service_name,
+                skipped_service=event.service,
             )
         case NotificationServiceSendsPassingAgain():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.service_name} accepts our notifications again",
+                message=f"{event.service} accepts our notifications again",
                 node_id=event.node_id,
-                skipped_service_name=event.service_name,
+                skipped_service=event.service,
             )
         case WorksStillFailing():
             own = "its" if len(event.works) == 1 else "their"

@@ -779,7 +779,7 @@ nœud + notification, dont le genre donne l'audience COMMUNITY ou OPERATIONS) ;
 l'**étape** `ObservabilityDispatcher` (`application/steps/observability_dispatcher.py`) les applique.
 Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi
 (`NotificationOutbox`), une entrée par service de son audience, sauf celui que son plan saute
-(`skipped_service_name`, le service dont l'alerte dit les refus, §10.1). Chaque service a son
+(`skipped_service`, le service dont l'alerte dit les refus, §10.1). Chaque service a son
 travail du notifieur (`NotificationSender`, `notification sending discord community` dans le journal), qui
 envoie la plus ancienne de ce service à chaque tour, dans `notification_timeout_seconds`, puis la
 retire ; un envoi annulé garde son entrée. Un service qui ne répond plus ne retient ainsi que les

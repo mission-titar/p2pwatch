@@ -68,9 +68,7 @@ def notification_service_dependencies(
 def _service_dependency(service: NotificationService, *, node_id: NodeId) -> ExternalDependency:
     name = f"notifier {service}"
     alert = HealthAlert(
-        when_failing=NotificationServiceSendsFailing(service_name=str(service), node_id=node_id),
-        when_healthy_again=NotificationServiceSendsPassingAgain(
-            service_name=str(service), node_id=node_id
-        ),
+        when_failing=NotificationServiceSendsFailing(service=service, node_id=node_id),
+        when_healthy_again=NotificationServiceSendsPassingAgain(service=service, node_id=node_id),
     )
     return ExternalDependency(name=name, client_name=None, rules={SENDS_FAILED: alert})

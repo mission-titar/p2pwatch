@@ -220,9 +220,7 @@ async def test_a_notification_is_left_for_every_service_of_its_audience_but_the_
     left, slack = _Left(), NotificationService(scheme="slack", audience=Audience.OPERATIONS)
     dispatcher = _dispatcher(FakeNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, slack))
 
-    await dispatcher.dispatch(
-        ev.NotificationServiceSendsFailing(service_name="ntfy operations", node_id=_NODE_ID)
-    )
+    await dispatcher.dispatch(ev.NotificationServiceSendsFailing(service=_NTFY, node_id=_NODE_ID))
 
     assert [services for _, services in left.notifications] == [(slack,)]
 
@@ -234,7 +232,7 @@ async def test_two_alike_operations_services_the_second_refusing_alert_the_first
     dispatcher = _dispatcher(FakeNodeMetricStore(), left=left, services=(_NTFY, second_ntfy))
 
     await dispatcher.dispatch(
-        ev.NotificationServiceSendsFailing(service_name="ntfy operations 2", node_id=_NODE_ID)
+        ev.NotificationServiceSendsFailing(service=second_ntfy, node_id=_NODE_ID)
     )
 
     assert [services for _, services in left.notifications] == [(_NTFY,)]
