@@ -572,12 +572,16 @@ def test_a_rebuild_of_the_client_under_an_open_alert_neither_sends_it_again_nor_
     virtual_loop: VirtualLoop,
 ) -> None:
     kad_off = _status(kad=(False, None))
-    # The alert opens at the sixth reading, 300 s; three bugs in a row at 590 s rebuild the client
-    # a minute later.
+    # The alert opens at the sixth reading, 300 s; three bugs in a row at 590 s open their work's
+    # alert and rebuild the client a minute later.
     node = _RebuiltNode(virtual_loop, *[kad_off] * 30, three_bugs_at=590.0)
 
     node.run_for(650.0 + 7 * 60.0 + 1.0)  # eight readings after the rebuild, all off
 
     assert node.amule_client.built_at == [0.0, 650.0]
     notifications = node.observability.notifications
-    assert [notification for _, notification in notifications] == [_KAD_OFF]
+    bugs = _warning(
+        "search 'keroro' amuled kad: a bug at each of its last 3 turns",
+        detail="cause: a bug in p2pwatch, its trace in the log",
+    )
+    assert [notification for _, notification in notifications] == [_KAD_OFF, bugs]

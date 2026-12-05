@@ -25,7 +25,7 @@ from p2pwatch.domain.client_errors import ClientUnreachableError
 from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.identifiers import NodeId
-from p2pwatch.domain.observability.events import WorksStillFailing
+from p2pwatch.domain.observability.events import WorkBugsAlert, WorksStillFailing
 from p2pwatch.domain.observability.notification import RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import (
     local_database_dependency,
@@ -232,6 +232,14 @@ def _still_failing(work: str) -> tuple[str, str]:
     return f"client amuled: {work} still failing after 3 rebuilds", _A_BUG_OF_ITS_OWN
 
 
+def _bugs(work: str) -> tuple[str, str]:
+    """The alert of ``work``'s own bugs, which runs beside the rebuilds."""
+    return (
+        f"{work}: a bug at each of its last 3 turns",
+        "cause: a bug in p2pwatch, its trace in the log",
+    )
+
+
 def _one_search(turns: _Turns, *, bugs: _Bugs = _always) -> _ClientWorks:
     """One search over each build, meeting a bug at each turn ``bugs`` names."""
 
@@ -318,7 +326,8 @@ def test_a_bug_at_every_turn_of_one_of_three_searches_rebuilds_their_object_3_ti
     # in vain, at 904 s, leaves the client unrepaired, its works running on, the crawl not lost.
     assert node.client.built_at == [0.0, 181.0, 422.0, 783.0]
     assert node.ended() == (None, 1500.0)
-    assert node.alerts() == [_still_failing("search 'keroro' amuled ed2k")]
+    failing = "search 'keroro' amuled ed2k"
+    assert node.alerts() == [_bugs(failing), _still_failing(failing)]
     bug_lines = [line for line in node.logger.lines if line.message.startswith("bug in ")]
     assert len(bug_lines) == 21  # its 12th turn over the fourth build at 1444 s
     assert all(isinstance(line.error, KeyError) for line in bug_lines)
@@ -335,8 +344,9 @@ def test_a_client_left_unrepaired_keeps_its_alert_open_for_the_node_page(
 
     node.run_for(1500.0)
 
-    # Opened at its third rebuild in vain, 904 s in.
+    # Opened at its third rebuild in vain, 904 s in, beside its work's own since its third bug.
     open_alerts = node.open_alerts.read_open_alerts()
+    bugs = WorkBugsAlert(work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=NodeId("n1"))
     still_failing = WorksStillFailing(
         object_name="client amuled",
         works=("search 'keroro' amuled ed2k",),
@@ -345,7 +355,10 @@ def test_a_client_left_unrepaired_keeps_its_alert_open_for_the_node_page(
     )
     assert [
         (open_alert.alert.when_failing, open_alert.opened_at) for open_alert in open_alerts
-    ] == [(still_failing, EPOCH + timedelta(seconds=904))]
+    ] == [
+        (bugs, EPOCH + timedelta(seconds=121)),
+        (still_failing, EPOCH + timedelta(seconds=904)),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -445,11 +458,15 @@ def test_after_three_rebuilds_in_vain_its_work_healthy_again_has_the_next_bugs_r
     node.run_for(1300.0)
 
     # Unrepaired at 904 s, healthy again at 1086 s, its third turn in a row without a bug: failing
-    # again at 1207 s, its count back at zero, it is rebuilt a minute later.
+    # again at 1207 s, its count back at zero, it is rebuilt a minute later. Its own alert, kept
+    # across the rebuilds, ends and opens again at those turns.
     assert node.client.built_at == [0.0, 181.0, 422.0, 783.0, 1267.0]
     assert node.alerts() == [
+        _bugs("status reading amuled"),
         _still_failing("status reading amuled"),
+        ("status reading amuled: 3 turns in a row without a bug", None),
         ("client amuled: every work healthy again", None),
+        _bugs("status reading amuled"),
     ]
 
 
@@ -581,7 +598,8 @@ def test_three_rebuilds_that_raise_end_the_supervision_once_the_third_has_raised
     assert node.client.built_at == [0.0, 181.0, 301.0, 541.0]
     assert turns.taken == [(0, 1.0), (0, 61.0), (0, 121.0)]
     # Holding no work, the client counts as failing: its alert, then the crawl lost.
-    assert node.alerts() == [_still_failing("search 'keroro' amuled kad")]
+    failing = "search 'keroro' amuled kad"
+    assert node.alerts() == [_bugs(failing), _still_failing(failing)]
     assert node.ended() == (_CRAWL_LOST, 541.0)
 
 
@@ -722,10 +740,11 @@ def test_one_of_two_services_failing_at_every_send_the_other_never_sent_to_leave
     assert (restart, notifier.built_at) == (None, [0.0, 180.0, 420.0, 780.0])
     notifications = [notification for _, notification in observability.notifications]
     assert [(n.message, n.detail) for n in notifications if isinstance(n, RelayedLogLine)] == [
+        _bugs("notification sending fake operations"),
         (
             "notifier: notification sending fake operations still failing after 3 rebuilds",
             _A_BUG_OF_ITS_OWN,
-        )
+        ),
     ]
 
 

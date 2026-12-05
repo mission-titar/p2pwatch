@@ -53,6 +53,8 @@ from p2pwatch.domain.observability.events import (
     SourceFirstUseful,
     SourceReappeared,
     TargetTitle,
+    WorkBugsAlert,
+    WorkBugsAlertEnded,
     WorksHealthyAgain,
     WorksStillFailing,
 )
@@ -488,6 +490,19 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _relayed(
                 Severity.INFO,
                 message=f"{event.object_name}: every work healthy again",
+                node_id=event.node_id,
+            )
+        case WorkBugsAlert():
+            return _relayed(
+                Severity.WARNING,
+                message=f"{event.work_name}: a bug at each of its last {event.in_a_row} turns",
+                detail="cause: a bug in p2pwatch, its trace in the log",
+                node_id=event.node_id,
+            )
+        case WorkBugsAlertEnded():
+            return _relayed(
+                Severity.INFO,
+                message=f"{event.work_name}: {event.in_a_row} turns in a row without a bug",
                 node_id=event.node_id,
             )
         case ProgressStalledAlert():
