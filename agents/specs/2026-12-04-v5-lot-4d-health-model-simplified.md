@@ -511,7 +511,8 @@ Measured at `95001672`, 2026-12-04.
   table set, the opener's signature); `migration-e2e/compare.py` (`user_version == 15`, the local table set);
   `migration-e2e/crawl_with_trim.py` (`webui_port`, `exclusive`); `fault-isolation/` imports removed modules.
 - **The decisions replaced**: 4b's D2, D5 (the "not connectable" alert kept) and D13; 4b6's D20, D21, D22, D23, D24,
-  D28, D29, D32, D33, D34; 4c's D42, D38's 15 minutes as a default, D47 extended by D56.
+  D26, D27, D28, D29, D32, D33, D34; 4c's D42, D38's 15 minutes as a default, D47 extended by D56. (Corrected: 4b6's
+  D26 and D27 added, the rebuilds and the crawler's restart that D48 removes, found by block 10.)
 
 ## Appendix D. For lot 7, and every text
 
