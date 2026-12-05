@@ -17,7 +17,7 @@ from p2pwatch.application.steps.work import SupervisedWork, Work
 from p2pwatch.domain.client_errors import ClientAuthError, ClientError, ReadRejectedError
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
-from p2pwatch.domain.observability.notification_sends import NotificationService
+from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.status_reading import (
     ChannelStatus,

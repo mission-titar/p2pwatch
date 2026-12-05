@@ -21,11 +21,8 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
-from p2pwatch.domain.observability.notification_sends import (
-    NotificationService,
-    PendingNotification,
-)
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_sends import PendingNotification
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.source import SourceKey
 from p2pwatch.domain.store_error import StoreError

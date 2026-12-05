@@ -7,8 +7,7 @@ from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_sends import NotificationService
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_node_metric_store import FakeNodeMetricStore
 from tests.fakes.adapters.driven.fake_notification_outbox_store import FakeNotificationOutboxStore

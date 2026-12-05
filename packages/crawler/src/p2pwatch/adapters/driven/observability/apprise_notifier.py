@@ -38,11 +38,9 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
-from p2pwatch.domain.observability.notification_sends import (
-    NotificationRefusedError,
-    NotificationService,
-)
-from p2pwatch.domain.observability.policy import Audience, code_span
+from p2pwatch.domain.observability.notification_sends import NotificationRefusedError
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from p2pwatch.domain.observability.policy import code_span
 from p2pwatch.domain.observability.severity import Severity
 
 # (url, audience, node_prefix), from the config's ``observability.notifications``.

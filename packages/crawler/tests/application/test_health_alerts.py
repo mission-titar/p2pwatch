@@ -13,7 +13,7 @@ from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.domain.client_errors import ClientError
 from p2pwatch.domain.identifiers import Channel, ClientName
 from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.status_reading import (
     ChannelStatus,

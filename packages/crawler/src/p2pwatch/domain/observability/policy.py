@@ -11,7 +11,6 @@ as a ``code_span``.
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from enum import Enum
 from typing import assert_never
 
 from p2pwatch.domain.crawler_function import CrawlerFunction
@@ -75,6 +74,7 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
+from p2pwatch.domain.observability.notification_service import Audience
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
 
@@ -85,13 +85,6 @@ _WORKS_OF = {
     CrawlerFunction.CRAWL: "every search",
     CrawlerFunction.DOWNLOADS: "every download and source tracking",
 }
-
-
-class Audience(Enum):
-    """Consumer of a notification (E-D7): the VALUE is the apprise tag."""
-
-    COMMUNITY = "community"
-    OPERATIONS = "operations"
 
 
 @dataclass(kw_only=True, frozen=True)

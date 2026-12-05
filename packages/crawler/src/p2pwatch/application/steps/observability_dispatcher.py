@@ -10,7 +10,7 @@ from p2pwatch.application.ports.driven.node_metric_writer import NodeMetricWrite
 from p2pwatch.domain.observability.events import Event
 from p2pwatch.domain.observability.node_metric import CounterIncrement
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_sends import NotificationService
+from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.observability.policy import audience_of, plan_observability
 from p2pwatch.domain.observability.severity import Severity
 
