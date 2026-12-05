@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import (
     ED2K,
+    REQUESTS_PER_CALL,
     START_SPACING,
     kad_word_of,
 )
@@ -15,10 +16,6 @@ from p2pwatch.domain.identifiers import Channel, Keyword
 # The tracked downloads, their sources and an answer's files, which no setting bounds: a
 # lost-media node tracks few downloads (the operator, 2026-11-11).
 TIME_LIMIT_MARGIN = timedelta(minutes=5)
-
-# One call at its worst, each request bounded: another call's login ahead of it on the lock, its
-# own login, its request, then on a refused token the same two again and the request resent.
-_REQUESTS_PER_CALL = 6
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,4 +55,4 @@ class AmuleWorkTimeLimits:
 
     @property
     def _call(self) -> timedelta:
-        return _REQUESTS_PER_CALL * self.request_bound
+        return REQUESTS_PER_CALL * self.request_bound
