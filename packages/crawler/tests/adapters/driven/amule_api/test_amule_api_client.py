@@ -9,7 +9,7 @@ from typing import cast
 import httpx
 import pytest
 
-from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
+from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL, AmuleApiClient
 from p2pwatch.adapters.driven.amule_api.errors import ApiAuthError, ApiUnreachableError
 from p2pwatch.application.ports.driven.download_client import DownloadClient
 from p2pwatch.application.ports.driven.source_client import SourceClient
@@ -580,6 +580,20 @@ async def test_calls_queued_behind_a_failed_renewal_fail_with_it() -> None:
 
     assert [type(outcome) for outcome in outcomes] == [ApiUnreachableError] * 8
     assert len(_paths(api, path="/api/v1/auth/login")) == 2  # the session's, then one renewal
+
+
+@pytest.mark.asyncio
+async def test_a_call_at_its_worst_takes_the_requests_the_client_declares() -> None:
+    # Its login, its request refused with 401, the login again and the request resent; a login
+    # it waits behind takes the place of its own (the tests above).
+    api = FakeAmuleApi()
+    api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")
+    client = _client(api)
+
+    with pytest.raises(ApiUnreachableError):
+        await client.status()
+
+    assert len(api.requests) == REQUESTS_PER_CALL
 
 
 @pytest.mark.asyncio

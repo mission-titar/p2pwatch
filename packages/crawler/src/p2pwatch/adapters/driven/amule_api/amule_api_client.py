@@ -87,6 +87,10 @@ _KAD_WORD_HELD = "already on search list"
 _FIRST_WAIT_AFTER_A_REFUSED_LOGIN = timedelta(minutes=1)
 _LONGEST_WAIT_AFTER_A_REFUSED_LOGIN = timedelta(minutes=30)
 
+# One call at its worst, each request bounded: its login or the one it waited behind, its
+# request, then on a refused token the same login again and the request resent.
+REQUESTS_PER_CALL = 4
+
 _logger = logging.getLogger(__name__)
 
 
