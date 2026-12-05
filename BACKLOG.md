@@ -14,15 +14,12 @@ An agent adds an entry only after the operator has agreed to it.
 
 - **Test quality** (lot 3 of the gate tooling umbrella): every unit test keeps unique coverage of its unit, the others are
   pruned, mutmut proving no detected mutant is lost. D3 to D5 and D13 to D15 of `agents/specs/2026-10-14-gate-tooling-and-test-quality.md`, lot order in D12.
-- **The in-memory stores without a fake**: `FakeStatusReadingStore` and `FakeNodeMetricStore` removed, their tests using the stores themselves, a store in memory being its own double. Section 6 of `agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`, its rule in `.claude/CLAUDE.md` from that lot's block 70.
 - **No wait left unarmed in a session**: an agent waiting on a background task is woken by a mechanism (a hook, a watchdog of the lead), not by an instruction, which did not prevent it: lot 4c's block 120 waited 7 hours with nothing running. Pitfalls of `agents/handoffs/2026-11-28 - handoff - v5 lot 4c what the operator sees.md`.
 
 ## Must be done before the next release
 
 - **v5 release readiness**: the thematic lots below, merged in this order, then release candidates checked on the
   operator's node. Umbrella spec: `agents/specs/2026-11-04-v5-release-readiness.md`.
-  - **Lot 4d, the health model simplified**: no object rebuilt nor crawler restarted, an alert per work meeting bugs,
-    `/health` on the open alerts, the outbox in memory, a Docker fault suite. Revises `agents/specs/2026-11-25-v5-lot-4c-what-the-operator-sees.md`; spec written in its Discuss.
   - **Lot 5, the webui**: database reads off the event loop, abandon and retry from the Node page, the heavy file page
     out of v5. D14 to D16 of the umbrella spec.
   - **Lot 6, the release chain**: release candidates as GitHub prereleases with their own image tags, never `latest`.
@@ -38,7 +35,7 @@ An agent adds an entry only after the operator has agreed to it.
 - **Multi network**: a generic core driving one container per P2P client, renamed p2pwatch.
   Umbrella spec: `agents/specs/2026-10-08-multi-network-architecture.md`.
   - **Stage 5, new networks**: Soulseek (slskd), Direct Connect (AirDC++), Gnutella (gtk-gnutella),
-    BitTorrent (Bitmagnet + qBittorrent); persistent and passive search ports with their first client, a `retry_after` on `SearchFailed` if slskd announces one, a free-space check per client output directory (the core's disk floor reads ed2k's only), `SourcePoint` refusing a contact point of another network than its file's. Stage 5 of `agents/specs/2026-10-08-multi-network-architecture.md`.
+    BitTorrent (Bitmagnet + qBittorrent); persistent and passive search ports with their first client, a `retry_after` on `SearchFailed` if slskd announces one, a free-space check per client output directory (the core's disk floor reads ed2k's only), `SourcePoint` refusing a contact point of another network than its file's, the config refusing two clients of one name. Stage 5 of `agents/specs/2026-10-08-multi-network-architecture.md`.
 
 - **Sort the files view by first seen**: a `first_seen` key beside `last_seen`, timed on the node's catalog
   inside the container. Sort allowlist: `agents/specs/2026-06-22-webui-catalogue-design.md` §3.1.
