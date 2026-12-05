@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
+from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary, CrawlSummary
 from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
 from p2pwatch.domain.coverage import TargetCoverage, TargetCoverageStatus
@@ -13,7 +14,6 @@ from p2pwatch.domain.node_state import NodeState
 from p2pwatch.domain.status_reading import StatusReading
 from tests.fakes.adapters.driven.fake_coverage_reader import FakeCoverageReader
 from tests.fakes.adapters.driven.fake_node_state_reader import FakeNodeStateReader
-from tests.fakes.adapters.driven.fake_status_reading_store import FakeStatusReadingStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 
 _NODE_STATE = NodeState(
@@ -26,7 +26,7 @@ def _summarize(
     *,
     target_ids: tuple[TargetId, ...] = (),
     tiers_by_target: Mapping[TargetId, tuple[DecisionTier, ...]] | None = None,
-    status_reading_store: FakeStatusReadingStore | None = None,
+    status_reading_store: InMemoryStatusReadingStore | None = None,
     fake_time: FakeTime | None = None,
     status_interval: timedelta = timedelta(minutes=1),
 ) -> CrawlSummary:
@@ -34,7 +34,7 @@ def _summarize(
         target_ids=target_ids,
         coverage_reader=FakeCoverageReader(tiers_by_target or {}),
         node_state_reader=FakeNodeStateReader(_NODE_STATE),
-        status_reading_reader=status_reading_store or FakeStatusReadingStore(()),
+        status_reading_reader=status_reading_store or InMemoryStatusReadingStore(()),
         monotonic_clock=(fake_time or FakeTime()).monotonic,
         status_interval=status_interval,
     ).summarize_crawl()
@@ -73,7 +73,7 @@ def test_a_reading_is_fresh_for_two_status_intervals() -> None:
     fake_time = FakeTime()
     published_at = fake_time.monotonic.now()
     fake_time.advance(timedelta(seconds=4))
-    status_reading_store = FakeStatusReadingStore(
+    status_reading_store = InMemoryStatusReadingStore(
         (ClientName("never"), ClientName("fresh"), ClientName("stale"))
     )
     status_reading_store.set_reading(
