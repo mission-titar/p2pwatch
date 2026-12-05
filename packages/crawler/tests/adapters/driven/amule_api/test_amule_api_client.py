@@ -452,6 +452,45 @@ async def test_a_login_cancelled_in_flight_closes_its_session() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_call_queued_behind_a_login_cut_in_flight_fails_with_it() -> None:
+    api = FakeAmuleApi()
+    logins: list[httpx.Request] = []
+
+    async def round_trip(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/auth/login":
+            logins.append(request)
+            await asyncio.Event().wait()  # never answered
+        return api.handle(request)
+
+    transport = httpx.MockTransport(round_trip)
+    search_start_store = FakeSearchStartStore()
+    client = AmuleApiClient(
+        "amuled.test",
+        client_name=ClientName("amuled"),
+        port=4711,
+        password=PASSWORD,
+        timeout_seconds=10.0,
+        request_bound_seconds=60.0,
+        page_size=_PAGE_SIZE,
+        progress_poll_interval=_PROGRESS_POLL_INTERVAL,
+        transport_factory=lambda: transport,
+        monotonic_clock=api.monotonic_clock,
+        wall_clock=FakeTime().wall,
+        search_start_writer=search_start_store,
+        search_start_reader=search_start_store,
+    )
+    cut = asyncio.create_task(client.status())
+    queued = asyncio.create_task(client.status())
+    # The first call's login in flight, the second queued behind it, then the first cut.
+    await asyncio.sleep(0)  # noqa: TID251
+    cut.cancel()
+
+    with pytest.raises(ApiUnreachableError, match="the login this call waited for failed"):
+        await queued
+    assert len(logins) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_stale_token_is_renewed_once() -> None:
     """§7.3: a 401 is terminal for the session, so we re-login once and never loop."""
     api = FakeAmuleApi()
@@ -504,6 +543,43 @@ async def test_calls_rejected_together_renew_the_token_once() -> None:
     await client.close()
 
     assert api.logins == 2  # the first session's, then one renewal for both calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("login_answer", "failure"),
+    [
+        (error(503, code="login_disabled"), ApiUnreachableError),
+        (error(401, code="invalid_credentials"), ApiAuthError),
+    ],
+    ids=["unreachable", "password refused"],
+)
+async def test_first_calls_queued_behind_a_failed_login_fail_with_it(
+    *, login_answer: httpx.Response, failure: type[Exception]
+) -> None:
+    """Each trying its own would wait one more request bound per call ahead of it."""
+    api = FakeAmuleApi()
+    api.overrides[("POST", "/api/v1/auth/login")] = lambda _: login_answer
+    client = _yielding_client(api)
+
+    outcomes = await asyncio.gather(*(client.status() for _ in range(8)), return_exceptions=True)
+
+    assert [type(outcome) for outcome in outcomes] == [failure] * 8
+    assert len(_paths(api, path="/api/v1/auth/login")) == 1
+
+
+@pytest.mark.asyncio
+async def test_calls_queued_behind_a_failed_renewal_fail_with_it() -> None:
+    api = FakeAmuleApi()
+    client = _yielding_client(api)
+    await client.open()
+    api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")
+    api.overrides[("POST", "/api/v1/auth/login")] = lambda _: error(503, code="login_disabled")
+
+    outcomes = await asyncio.gather(*(client.status() for _ in range(8)), return_exceptions=True)
+
+    assert [type(outcome) for outcome in outcomes] == [ApiUnreachableError] * 8
+    assert len(_paths(api, path="/api/v1/auth/login")) == 2  # the session's, then one renewal
 
 
 @pytest.mark.asyncio

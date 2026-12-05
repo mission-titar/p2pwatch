@@ -130,6 +130,7 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
         self._closed = False
         self._login_lock = asyncio.Lock()
         self._login_count = 0  # lets a call rejected with 401 tell whether another renewed it
+        self._logins_ended = 0  # lets a call queued on the lock tell whether a login ended ahead
         self._next_login_at: MonotonicInstant | None = None  # set by a refused login
         self._wait_after_a_refusal = _FIRST_WAIT_AFTER_A_REFUSED_LOGIN
         # Held from an ed2k start to its end: aMule's core keeps one ed2k search anchor.
@@ -160,7 +161,8 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
 
     async def _connect(self) -> httpx.AsyncClient:
         """The session, opened and logged in if there is none. Serialized: callers arriving
-        during a login wait for it rather than open a session each."""
+        during a login wait for it and share its outcome, rather than open a session each."""
+        logins_ended = self._logins_ended
         async with self._login_lock:
             if self._closed:
                 raise ApiUnreachableError("amuleapi client closed")
@@ -174,7 +176,7 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
                 transport=self._transport_factory(),
             )
             try:
-                await self._login(http)
+                await self._login(http, logins_ended=logins_ended)
             except BaseException:  # a cancelled login too: a time limit or the shutdown cuts a turn
                 await http.aclose()
                 raise
@@ -424,11 +426,12 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
             params=params,
         )
         if response.status_code == httpx.codes.UNAUTHORIZED:
+            logins_ended = self._logins_ended
             async with self._login_lock:
                 if self._closed:
                     raise ApiUnreachableError("amuleapi client closed")
                 if self._login_count == login_count:  # no other call renewed it meanwhile
-                    await self._login(http)
+                    await self._login(http, logins_ended=logins_ended)
             response = await _send(
                 http,
                 method=method,
@@ -441,18 +444,23 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
             raise error_from_response(response)
         return _decode(response)
 
-    async def _login(self, http: httpx.AsyncClient) -> None:
-        """Mints a token and arms the Authorization header (the bearer wins over the cookie); once
-        refused, refuses at once until its wait has passed, for callers queued on the lock too."""
+    async def _login(self, http: httpx.AsyncClient, *, logins_ended: int) -> None:
+        """Mints a token and arms the Authorization header (the bearer wins over the cookie); fails
+        at once while a refusal's wait runs, or behind a login failed since ``logins_ended``."""
         self._refuse_while_the_login_waits()
-        response = await _send(
-            http,
-            method="POST",
-            path="/auth/login",
-            bound_seconds=self._request_bound_seconds,
-            body={"password": self._password},
-            params={"include_token": "true"},
-        )
+        if self._logins_ended != logins_ended:  # each would wait a bound per call queued ahead
+            raise ApiUnreachableError("POST /auth/login: the login this call waited for failed")
+        try:
+            response = await _send(
+                http,
+                method="POST",
+                path="/auth/login",
+                bound_seconds=self._request_bound_seconds,
+                body={"password": self._password},
+                params={"include_token": "true"},
+            )
+        finally:
+            self._logins_ended += 1  # a cut one too; the rest of this method awaits nothing
         if response.status_code == httpx.codes.UNAUTHORIZED:
             wait = self._wait_after_a_refusal
             self._next_login_at = self._monotonic_clock.now() + wait
