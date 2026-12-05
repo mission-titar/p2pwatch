@@ -486,6 +486,39 @@ def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
     ]
 
 
+def test_an_end_of_a_work_s_alert_that_raises_fails_that_turn_alone_its_next_60_s_later(
+    virtual_loop: VirtualLoop,
+) -> None:
+    logger = FakeLogger()
+    refused = RuntimeError("an end the outbox cannot hold")
+
+    async def dispatch_raising_at_the_end(event: Event) -> None:
+        if isinstance(event, WorkBugsAlertEnded):
+            raise refused
+
+    bug = KeyError("results")
+    broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
+    searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
+
+    _supervise_until(
+        virtual_loop,
+        broken,
+        searching,
+        seconds=275.0,
+        node_health=build_node_health(dispatch=dispatch_raising_at_the_end),
+        logger=logger,
+    )
+
+    # Its third turn without a bug, at 210 s, ends its alert, which raises: the next comes 60 s on.
+    assert broken.turns == [10.0, 70.0, 130.0, 190.0, 200.0, 210.0, 270.0]
+    assert searching.turns == [10.0 * turn for turn in range(1, 28)]
+    bug_in = "bug in search 'keroro' amuled ed2k"
+    assert [line for line in logger.lines if line.message == bug_in] == [
+        *[LoggedLine(level="error", message=bug_in, error=bug)] * 3,
+        LoggedLine(level="error", message=bug_in, error=refused),
+    ]
+
+
 def test_after_a_turn_that_worked_the_work_waits_its_own_wait_alone_again(
     virtual_loop: VirtualLoop,
 ) -> None:
