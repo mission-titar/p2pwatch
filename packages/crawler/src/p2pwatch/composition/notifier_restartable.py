@@ -11,7 +11,6 @@ from p2pwatch.application.ports.driven.restartable_builder import RestartableBui
 from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN
-from p2pwatch.domain.crawler_function import CrawlerFunction
 
 
 class AppriseNotifierBuilder(Protocol):
@@ -30,10 +29,7 @@ def notification_sending(
     community``, each a work of its own, so that a service that never answers holds no other."""
     # One send per turn: its timeout, then the margin.
     time_limit = timedelta(seconds=notification_timeout_seconds) + TIME_LIMIT_MARGIN
-    return [
-        SupervisedWork(work=sender, time_limit=time_limit, function=CrawlerFunction.NOTIFICATIONS)
-        for sender in senders
-    ]
+    return [SupervisedWork(work=sender, time_limit=time_limit) for sender in senders]
 
 
 class NotifierRestartable(Restartable[SupervisedWork]):

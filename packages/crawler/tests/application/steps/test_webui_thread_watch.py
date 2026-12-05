@@ -12,8 +12,6 @@ from p2pwatch.application.steps.webui_thread_watch import (
     WebuiThreadWatch,
 )
 from p2pwatch.application.steps.work import SupervisedWork
-from p2pwatch.domain.crawler_function import CrawlerFunction
-from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.identifiers import NodeId
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
@@ -103,11 +101,7 @@ class _Webui:
         watch = WebuiThreadWatch(
             thread_alive=thread.is_alive, monotonic_clock=FakeLoopMonotonicClock(self.loop)
         )
-        return [
-            SupervisedWork(
-                work=watch, time_limit=timedelta(minutes=5), function=CrawlerFunction.WEBUI
-            )
-        ]
+        return [SupervisedWork(work=watch, time_limit=timedelta(minutes=5))]
 
     def _works_over_a_thread(self, _state: object, /) -> Sequence[SupervisedWork]:
         """The first thread's watch at the first build, then a watch over a thread built anew."""
@@ -144,16 +138,16 @@ def test_a_thread_ended_has_the_webui_rebuilt_a_minute_after_the_third_watch_mee
     assert webui.bug_lines() == 3
 
 
-def test_a_webui_whose_rebuilt_threads_never_serve_is_rebuilt_three_times_in_vain_then_restarts(
+def test_a_webui_whose_rebuilt_threads_never_serve_is_rebuilt_three_times_in_vain_then_no_more(
     virtual_loop: VirtualLoop,
 ) -> None:
     webui = _Webui(virtual_loop, rebuilt_threads_serve=False)
     webui.first_thread.end()
 
-    # Its fourth thread found ended three times too: the crawler restarts.
-    with pytest.raises(CrawlerRestartError, match="^the webui lost after 3 rebuilds$"):
-        webui.run_for(1800.0)
+    webui.run_for(1800.0)
 
     # Each thread's watch meets it ended three times, a minute apart, from a minute on; each
-    # rebuild 1, 2, then 4 min after the third.
+    # rebuild 1, 2, then 4 min after the third. Its fourth thread found ended three times too, at
+    # 1140 s, leaves it unrepaired, its watch failing on every minute until the shutdown.
     assert webui.webui.built_at == [0.0, 240.0, 540.0, 960.0]
+    assert webui.bug_lines() == 3 * 3 + 13

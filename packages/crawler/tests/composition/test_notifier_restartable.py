@@ -19,7 +19,6 @@ from p2pwatch.composition.notifier_restartable import (
     NotifierRestartableBuilder,
     notification_sending,
 )
-from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.notification import RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import (
@@ -68,7 +67,7 @@ class _Over(Work):
 
 
 def _works_over(notifier: AppriseNotifier, /) -> Sequence[SupervisedWork]:
-    return [SupervisedWork(work=_Over(notifier), time_limit=timedelta(minutes=5), function=None)]
+    return [SupervisedWork(work=_Over(notifier), time_limit=timedelta(minutes=5))]
 
 
 class TestNotifierRestartableBuilder(RestartableBuilderContract):
@@ -128,11 +127,7 @@ def test_each_service_s_sending_is_a_work_of_its_own_one_send_s_timeout_and_the_
     works = notification_sending(senders, notification_timeout_seconds=5.0)
 
     assert works == [
-        SupervisedWork(
-            work=sender,
-            time_limit=timedelta(minutes=5, seconds=5),
-            function=CrawlerFunction.NOTIFICATIONS,
-        )
+        SupervisedWork(work=sender, time_limit=timedelta(minutes=5, seconds=5))
         for sender in senders
     ]
 

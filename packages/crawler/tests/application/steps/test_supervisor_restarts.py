@@ -2,9 +2,8 @@
 turns, kept across a rebuild, and rebuilds the object in a task of its own once 3 turns in a row of
 one work met a bug: it stops and awaits its works, then, after 1, 2, then 4 min, closes it, has its
 builder build another and runs that one's works. Its third rebuild in vain, one that raised
-included, leaves it unrepaired, and once a function, such as the crawl, is wholly lost, the
-supervision ends with a ``CrawlerRestartError``; the count resets once every work that turned
-failing is healthy again, and the shutdown closes the latest of each. The tests share
+included, leaves it unrepaired, its works running on; the count resets once every work that
+turned failing is healthy again, and the shutdown closes the latest of each. The tests share
 one simulated time, on the virtual-time loop."""
 
 import asyncio
@@ -22,8 +21,6 @@ from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork, Work
 from p2pwatch.composition.notifier_restartable import notification_sending
 from p2pwatch.domain.client_errors import ClientUnreachableError
-from p2pwatch.domain.crawler_function import CrawlerFunction
-from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import WorkBugsAlert, WorksStillFailing
 from p2pwatch.domain.observability.notification import RelayedLogLine
@@ -47,7 +44,6 @@ from tests.support.application.steps.observability_dispatcher import Observabili
 from tests.support.virtual_time import EPOCH, VirtualLoop
 
 _DAY = timedelta(days=1)
-_CRAWL_LOST = "the crawl lost after 3 rebuilds"
 _ONLINE = RelayedLogLine(message="🟢 node online", severity=Severity.INFO, node_id=NodeId("n1"))
 
 
@@ -135,19 +131,6 @@ class _Blocked(Work):
             raise
 
 
-class _NeverTurning(Work):
-    """A work whose wait never ends, such as the sending to a service never notified."""
-
-    def __str__(self) -> str:
-        return "search 'titar' amuled kad"
-
-    async def wait_for_next_turn(self) -> None:
-        await asyncio.Event().wait()
-
-    async def run_once(self) -> None:
-        """Never reached: its wait never ends."""
-
-
 class _Node:
     """A supervisor over the works of the aMule client and of the webui, each object rebuilt as
     the supervisor decides; the client's works are built anew over each of its builds."""
@@ -169,9 +152,6 @@ class _Node:
         )
         self.webui = FakeRestartableBuilder("webui", works_over=self._webui_serving)
         self._run_state = FakeRunStateStore()
-        # The error its supervision ended with, and when it ended.
-        self.restart: CrawlerRestartError | None = None
-        self.stopped_at: float | None = None
         self.observability = ObservabilityOverFakes()
         self.open_alerts = InMemoryOpenAlertStore()
         self._supervisor = Supervisor(
@@ -192,27 +172,27 @@ class _Node:
 
     def _webui_serving(self, _state: object, /) -> Sequence[SupervisedWork]:
         serving = _Searching(build=0, turns=self.webui_turns, bugs=_never)
-        return [SupervisedWork(work=serving, time_limit=_DAY, function=CrawlerFunction.WEBUI)]
+        return [SupervisedWork(work=serving, time_limit=_DAY)]
 
     def run_for(self, seconds: float) -> None:
-        """Builds each object, runs the node ``seconds`` at most, a function lost ending
-        it earlier, then closes what the supervisor holds, as the shutdown does."""
+        """Builds each object, runs the node ``seconds``, then closes what the supervisor holds,
+        as the shutdown does."""
         self.loop.call_later(seconds, self._run_state.set_shutdown_requested)
         self.loop.run_until_complete(self._run())
 
     async def _run(self) -> None:
         await self._supervisor.build_first(self.client)
         await self._supervisor.build_first(self.webui)
-        try:
-            await self._supervisor.supervise(arm_shutdown_bound=lambda: None)
-        except CrawlerRestartError as restart:
-            self.restart = restart
-        self.stopped_at = self.loop.time()
+        await self._supervisor.supervise(arm_shutdown_bound=lambda: None)
         await self._supervisor.close()
 
-    def ended(self) -> tuple[str | None, float | None]:
-        """The error its supervision ended with, if any, and when it ended."""
-        return (None if self.restart is None else str(self.restart)), self.stopped_at
+    def unrepaired_at(self) -> list[float]:
+        """When each alert of the client left unrepaired opened, in seconds."""
+        return [
+            (open_alert.opened_at - EPOCH).total_seconds()
+            for open_alert in self.open_alerts.read_open_alerts()
+            if isinstance(open_alert.alert.when_failing, WorksStillFailing)
+        ]
 
     def client_lines(self) -> list[LoggedLine]:
         """The lines that name the client: each rebuild decided, and how it ended."""
@@ -245,12 +225,12 @@ def _one_search(turns: _Turns, *, bugs: _Bugs = _always) -> _ClientWorks:
 
     def works(build: int) -> Sequence[SupervisedWork]:
         search = _Searching(build=build, turns=turns, bugs=bugs)
-        return [SupervisedWork(work=search, time_limit=_DAY, function=CrawlerFunction.CRAWL)]
+        return [SupervisedWork(work=search, time_limit=_DAY)]
 
     return works
 
 
-def test_bugs_failing_rebuild_their_object_after_1_then_2_then_4_min_then_end_the_supervision(
+def test_bugs_failing_rebuild_their_object_after_1_then_2_then_4_min_then_leave_it_unrepaired(
     virtual_loop: VirtualLoop,
 ) -> None:
     turns = _Turns()
@@ -263,9 +243,10 @@ def test_bugs_failing_rebuild_their_object_after_1_then_2_then_4_min_then_end_th
     assert node.client.built_at == [0.0, 181.0, 422.0, 783.0]
     assert turns.of_build(0) == [1.0, 61.0, 121.0]
     assert turns.of_build(1) == [182.0, 242.0, 302.0]
-    # Its third rebuild in vain, at 904 s, leaves its one search failing: the crawl is lost.
-    assert turns.of_build(3) == [784.0, 844.0, 904.0]
-    assert node.ended() == (_CRAWL_LOST, 904.0)
+    # Its third rebuild in vain, at 904 s, leaves it unrepaired, its one search failing on until
+    # the shutdown.
+    assert turns.of_build(3) == [784.0, 844.0, 904.0, 964.0]
+    assert node.unrepaired_at() == [904.0]
     assert node.webui.rebuilds() == 0
 
 
@@ -287,17 +268,15 @@ def test_each_rebuild_names_its_object_and_how_many_came_before_in_vain(
     ]
 
 
-def _works(*works: tuple[str, _Bugs, CrawlerFunction | None]) -> _ClientWorks:
-    """Each of ``works``, its name, the turns meeting a bug and its function, over each build."""
+def _works(*works: tuple[str, _Bugs]) -> _ClientWorks:
+    """Each of ``works``, its name and the turns meeting a bug, over each build."""
 
     def over(build: int) -> Sequence[SupervisedWork]:
         return [
             SupervisedWork(
-                work=_Searching(build=build, turns=_Turns(), bugs=bugs, name=name),
-                time_limit=_DAY,
-                function=function,
+                work=_Searching(build=build, turns=_Turns(), bugs=bugs, name=name), time_limit=_DAY
             )
-            for name, bugs, function in works
+            for name, bugs in works
         ]
 
     return over
@@ -305,27 +284,24 @@ def _works(*works: tuple[str, _Bugs, CrawlerFunction | None]) -> _ClientWorks:
 
 def _searches(*bugs: _Bugs) -> _ClientWorks:
     """One search per ``bugs``, each on a keyword of its own."""
-    return _works(
-        *[(f"search '{n}' kad", each, CrawlerFunction.CRAWL) for n, each in enumerate(bugs)]
-    )
+    return _works(*[(f"search '{n}' kad", each) for n, each in enumerate(bugs)])
 
 
 def test_a_bug_at_every_turn_of_one_of_three_searches_rebuilds_their_object_3_times_then_no_more(
     virtual_loop: VirtualLoop,
 ) -> None:
     works = _works(
-        ("search 'keroro' amuled ed2k", _always, CrawlerFunction.CRAWL),
-        ("search 'titar' amuled ed2k", _never, CrawlerFunction.CRAWL),
-        ("search 'keroro' amuled kad", _never, CrawlerFunction.CRAWL),
+        ("search 'keroro' amuled ed2k", _always),
+        ("search 'titar' amuled ed2k", _never),
+        ("search 'keroro' amuled kad", _never),
     )
     node = _Node(virtual_loop, client_works=works)
 
     node.run_for(1500.0)
 
     # The healthy turns of the two others, every second, hide none of its bugs; its third rebuild
-    # in vain, at 904 s, leaves the client unrepaired, its works running on, the crawl not lost.
+    # in vain, at 904 s, leaves the client unrepaired, its works running on.
     assert node.client.built_at == [0.0, 181.0, 422.0, 783.0]
-    assert node.ended() == (None, 1500.0)
     failing = "search 'keroro' amuled ed2k"
     assert node.alerts() == [_bugs(failing), _still_failing(failing)]
     bug_lines = [line for line in node.logger.lines if line.message.startswith("bug in ")]
@@ -336,10 +312,7 @@ def test_a_bug_at_every_turn_of_one_of_three_searches_rebuilds_their_object_3_ti
 def test_a_client_left_unrepaired_keeps_its_alert_open_for_the_node_page(
     virtual_loop: VirtualLoop,
 ) -> None:
-    works = _works(
-        ("search 'keroro' amuled ed2k", _always, CrawlerFunction.CRAWL),
-        ("search 'titar' amuled ed2k", _never, CrawlerFunction.CRAWL),
-    )
+    works = _works(("search 'keroro' amuled ed2k", _always), ("search 'titar' amuled ed2k", _never))
     node = _Node(virtual_loop, client_works=works)
 
     node.run_for(1500.0)
@@ -359,64 +332,6 @@ def test_a_client_left_unrepaired_keeps_its_alert_open_for_the_node_page(
         (bugs, EPOCH + timedelta(seconds=121)),
         (still_failing, EPOCH + timedelta(seconds=904)),
     ]
-
-
-@pytest.mark.parametrize(
-    ("failing", "healthy", "lost"),
-    [
-        (CrawlerFunction.CRAWL, CrawlerFunction.DOWNLOADS, _CRAWL_LOST),
-        (CrawlerFunction.DOWNLOADS, CrawlerFunction.CRAWL, "the downloads lost after 3 rebuilds"),
-    ],
-    ids=["the crawl", "the downloads"],
-)
-def test_every_work_of_a_function_failing_after_three_rebuilds_ends_the_supervision_naming_it(
-    virtual_loop: VirtualLoop, *, failing: CrawlerFunction, healthy: CrawlerFunction, lost: str
-) -> None:
-    works = _works(
-        ("status reading amuled", _never, None),
-        ("failing 1", _always, failing),
-        ("failing 2", _always, failing),
-        ("healthy", _never, healthy),
-    )
-    node = _Node(virtual_loop, client_works=works)
-
-    node.run_for(1500.0)
-
-    # The status reading and a work of another function healthy: the client, unrepaired at its
-    # third rebuild in vain, has lost that function alone.
-    assert node.ended() == (lost, 904.0)
-
-
-def test_a_search_healthy_keeps_the_crawl_whatever_the_status_reading_meets(
-    virtual_loop: VirtualLoop,
-) -> None:
-    works = _works(
-        ("status reading amuled", _always, None),
-        ("search 1", _always, CrawlerFunction.CRAWL),
-        ("search 2", _never, CrawlerFunction.CRAWL),
-    )
-    node = _Node(virtual_loop, client_works=works)
-
-    node.run_for(1500.0)
-
-    assert node.client.built_at == [0.0, 181.0, 422.0, 783.0]
-    assert node.ended() == (None, 1500.0)
-
-
-def test_a_function_whose_other_work_never_turned_is_not_lost(virtual_loop: VirtualLoop) -> None:
-    def works(build: int) -> Sequence[SupervisedWork]:
-        never = SupervisedWork(
-            work=_NeverTurning(), time_limit=_DAY, function=CrawlerFunction.CRAWL
-        )
-        return [*_one_search(_Turns())(build), never]
-
-    node = _Node(virtual_loop, client_works=works)
-
-    node.run_for(1500.0)
-
-    # Its one search failing, the other never failing since it never turned: the crawl lives.
-    assert node.client.built_at == [0.0, 181.0, 422.0, 783.0]
-    assert node.ended() == (None, 1500.0)
 
 
 def test_two_bugs_a_healthy_turn_then_three_bugs_after_a_rebuild_count_it_in_vain(
@@ -452,8 +367,7 @@ def test_after_three_rebuilds_in_vain_its_work_healthy_again_has_the_next_bugs_r
     def bugs(*, build: int, turn: int) -> bool:
         return build < 3 or not 5 <= turn < 8
 
-    # The status reading serves no function: none is lost when it fails.
-    node = _Node(virtual_loop, client_works=_works(("status reading amuled", bugs, None)))
+    node = _Node(virtual_loop, client_works=_works(("status reading amuled", bugs)))
 
     node.run_for(1300.0)
 
@@ -496,7 +410,7 @@ def test_a_rebuild_stops_and_awaits_the_works_over_its_object_a_minute_before_it
         events.append(f"works over build {build} built")
         return [
             *_one_search(turns, bugs=_first_build_buggy)(build),
-            SupervisedWork(work=_Blocked(events=events), time_limit=_DAY, function=None),
+            SupervisedWork(work=_Blocked(events=events), time_limit=_DAY),
         ]
 
     node = _Node(virtual_loop, client_works=works)
@@ -582,11 +496,11 @@ def test_rebuilds_that_raised_and_bugs_failing_again_after_one_share_one_count(
 
     # Two that raised, then the one that worked failing again at 662 s: its third in vain.
     assert node.client.built_at == [0.0, 181.0, 301.0, 541.0]
-    assert turns.of_build(1)[-1] == 662.0
-    assert node.ended() == (_CRAWL_LOST, 662.0)
+    assert turns.of_build(1)[:3] == [542.0, 602.0, 662.0]
+    assert node.unrepaired_at() == [662.0]
 
 
-def test_three_rebuilds_that_raise_end_the_supervision_once_the_third_has_raised(
+def test_three_rebuilds_that_raise_leave_it_unrepaired_holding_no_work_once_the_third_has_raised(
     virtual_loop: VirtualLoop,
 ) -> None:
     turns = _Turns()
@@ -597,10 +511,9 @@ def test_three_rebuilds_that_raise_end_the_supervision_once_the_third_has_raised
 
     assert node.client.built_at == [0.0, 181.0, 301.0, 541.0]
     assert turns.taken == [(0, 1.0), (0, 61.0), (0, 121.0)]
-    # Holding no work, the client counts as failing: its alert, then the crawl lost.
     failing = "search 'keroro' amuled kad"
     assert node.alerts() == [_bugs(failing), _still_failing(failing)]
-    assert node.ended() == (_CRAWL_LOST, 541.0)
+    assert node.unrepaired_at() == [541.0]
 
 
 def test_a_rebuild_meeting_amuled_unreachable_is_logged_in_one_line_and_counts_in_vain(
@@ -656,9 +569,9 @@ def _supervise_the_notifier(
     notifier: Notifier,
     outbox: NotificationOutbox,
     observability: ObservabilityOverFakes,
-) -> tuple[FakeRestartableBuilder, CrawlerRestartError | None]:
+) -> FakeRestartableBuilder:
     """Supervises the notifier's works, one per service, sending ``outbox``'s entries through
-    ``notifier`` until 1500 s at most; its builder, and the error a function lost ended it with."""
+    ``notifier`` until 1500 s; its builder."""
 
     def sending(_state: object, /) -> Sequence[SupervisedWork]:
         node_health = build_node_health()
@@ -690,36 +603,32 @@ def _supervise_the_notifier(
         logger=FakeLogger(),
     )
 
-    async def supervise() -> CrawlerRestartError | None:
+    async def supervise() -> None:
         await supervisor.build_first(builder)
-        try:
-            await supervisor.supervise(arm_shutdown_bound=lambda: None)
-        except CrawlerRestartError as restart:
-            return restart
-        return None
+        await supervisor.supervise(arm_shutdown_bound=lambda: None)
 
-    return builder, loop.run_until_complete(supervise())
+    loop.run_until_complete(supervise())
+    return builder
 
 
-def test_a_notifier_raising_a_bug_at_every_send_is_rebuilt_after_1_2_then_4_min_then_ends_it(
+def test_a_notifier_raising_a_bug_at_every_send_is_rebuilt_after_1_2_then_4_min_then_no_more(
     virtual_loop: VirtualLoop,
 ) -> None:
     raising = FakeRaisingNotifier(RuntimeError("an embed apprise cannot build"))
     store = FakeNotificationOutboxStore()
     outbox = _outbox(store)
-    for _ in range(20):
+    for _ in range(30):
         outbox.leave(_ONLINE, services=ONE_SERVICE_PER_AUDIENCE)
 
-    notifier, restart = _supervise_the_notifier(
+    notifier = _supervise_the_notifier(
         virtual_loop, notifier=raising, outbox=outbox, observability=ObservabilityOverFakes()
     )
 
-    assert str(restart) == "the notifications lost after 3 rebuilds"
     # Each service's sends meet a bug at once, then each a minute after: failing at 120, 300, 540,
-    # then 900 s.
+    # then 900 s, left unrepaired, its sends going on.
     assert notifier.built_at == [0.0, 180.0, 420.0, 780.0]
-    # A send that met a bug removes its entry: 12 of each service's 20 tried once, the others kept.
-    assert (raising.sends, len(store.read_pending_notifications())) == (24, 16)
+    # A send that met a bug removes its entry: 21 of each service's 30 tried once, the others kept.
+    assert (raising.sends, len(store.read_pending_notifications())) == (42, 18)
 
 
 def test_one_of_two_services_failing_at_every_send_the_other_never_sent_to_leaves_it_unrepaired(
@@ -729,15 +638,16 @@ def test_one_of_two_services_failing_at_every_send_the_other_never_sent_to_leave
     for _ in range(20):
         outbox.leave(_ONLINE, services=[ONE_SERVICE_PER_AUDIENCE[1]])
 
-    notifier, restart = _supervise_the_notifier(
+    notifier = _supervise_the_notifier(
         virtual_loop,
         notifier=FakeRaisingNotifier(RuntimeError("an embed apprise cannot build")),
         outbox=outbox,
         observability=observability,
     )
 
-    # The community's sending never turned: the notifications are not lost, the crawler runs on.
-    assert (restart, notifier.built_at) == (None, [0.0, 180.0, 420.0, 780.0])
+    # The operations sending alone failing, the community's never turning: its alert, then the
+    # notifier's.
+    assert notifier.built_at == [0.0, 180.0, 420.0, 780.0]
     notifications = [notification for _, notification in observability.notifications]
     assert [(n.message, n.detail) for n in notifications if isinstance(n, RelayedLogLine)] == [
         _bugs("notification sending fake operations"),
