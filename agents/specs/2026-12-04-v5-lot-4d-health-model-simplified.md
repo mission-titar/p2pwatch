@@ -311,7 +311,10 @@ definitions.
 ### Block 50, a work's bugs alert
 
 - The supervisor records each work's turns under `BUGS` in its own turn task (a work is held once, so no key); when
-  they turn failing it opens `WorkBugsAlert` through the node's health, when healthy again its end.
+  they turn failing it opens `WorkBugsAlert` through the node's health, when healthy again its end. (Corrected: while
+  the rebuilds run, a rebuilt object's works get new tasks, so a count kept by the task would restart healthy and
+  leave an alert opened before the rebuild unended; the turn task reads the count the rebuilds keep per work name,
+  `_SupervisedObject.turns_of`, until block 90 moves it into the task.)
 - The opening and the end run inside the turn's boundary: a raise there is logged as a bug of that turn and ends
   nothing else (critique Q3).
 - Texts: the work's log name, `a bug at each of its last 3 turns`, then `cause: a bug in p2pwatch, its trace in the
@@ -364,6 +367,8 @@ definitions.
   contract; about half of the supervisor's 398 lines.
 - Every work joins the supervisor's flat list; the composition opens the aMule client once (its `open` already
   tolerates amuled down and a refused password) and pushes its logout on the close stack, in today's order.
+- Each work's count of its bugs moves into its own turn task, a work then held once. (Corrected: added, block 50 kept
+  it in `_SupervisedObject.turns_of` while the rebuilds run.)
 - The behaviour the deleted tests held and that outlives the objects moves: the notifier's sending works.
 
 ### Block 100, the outbox in memory
