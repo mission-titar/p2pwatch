@@ -1,15 +1,2 @@
-"""Health: whether what the node depends on and does not control works.
-
-The node tracks the health of what it depends on and does not control, its external dependencies
-(an ``ExternalDependency``), such as the aMule client; a part is their plain word.
-Each part has rules (a ``HealthRule``), such as "aMule does not answer", each with the alert it
-sends and its end (a ``HealthAlert``).
-At each check, the code records in ``NodeHealth`` whether the rule detected its case.
-From its latest checks, the rule says whether the part is healthy or failing (a ``HealthState``).
-For example, the status reading asks aMule for its status every minute.
-Detected 3 times in a row, the client is failing: "amuled unreachable for 2 min".
-Not detected 3 times in a row, it is healthy again: "amuled reachable again".
-Each part starts healthy, so a node healthy from its start logs and sends nothing.
-Each notification sent is checked too: whether its service took it.
-A bug is no outage: the supervisor counts those of each work, never here.
-"""
+"""Health: the parts the node depends on and does not control, such as the aMule client, the rules
+judging them or a work's bugs, and the alerts opened through the node's health, a stall's too."""

@@ -152,11 +152,11 @@ plus tardif de ces 60 s et de sa propre attente, jamais leur somme. Une attente 
 encore le nœud. Chaque `Work` se nomme dans ces lignes : `status reading amuled`, `download
 tracking amuled`, `source tracking amuled`, `search 'keroro' amuled kad`, `webui thread watch`.
 Les bugs des tours sont comptés pour chaque `Work`, dont trois d'affilée ouvrent l'alerte, les
-autres `Work` continuant (§10.2). À l'arrêt demandé, il arme le délai d'arrêt, puis
+autres `Work` continuant (§10.3). À l'arrêt demandé, il arme le délai d'arrêt, puis
 annule chaque `Work`. L'attente vient avant chaque tour, le premier compris, et chaque `Work` la calcule depuis son propre état : pour une recherche, la fin du backoff
 de son client et de son canal, si bien qu'un backoff repris au démarrage retarde aussi la première
-(§5) ; pour le statut, ce qui reste de la minute depuis la fin de la lecture précédente, rien avant
-la première ; pour les téléchargements, `download.poll_interval_seconds` ou le réveil d'une
+(§5) ; pour le statut, ce qui reste de `health.client_status_interval_seconds` depuis la fin de la
+lecture précédente, rien avant la première ; pour les téléchargements, `download.poll_interval_seconds` ou le réveil d'une
 décision, au premier venu, rien avant le premier tour ; pour les sources, ce qui reste de
 `download.sources_interval_seconds` depuis le début du tour précédent, rien avant le premier ;
 pour la surveillance de la webui, une minute, avant le premier tour compris.
@@ -244,7 +244,7 @@ flowchart TB
   les adapters concrets qu'elle décrit et donne le `node_id` à chaque étape qui l'écrit, puis lance
   `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
   garde de sa boucle (§13), il annonce le démarrage, réévalue tout le catalogue et notifie ce qu'il
-  a fait, puis le `Supervisor` fait tourner les `Work` des objets qu'il a fait construire (§10.2).
+  a fait, puis le `Supervisor` fait tourner les `Work` que la composition a construits (§10.3).
 - **`composition/command_line.py`** (`build_command_line`) construit les ports `crawl`,
   `validate-config`, `merge` (le cas d'usage `MergeCatalogs`) et `health` (`CheckHealth`, qui lit
   le `/health` de la webui sur `127.0.0.1` en 2 s au plus) et les passe à la ligne de commande,
@@ -292,10 +292,10 @@ Points clés en chemin :
   redondance multi-nœuds est entièrement affaire de faire tourner plusieurs nœuds et de fusionner
   leurs catalogues.
 - **Le statut n'est pas la liveness** : « le processus est vivant » n'implique pas « on peut
-  trouver quelque chose là, maintenant ». `StatusWatcher` lit le statut de chaque client toutes
-  les minutes, par canal (`connected`, `connectable`), et alerte sur un échec qui dure : 5 min pour un
-  canal, 2 min pour l'API injoignable. La fin de l'alerte part environ neuf lectures après le
-  rétablissement (§10.1).
+  trouver quelque chose là, maintenant ». `StatusWatcher` lit le statut de chaque client, par
+  canal (`connected`, `connectable`), toutes les minutes par défaut, et alerte sur un échec qui
+  dure : 2 min pour l'API injoignable, 5 min pour un canal hors de son réseau. La fin de l'alerte
+  part après autant de lectures saines d'affilée (§10.1).
 - **Résilience** : une recherche refusée ou un client injoignable fait échouer le tour une fois le
   backoff posé et l'événement émis, et le superviseur le journalise en une ligne (§3). `BackoffSaver`,
   que les recherches partagent, écrit le backoff après chaque recherche qui l'a changé, échouée ou
@@ -746,7 +746,7 @@ flowchart LR
   réglages ([Devenir High-ID](../high-id.md)) avant tout, et sort en nommant une valeur invalide.
 - **Aucun événement, aucune métrique.** Le port-sync journalise chaque changement et chaque échec,
   rien de plus. Le Low-ID se lit dans le cœur, par la lecture du statut : la jauge
-  `p2pwatch_channel_connectable` et l'alerte sur un canal non joignable depuis 5 minutes.
+  `p2pwatch_channel_connectable` et le `Connectable` du tableau de bord, sans alerte (§10.2).
 
 *Risque accepté : un High-ID augmente l'exposition, voir [Devenir High-ID](../high-id.md).*
 
@@ -782,7 +782,7 @@ branchent un espion qui garde chaque événement, les textes se vérifiant dans 
 politique, du rendu par apprise et du câblage.
 Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi
 (`NotificationOutbox`), une entrée par service de son audience, sauf celui que son plan saute
-(`skipped_service`, le service dont l'alerte dit les refus, §10.1). Chaque service a son
+(`skipped_service`, le service dont l'alerte dit les refus, §10.2). Chaque service a son
 travail du notifieur (`NotificationSender`, `notification sending discord community` dans le journal), qui
 envoie la plus ancienne de ce service à chaque tour, dans `notification_timeout_seconds`, puis la
 retire ; un envoi annulé garde son entrée. Un service qui ne répond plus ne retient ainsi que les
@@ -817,86 +817,120 @@ par défaut : pointez-y votre propre Prometheus si vous voulez des tableaux de b
 **Discipline de frontière** : les échecs d'appel au démon, et les envois que refuse un
 service de notification ou qui dépassent `notification_timeout_seconds`, sont **absorbés**
 (dégradation), écrits en une ligne ; toute autre exception du notifieur est un bug, écrit avec sa
-trace (§10.1) ; un échec dans un composant in-process testé à 100 % (par exemple
+trace (§10.3) ; un échec dans un composant in-process testé à 100 % (par exemple
 `InMemoryNodeMetricStore`) est un bug, pas un transitoire : il fait échouer son tour, écrit avec sa
 trace, et le tour suivant de son `Work` attend au moins 60 s (§3).
 
-### 10.1 La santé de ce dont le nœud dépend sans le contrôler
+### 10.1 La santé du nœud
 
-Le nœud suit la santé de ce dont il dépend sans le contrôler, ses dépendances externes
-(`ExternalDependency`), par exemple le client aMule ; « partie » en est le mot courant.
-Chaque partie a ses règles (`HealthRule`), par exemple « aMule ne répond pas ». À chaque
-vérification, le code enregistre dans `NodeHealth` si la règle a détecté son cas :
-`record(on=..., rule=..., detected=...)`. D'après ses dernières vérifications, la règle dit si la
-partie est saine ou en échec (`HealthState`). Exemple : la lecture d'état demande son état à aMule
-chaque minute. Détecté 3 fois d'affilée, le client est en échec, et l'alerte « amuled unreachable
-for 2 min » part. Détecté moins de 2 fois sur les 10 dernières, il redevient sain, et « amuled
-reachable again » part. Redevenir sain prend plus longtemps que tomber en échec, si bien qu'un
-client capricieux n'alerte pas en boucle. Avant 3 vérifications, son état est inconnu, et rien ne
-part. Chaque canal du client est aussi une partie, avec deux règles : hors de son réseau 6 lectures
-d'affilée, il est en échec (« amuled kad: off its network for 5 min ») ; non joignable par les pairs
-6 lectures d'affilée, aussi (« amuled kad: not connectable for 5 min »). Un champ qu'aMule n'a pas
-donné n'enregistre rien, si bien que pendant qu'aMule ne répond pas, les canaux gardent leur état.
-Chaque canal a une troisième règle, « searches failed » : chaque recherche enregistre si le réseau
-l'a refusée (`SearchFailedError`) ; 3 refus d'affilée mettent le canal en échec, moins de 2 sur les
-10 dernières recherches le rendent sain. En échec, « amuled ed2k: the network refuses our
-searches », puis « impact: no search on ed2k », part, et « amuled ed2k: the network accepts our
-searches again » à son retour. Un client injoignable ou un mot de passe refusé n'enregistre rien,
-si bien qu'une panne d'aMule ne guérit pas le canal.
-Le client a une seconde règle, « password refused » : la lecture d'état y enregistre si amuled a
-refusé notre mot de passe (`ClientAuthError`). Un refus suffit pour l'échec (« amuled refuses the password: check
-the configuration »), une lecture qui répond pour redevenir sain (« amuled accepts the password
-again »), et une lecture sans réponse n'enregistre rien. Le tour qui a vu le refus lève toujours
-une erreur attendue, écrite par le `Supervisor` à chaque lecture, et le nœud tourne. Le client
-tolère un mot de passe refusé à sa connexion, au démarrage du nœud, comme il tolère un amuled qui
-n'écoute pas encore. Après une connexion refusée, chaque appel lève
-`ClientAuthError` aussitôt, sans joindre amuleapi, jusqu'à la connexion suivante : 1 minute plus
-tard, puis deux fois plus tard à chaque refus, 30 minutes au plus. Le limiteur d'amuleapi bloque
-une IP 300 s après 5 connexions refusées en 60 s, et 30 minutes bornent l'attente d'un mot de passe
-corrigé.
-Le disque des téléchargements est une partie aussi (`download disk`) : à chaque mesure de l'espace
-libre, la décision de téléchargement enregistre s'il est sous son plancher. Une mesure basse suffit
-pour l'échec (« download disk low: under the 10.0 GiB floor », puis « impact: no new download »),
-une bonne pour redevenir sain (« download disk above its floor again »). Un nœud sans `download:`
-n'a pas cette partie.
-Un bug n'est pas une panne : c'est notre code, jamais une partie, qui l'a ; le
-`Supervisor` compte ceux de chaque `Work` (§10.2), et aucune ligne ne dit
-qu'un canal a des bugs. Chaque service de notification, une URL configurée, est une partie aussi,
-nommée par le schéma de son URL et son audience, jamais par l'URL, qui porte le jeton d'un webhook
-(`notifier discord community`, `notifier discord community 2` pour un second pareil) : après un
-envoi sans bug, le travail du notifieur enregistre sur la partie de son service s'il a échoué
-(« sends failed » : refusé par le service, `NotificationRefusedError`, ou au-delà de
-`notification_timeout_seconds`), aux mêmes seuils. Une URL qu'apprise ne sait pas charger est un
-refus, écrit à chaque envoi. En échec, « discord community refuses our notifications », puis
-« impact: the notifications sent to it are lost », part par chaque service des opérations sauf le
-sien, qui ne peut porter ses propres refus, comme « discord community accepts our notifications
-again » à son retour : le plan de l'alerte nomme le service que le dispatcher saute, et le seul
-service des opérations en échec n'alerte que le journal. Chaque règle d'une partie porte
-l'alerte qu'elle envoie et sa fin (`HealthAlert`), que le type exige : mypy refuse une règle sans
-alerte comme une alerte sans fin. L'alerte dit aussi de quoi elle parle, sa partie et sa règle
-(`client amuled, unreachable`), comme le journal nomme chaque changement.
-`NodeHealth` journalise chaque changement d'état et envoie l'alerte de sa règle par le
-dispatcher, comme tout autre événement. Toute alerte s'ouvre et finit par lui, celle du
-`Supervisor` comprise (§10.2) : il garde les alertes ouvertes, par ce dont chacune parle, et les
-publie entières à chaque changement dans `InMemoryOpenAlertStore`, que lit le thread de la webui
-sans verrou. La page Node les liste, chacune en ses deux lignes, et `/health` répond 503 tant
-qu'une alerte est ouverte, chacune nommée par sa première ligne.
+Le nœud surveille ce qui l'empêcherait de chercher, de télécharger ou de prévenir l'opérateur : ce
+dont il dépend sans le contrôler, ses propres `Work`, le progrès de ses fonctions, le thread de sa
+webui et sa boucle d'événements. Chaque ligne est un chemin de détection, de la vérification à ce
+qui s'ensuit :
 
-### 10.2 Les bugs d'un `Work`, la relance de la webui
+| Ce qui est détecté | Par quoi | Après | Fin après | Ce qui s'ensuit |
+|---|---|---|---|---|
+| amuled ne répond pas | la lecture d'état (`StatusWatcher`) | 3 lectures d'affilée | 3 lectures d'affilée qui répondent | l'alerte `amuled unreachable for 2 min` |
+| amuled refuse notre mot de passe | la lecture d'état | 1 lecture | 1 lecture qui répond | l'alerte `amuled refuses the password: check the configuration` |
+| un canal hors de son réseau | la lecture d'état | 6 lectures d'affilée | 6 lectures d'affilée sur son réseau | l'alerte `amuled kad: off its network for 5 min` |
+| le réseau refuse les recherches d'un canal | chaque recherche (`KeywordSearch`) | 3 recherches d'affilée | 3 recherches d'affilée qu'il accepte | l'alerte `amuled ed2k: the network refuses our searches` |
+| le disque des téléchargements sous son plancher | la décision de téléchargement (`DownloadDecider`), à chaque mesure | 1 mesure | 1 mesure à son plancher ou au-dessus | l'alerte `amuled download disk low: under the 10.0 GiB floor` |
+| un service de notification ne prend pas nos envois | le travail du notifieur du service (`NotificationSender`), à chaque envoi | 3 envois d'affilée | 3 envois d'affilée qu'il prend | l'alerte `discord community does not take our notifications`, par les autres services des opérations |
+| un `Work` rencontre un bug | le `Supervisor`, à chaque tour | 3 tours d'affilée | 3 tours d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` |
+| une fonction surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
+| le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
+| la boucle d'événements gelée | `FaulthandlerLoopWatchdog` (§13) | 5 minutes sans un tour de boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
+| une alerte ouverte, ou une webui qui ne répond plus | le healthcheck de Docker, sur `/health` (§13) | 3 sondes, 30 s d'écart | 1 sonde | `unhealthy` dans `docker compose ps`, rien n'est relancé |
+
+La lecture d'état et `StallWatch` passent toutes les
+[`health.client_status_interval_seconds`](../settings.md#la-fréquence-de-lecture-du-statut-damule),
+une minute par défaut, et une fonction ne progresse plus après
+[`health.no_progress_alert_after_seconds`](../settings.md#le-délai-de-lalerte-sans-progrès), 15
+minutes par défaut : les durées du tableau et des textes sont celles des réglages par défaut.
+Chaque alerte a sa fin, qui dit le retour (`amuled reachable again`).
+
+**Les règles.** Ce dont le nœud dépend sans le contrôler est une dépendance externe
+(`ExternalDependency`), dont « partie » est le mot courant : le client aMule, chacun de ses canaux,
+son disque des téléchargements, chaque service de notification. Chaque partie a ses règles
+(`HealthRule`), chacune avec son nombre d'affilée (`in_a_row`). À chaque vérification, le code
+enregistre dans `NodeHealth` si la règle a détecté son cas,
+`record(on=..., rule=..., detected=...)`. Détecté `in_a_row` fois d'affilée, la partie est en
+échec sous cette règle ; non détecté autant de fois d'affilée, elle redevient saine
+(`HealthState`). Chaque partie démarre saine,
+si bien qu'un nœud sain dès son démarrage n'écrit et n'envoie rien de sa santé. Une vérification
+qui ne peut rien dire n'enregistre rien : un champ qu'aMule n'a pas donné, une recherche qui n'a pas
+atteint le réseau, un envoi qui a rencontré un bug. `NodeHealth` journalise chaque changement
+(`client amuled, unreachable: healthy to failing`) et ouvre ou finit l'alerte de la règle. Le
+`Supervisor` juge les bugs de chaque `Work` sous une règle du même type, `BUGS`, qui n'est celle
+d'aucune partie : un bug n'est pas une panne (§10.3).
+
+**Les alertes.** Toute alerte s'ouvre et finit par `NodeHealth` (`open_alert`, `end_alert`), qui
+envoie son événement par le dispatcher et garde les ouvertes : en ouvrir une déjà ouverte, ou en
+finir une qui ne l'est pas, ne fait rien. Une alerte (`HealthAlert`) est sa propre clé, une valeur
+faite des champs de ses deux événements, qui ne portent que ce qui nomme son sujet et les
+constantes du run : deux alertes ne sont égales que pour le même sujet. Ses événements se nomment
+`<sujet><condition>Alert` et `<sujet><condition>AlertEnded` (`ClientUnreachableAlert`). Chaque
+règle d'une partie porte la sienne, que le type exige : mypy refuse une règle sans alerte comme une
+alerte sans fin. `NodeHealth` publie les ouvertes, chacune avec l'instant de son ouverture, dans
+`InMemoryOpenAlertStore`, que le thread de la webui lit sans verrou : la page Node les liste en
+leurs deux lignes, et `/health` répond 503 tant qu'une est ouverte, chacune nommée par sa première
+ligne (§13). Elles ne survivent pas à un redémarrage : « node online » a pour seconde ligne
+`alerts reset`, qui dit de lire comme finies celles d'avant. Une panne envoie plusieurs alertes :
+amuled injoignable envoie la sienne, puis une par fonction surveillée, qui ne progresse plus.
+
+### 10.2 Les dépendances externes
+
+**amuled et ses canaux.** La lecture d'état lit le statut de chaque client, une fois l'intervalle
+passé depuis la fin de la précédente. Une lecture sans réponse détecte `unreachable` ; un champ
+qu'aMule n'a pas donné n'enregistre rien, si bien que pendant qu'aMule ne répond pas, les canaux
+gardent leur état. Les durées des alertes se déduisent du nombre de lectures : la troisième lecture
+sans réponse vient deux intervalles après la première. Un canal en Low-ID n'alerte pas : c'est
+l'état par défaut, que montrent le `Connectable` du tableau de bord et la jauge
+`p2pwatch_channel_connectable`.
+
+**Le mot de passe.** La lecture d'état enregistre si amuled a refusé notre mot de passe
+(`ClientAuthError`) ; une lecture sans réponse n'enregistre rien. Le tour qui a vu le refus lève
+toujours cette erreur attendue, écrite par le `Supervisor` à chaque lecture, et le nœud tourne. Le
+client tolère un mot de passe refusé à sa connexion, au démarrage du nœud, comme il tolère un
+amuled qui n'écoute pas encore. Après une connexion refusée, chaque appel lève `ClientAuthError`
+aussitôt, sans joindre amuleapi, jusqu'à la connexion suivante : 1 minute plus tard, puis deux fois
+plus tard à chaque refus, 30 minutes au plus. Le limiteur d'amuleapi bloque une IP 300 s après 5
+connexions refusées en 60 s, et 30 minutes bornent l'attente d'un mot de passe corrigé.
+
+**Les recherches refusées.** Chaque recherche enregistre sur son canal si le réseau l'a refusée
+(`SearchFailedError`). Un client injoignable ou un mot de passe refusé n'enregistre rien, si bien
+qu'une panne d'aMule ne guérit pas le canal.
+
+**Le disque des téléchargements.** Une partie par client (`download disk amuled`) : à chaque mesure
+de l'espace libre, la décision de téléchargement enregistre s'il est sous son plancher, sous lequel
+aucun téléchargement ne démarre. Un nœud sans `download:` n'a pas cette partie.
+
+**Les services de notification.** Chaque URL configurée est un service (`NotificationService`),
+nommé par le schéma de son URL et son audience, jamais par l'URL, qui porte le jeton d'un webhook :
+`discord community`, `discord community 2` pour un second pareil, sa partie `notifier discord
+community`. Après chaque envoi sans bug, le travail du notifieur du service enregistre s'il a
+échoué : refusé par le service (`NotificationRefusedError`, une URL qu'apprise ne sait pas charger
+comprise, écrite à chaque envoi) ou au-delà de `notification_timeout_seconds`. Son alerte part par
+chaque service des opérations sauf le sien, qui ne peut porter ses propres refus : le plan de
+l'alerte nomme le service que le dispatcher saute. Le seul service des opérations en échec n'alerte
+que le journal.
+
+### 10.3 Les bugs d'un `Work`, la webui relancée
 
 La composition construit chaque `Work` une fois et les donne tous au `Supervisor`, dans sa liste :
 la surveillance de la webui d'abord, puis les `Work` sur le client aMule (`AmuleClientWorks.over`),
-puis le travail du notifieur de chaque service (`composition/notification_sending.py`). Le
-`Supervisor` juge chaque `Work` sur ses propres tours, comptés dans sa tâche : s'il a rencontré un
-bug, une erreur attendue n'en étant pas un, aux seuils de `BUGS`, 3 tours d'affilée pour l'échec,
-3 sans bug pour redevenir sain ; les tours sains d'un `Work` rapide ne cachent pas ainsi les bugs
-d'un lent. En échec, le `Supervisor` ouvre l'alerte du `Work` par `NodeHealth`,
-`search 'keroro' amuled ed2k: a bug at each of its last 3 turns`, puis `cause: a bug in p2pwatch,
-its trace in the log`, et la finit au troisième tour d'affilée sans bug, `search 'keroro' amuled
-ed2k: 3 turns in a row without a bug`. Une ouverture ou une fin qui lève est un bug de ce tour,
-écrit avec sa trace, et rien d'autre. Aucun objet n'est reconstruit et le crawler ne redémarre
-jamais de lui-même : les autres `Work` tournent toujours, chaque bug garde sa ligne et sa trace,
-et l'opérateur redémarre le nœud ou signale le bug.
+puis le travail du notifieur de chaque service (`composition/notification_sending.py`). Un bug
+n'est pas une panne : c'est notre code qui l'a, jamais une partie, et aucune ligne ne dit qu'un
+canal a des bugs. Le `Supervisor` juge chaque `Work` sur ses propres tours, comptés dans sa tâche
+sous `BUGS` : un tour qui lève autre chose qu'une erreur attendue, ou qui dépasse sa limite de
+temps, a rencontré un bug. Les tours sains d'un `Work` rapide ne cachent pas ainsi les bugs d'un
+lent. L'alerte porte le nom du `Work` dans le journal, qui le distingue des autres : la
+configuration refuse un mot-clé listé deux fois, la seule façon pour deux `Work` de partager un
+nom. Une ouverture ou une fin qui lève est un bug de ce tour, écrit avec sa trace, et rien d'autre.
+Aucun objet n'est reconstruit et le crawler ne redémarre jamais de lui-même : les autres `Work`
+tournent toujours, chaque bug garde sa ligne et sa trace, et l'opérateur redémarre le nœud ou
+signale le bug.
+
 La composition connecte le client aMule une fois, au démarrage, et le déconnecte au déroulé de
 l'arrêt, une fois chaque `Work` arrêté, avant d'arrêter la webui et de fermer les bases. Les
 parties des services de notification sont construites sur les services du notifieur des `Work` ;
@@ -905,34 +939,32 @@ sans service configuré, rien n'est laissé à envoyer, et le notifieur n'a pas 
 La webui n'est pas reconstruite : la composition la sert dès le démarrage sur un thread neuf
 (`composition/served_webui.py`), `ServedWebui` gardant le dernier, que l'arrêt du nœud arrête ; un
 démarrage coupé pendant que le thread se lie arrête ce thread. Sa surveillance (`WebuiThreadWatch`,
-`webui thread watch` dans le journal), le premier `Work` de la liste du `Supervisor`, regarde
-chaque minute si le thread tourne encore : un thread terminé est relancé (le dernier arrêté, un thread neuf, une
-app neuve et des connexions de lecture neuves), puis compte comme un bug de la surveillance. Un port
-pris ailleurs ne fait pas lever la relance : le thread neuf se termine, relancé chaque minute, et
-l'alerte de la surveillance s'ouvre au troisième.
+`webui thread watch` dans le journal) regarde chaque minute si le thread tourne encore : un thread
+terminé est relancé (le dernier arrêté, un thread neuf, une app neuve et des connexions de lecture
+neuves), puis compte comme un bug de la surveillance. Un port pris ailleurs ne fait pas lever la
+relance : le thread neuf se termine, relancé chaque minute, et l'alerte de la surveillance s'ouvre
+au troisième. Une webui dont le thread vit mais qui ne répond plus, seul le healthcheck de Docker
+la voit (§13).
 
-### 10.3 Les fonctions qui ne progressent plus
+### 10.4 Les fonctions qui ne progressent plus
 
 Une règle n'attrape que les pannes que quelqu'un a listées ; le nœud surveille aussi le symptôme, le
 progrès de chaque fonction surveillée (`WatchedFunction`) : le crawl sur chaque canal d'un client
 (`WatchedCrawl`) et, sur un nœud qui télécharge, les téléchargements d'un client
 (`WatchedDownloads`). Une recherche fait progresser le crawl sur son canal dès qu'un fichier de sa
 réponse est enregistré, ou quand sa réponse ne contient aucun résultat, si bien qu'un nœud qui ne
-trouve rien n'alerte pas ; une réponse dont chaque résultat est illisible, une dérive du protocole du
-client, ne le fait pas progresser. Un tour de téléchargement fait progresser les téléchargements quand chacune de ses étapes est
-faite : la liste du client lue, chaque écriture du suivi passée, l'espace libre mesuré et les
-candidats écrits, les téléchargements démarrés. Un candidat sauté pour une cible complète, ou
-différé faute d'espace, laisse le tour fait. `FunctionProgress`, construit une fois par client à
-côté de ses parties, garde le dernier progrès de chacune sur l'horloge monotone. `StallWatch`, un
-`Work` par client
-(`stall watch amuled`), regarde chaque minute (`health.client_status_interval_seconds`) : une
-fonction sans progrès depuis 15 minutes (`health.no_progress_alert_after_seconds`), comptées depuis
-son dernier progrès ou depuis le premier regard, ouvre son alerte par `NodeHealth`, « search stalled on amuled kad for 15 min » ou « downloads stalled on amuled for 15
-min », puis « cause: see the other alerts or the log », et la finit au premier progrès, « search on
-amuled kad moving again » ou « downloads on amuled moving again ». Une panne envoie ainsi plusieurs
-alertes : amuled injoignable envoie la sienne à 2 minutes, puis une par fonction surveillée à 15.
-La configuration refuse un délai sous deux fois l'attente la plus longue du backoff (2 x 390 s avec
-celui livré) : un canal refusé deux fois de suite n'alerte pas.
+trouve rien n'alerte pas ; une réponse dont chaque résultat est illisible, une dérive du protocole
+du client, ne le fait pas progresser. Un tour de téléchargement fait progresser les téléchargements
+quand chacune de ses étapes est faite : la liste du client lue, chaque écriture du suivi passée,
+l'espace libre mesuré et les candidats écrits, les téléchargements démarrés. Un candidat sauté pour
+une cible complète, ou différé faute d'espace, laisse le tour fait. `FunctionProgress`, construit
+une fois par client à côté de ses parties, garde le dernier progrès de chacune sur l'horloge
+monotone. `StallWatch`, un `Work` par client (`stall watch amuled`), ouvre l'alerte d'une fonction
+sans progrès depuis le délai, compté depuis son dernier progrès ou depuis son premier regard, et la
+finit au premier progrès. La configuration refuse un délai sous deux fois l'attente la plus longue
+du backoff (2 x 390 s avec celui livré), si bien qu'un canal refusé deux fois de suite n'alerte
+pas, et un intervalle des tours de téléchargement à partir du tiers du délai, si bien que des tours
+sains n'alertent pas.
 
 ## 11. Invariants de conception (récapitulatif)
 
@@ -969,7 +1001,7 @@ celui livré) : un canal refusé deux fois de suite n'alerte pas.
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
 | Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
-| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions), `domain/observability/notification_sends.py` (la partie de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé et son alerte envoyée), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après 15 minutes sans), `application/steps/supervisor.py` (les tours de chaque `Work`, l'alerte de ses bugs ; `BUGS`, leurs seuils), `composition/served_webui.py` (la webui relancée sur un thread neuf) |
+| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les parties du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la partie du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la partie de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les tours de chaque `Work`, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/command_line.py` (`build_command_line`) ; le one-shot : la ligne de commande appelle le port `ContainerBooter`, implémenté par la composition `composition/boot_composition.py` (`BootComposition`), qui lit les variables puis lance le cas d'usage `application/use_cases/boot_container.py` ; le port-sync : la ligne de commande appelle le port `PortSyncLoopRunner`, implémenté par la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui assemble `application/port_sync_lifecycle.py`) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |
@@ -999,7 +1031,7 @@ et `faulthandler`, depuis un thread à lui, écrit la pile de chaque thread sur 
 journal, puis sort en 1 ; `restart: unless-stopped` relance le crawler. Le `CrawlerLifecycle`
 l'arme pour son run seul, donc après la copie et les migrations du démarrage, qui tiennent la
 boucle des minutes, et le désarme à sa fin, une levée comprise. Sa sortie n'envoie aucune alerte,
-le notifieur étant gelé lui aussi : « node online » suit le redémarrage.
+le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, suit le redémarrage.
 
 **Un service qui sort sans que s6 l'ait demandé arrête le conteneur.** Le `finish` de chaque
 service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sortie
