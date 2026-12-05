@@ -1,0 +1,1 @@
+Retired by lot 4d (D65): the Docker fault suite, `packages/crawler/tests/integration/test_compose_smoke.py` on `tests/faults/compose.yaml`, now plays what these probes asserted, which imported modules the lot removed; they are at `cb64e48b`.

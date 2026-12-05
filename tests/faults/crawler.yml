@@ -1,0 +1,36 @@
+# FAULT crawler.yml: the smoke's, with short health settings and two services on gotify.
+shutdown_deadline_seconds: 5.0
+
+amule_api_password: ${AMULE_API_PASSWORD}
+
+search:
+  keywords: [keroro, titar]
+  backoff:
+    base_seconds: 1.0
+    cap_seconds: 10.0
+    factor: 2.0
+    jitter_ratio: 0.3
+
+catalog_db_path: /data/catalog.db
+local_db_path: /data/local.db
+
+# amuled read every 2 s; a stall after 30 s, at least twice the backoff's longest wait (13 s).
+health:
+  client_status_interval_seconds: 2.0
+  no_progress_alert_after_seconds: 30.0
+
+observability:
+  notifications:
+    - url: "gotify://gotify/${GOTIFY_TOKEN}"
+      audience: operations
+    # A token gotify never issued, refused as a revoked webhook is: "gotify operations 2".
+    - url: "gotify://gotify/AneverIssuedToken"
+      audience: operations
+
+download:
+  enabled: true
+  poll_interval_seconds: 3.0
+  # 64 MiB, inside the downloads' 128 MiB tmpfs.
+  min_free_bytes: 67108864
+  lost_after_seconds: 86400
+  output_dir: /downloads
