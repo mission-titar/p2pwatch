@@ -161,6 +161,7 @@ class _Crawl:
         node_health = build_node_health(observability_dispatcher=self.observability.dispatcher)
         local_database = local_database_dependency(node_id=_NODE_ID)
         self._supervisor = Supervisor(
+            works=(),
             run_state_reader=self.run_state,
             # Its sleeps never end: with instant ones, every time limit would expire at once.
             monotonic_clock=FakeBlockingMonotonicClock(),

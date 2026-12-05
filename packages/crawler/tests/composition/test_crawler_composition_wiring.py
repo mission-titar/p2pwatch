@@ -412,9 +412,10 @@ async def test_each_work_is_handed_the_time_limit_its_path_bounds(
     # status reading, download and source tracking: two calls, their notifications left awaiting
     # nothing. An eD2k search: the other keyword's search ahead (its budget, then two calls), the
     # spacing, its budget and three calls. A Kad search: a spacing for each keyword on its Kad
-    # word, two budgets and four calls. The stall watch and the webui's thread watch await
-    # nothing: the margin alone.
+    # word, two budgets and four calls. The stall watch awaits nothing: the margin alone. The
+    # webui's thread watch, first of the supervisor's list: a relaunch's join and start, 5 s each.
     assert [message for message in caplog.messages if ": time limit " in message] == [
+        "webui thread watch: time limit 310 s",
         "status reading amuled: time limit 1020 s",
         "download tracking amuled: time limit 1020 s",
         "source tracking amuled: time limit 1020 s",
@@ -423,7 +424,6 @@ async def test_each_work_is_handed_the_time_limit_its_path_bounds(
         "search 'keroro' amuled kad: time limit 2100 s",
         "search 'keroro mission' amuled kad: time limit 2100 s",
         "stall watch amuled: time limit 300 s",
-        "webui: time limit 300 s",
     ]
 
 

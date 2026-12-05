@@ -4,8 +4,8 @@ whoever asks for it; the shutdown's bound is armed before the works are cancelle
 A turn that raises fails alone: an expected error is one warning line, any other exception is a
 bug, logged with its trace, and its work's next turn comes at least 60 s later. A turn still
 running at its work's time limit is cut, and counts as a bug of its work, three in a row
-opening its alert, which three turns in a row without a bug end, and rebuilding its object. The
-timed tests share one simulated time, on the virtual-time loop.
+opening its alert, which three turns in a row without a bug end, and rebuilding its object, a
+work of its list never rebuilt. The timed tests share one simulated time, on the virtual-time loop.
 """
 
 import asyncio
@@ -201,6 +201,7 @@ def _supervisor(run_state: FakeRunStateStore) -> Supervisor:
     """A supervisor for the tests where no turn meets a bug or its time limit: its clock's sleep
     never ends."""
     return Supervisor(
+        works=(),
         run_state_reader=run_state,
         monotonic_clock=FakeBlockingMonotonicClock(),
         node_health=build_node_health(),
@@ -235,6 +236,7 @@ def _supervise_until(
     run_state = FakeRunStateStore()
     loop.call_later(seconds, run_state.set_shutdown_requested)
     supervisor = Supervisor(
+        works=(),
         run_state_reader=run_state,
         monotonic_clock=FakeLoopMonotonicClock(loop),
         node_health=build_node_health(),
@@ -273,18 +275,20 @@ async def test_a_turn_that_never_suspends_still_lets_other_tasks_run_after_it() 
     await asyncio.wait_for(supervision, 1.0)
 
 
-def test_it_takes_the_turns_of_the_works_of_each_object_it_built_first(
+def test_it_takes_the_turns_of_the_works_of_its_list_and_of_each_object_it_built_first(
     virtual_loop: VirtualLoop,
 ) -> None:
+    watch = _TimedWork("webui thread watch", wait_seconds=10.0)
     search = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
-    watch = _TimedWork("webui", wait_seconds=10.0)
+    sending = _TimedWork("notification sending discord community", wait_seconds=10.0)
     builders = [
         FakeRestartableBuilder("client amuled", works_over=lambda _state: _supervised(search)),
-        FakeRestartableBuilder("webui", works_over=lambda _state: _supervised(watch)),
+        FakeRestartableBuilder("notifier", works_over=lambda _state: _supervised(sending)),
     ]
     run_state = FakeRunStateStore()
     virtual_loop.call_later(35.0, run_state.set_shutdown_requested)
     supervisor = Supervisor(
+        works=_supervised(watch),
         run_state_reader=run_state,
         monotonic_clock=FakeLoopMonotonicClock(virtual_loop),
         node_health=build_node_health(),
@@ -299,7 +303,7 @@ def test_it_takes_the_turns_of_the_works_of_each_object_it_built_first(
 
     virtual_loop.run_until_complete(build_each_then_supervise())
 
-    assert search.turns == watch.turns == [10.0, 20.0, 30.0]
+    assert watch.turns == search.turns == sending.turns == [10.0, 20.0, 30.0]
 
 
 def test_an_expected_error_fails_its_turn_alone_in_one_warning_line(
@@ -401,6 +405,7 @@ def _supervise_apart_until(
     run_state = FakeRunStateStore()
     loop.call_later(seconds, run_state.set_shutdown_requested)
     supervisor = Supervisor(
+        works=(),
         run_state_reader=run_state,
         monotonic_clock=FakeLoopMonotonicClock(loop),
         node_health=node_health,
@@ -493,6 +498,30 @@ def test_the_alert_of_a_work_s_bugs_ends_at_its_third_turn_in_a_row_without_a_bu
     # Its third bug, at 130 s, rebuilds its object a minute later: its next turns at 200 s on.
     assert broken.turns == [10.0, 70.0, 130.0, 200.0, 210.0, 220.0]
     assert held == [[_bugs_alert("status reading amuled")], []]
+
+
+def test_a_work_of_its_list_alerts_on_its_bugs_then_ends_its_alert_never_rebuilt(
+    virtual_loop: VirtualLoop,
+) -> None:
+    open_alerts = InMemoryOpenAlertStore()
+    broken = _TimedWork("webui thread watch", wait_seconds=10.0, errors=[KeyError("webui")] * 3)
+    held = _open_at(virtual_loop, 135.0, 215.0, open_alerts=open_alerts)
+    run_state = FakeRunStateStore()
+    virtual_loop.call_later(220.0, run_state.set_shutdown_requested)
+    supervisor = Supervisor(
+        works=_supervised(broken),
+        run_state_reader=run_state,
+        monotonic_clock=FakeLoopMonotonicClock(virtual_loop),
+        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+        node_id=NodeId("n1"),
+        logger=FakeLogger(),
+    )
+
+    virtual_loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
+
+    # Its third bug, at 130 s, opens its alert; its next turn waits the 60 s after a bug alone.
+    assert broken.turns == [10.0, 70.0, 130.0, 190.0, 200.0, 210.0]
+    assert held == [[_bugs_alert("webui thread watch")], []]
 
 
 def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
