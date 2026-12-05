@@ -421,7 +421,7 @@ def test_a_work_healthy_again_resets_no_count_while_another_is_still_failing(
 
     node.run_for(450.0)
 
-    # Both failing at 121 s; the first healthy again at 190 s, the second failing on: its third
+    # Both failing at 121 s; the first healthy again at 184 s, the second failing on: its third
     # bug since the rebuild, at 302 s, has the next wait 2 min.
     assert node.client.built_at == [0.0, 181.0, 422.0]
 
@@ -430,35 +430,36 @@ def test_after_three_rebuilds_in_vain_its_work_healthy_again_has_the_next_bugs_r
     virtual_loop: VirtualLoop,
 ) -> None:
     def bugs(*, build: int, turn: int) -> bool:
-        return build < 3 or not 5 <= turn < 15
+        return build < 3 or not 5 <= turn < 8
 
     # The status reading serves no function: none is lost when it fails.
     node = _Node(virtual_loop, client_works=_works(("status reading amuled", bugs, None)))
 
     node.run_for(1300.0)
 
-    # Unrepaired at 904 s, healthy again at 1092 s, under 2 bugs in its last 10 turns: failing
-    # again at 1214 s, its count back at zero, it is rebuilt a minute later.
-    assert node.client.built_at == [0.0, 181.0, 422.0, 783.0, 1274.0]
+    # Unrepaired at 904 s, healthy again at 1086 s, its third turn in a row without a bug: failing
+    # again at 1207 s, its count back at zero, it is rebuilt a minute later.
+    assert node.client.built_at == [0.0, 181.0, 422.0, 783.0, 1267.0]
     assert node.alerts() == [
         _still_failing("status reading amuled"),
         ("client amuled: every work healthy again", None),
     ]
 
 
-def test_after_two_rebuilds_in_vain_ten_healthy_turns_then_bugs_rebuild_it_1_min_later(
+def test_after_two_rebuilds_in_vain_three_healthy_turns_then_bugs_rebuild_it_1_min_later(
     virtual_loop: VirtualLoop,
 ) -> None:
     def bugs(*, build: int, turn: int) -> bool:
-        return build != 3 or turn >= 10
+        return build != 3 or turn >= 3
 
     node = _Node(virtual_loop, client_works=_one_search(_Turns(), bugs=bugs))
 
     node.run_for(1700.0)
 
-    # Its fourth build healthy from 786 s, failing at 914 s and rebuilt a minute later, its count
-    # back at zero: the next two 2, then 4 min after their bugs fail, at 1095 and 1336 s.
-    assert node.client.built_at == [0.0, 181.0, 422.0, 783.0, 974.0, 1215.0, 1576.0]
+    # Its fourth build healthy again at 786 s, its third turn, failing at 907 s and rebuilt a
+    # minute later, its count back at zero: the next two 2, then 4 min after their bugs fail, at
+    # 1088 and 1329 s.
+    assert node.client.built_at == [0.0, 181.0, 422.0, 783.0, 967.0, 1208.0, 1569.0]
 
 
 def test_a_rebuild_stops_and_awaits_the_works_over_its_object_a_minute_before_its_rebuild(

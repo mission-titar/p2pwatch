@@ -76,28 +76,30 @@ async def test_the_client_turning_failing_is_logged_as_one_warning() -> None:
     amule_health = _AmuleHealth()
     await amule_health.check(detected=True, times=3)
     assert amule_health.logger.lines == [
-        LoggedLine(level="warning", message="client amuled, unreachable: unknown to failing")
+        LoggedLine(level="warning", message="client amuled, unreachable: healthy to failing")
     ]
 
 
-async def test_the_client_turning_healthy_is_logged_as_one_info_line() -> None:
+async def test_the_client_turning_healthy_again_is_logged_as_one_info_line() -> None:
     amule_health = _AmuleHealth()
+    await amule_health.check(detected=True, times=3)
     await amule_health.check(detected=False, times=3)
-    assert amule_health.logger.lines == [
-        LoggedLine(level="info", message="client amuled, unreachable: unknown to healthy")
+    assert amule_health.logger.lines[1:] == [
+        LoggedLine(level="info", message="client amuled, unreachable: failing to healthy")
     ]
 
 
 async def test_the_client_turning_failing_then_healthy_again_sends_its_alert_then_its_end() -> None:
     amule_health = _AmuleHealth()
     await amule_health.check(detected=True, times=3)
-    await amule_health.check(detected=False, times=9)
+    await amule_health.check(detected=False, times=3)
     assert amule_health.alerts() == [_UNREACHABLE, _REACHABLE_AGAIN]
 
 
-async def test_the_client_healthy_from_its_first_checks_sends_nothing() -> None:
+async def test_the_client_healthy_from_its_first_checks_logs_and_sends_nothing() -> None:
     amule_health = _AmuleHealth()
     await amule_health.check(detected=False, times=3)
+    assert amule_health.logger.lines == []
     assert amule_health.alerts() == []
 
 
@@ -170,7 +172,7 @@ async def test_an_alert_ended_is_set_open_no_more() -> None:
     amule_health = _AmuleHealth()
     await amule_health.node_health.open_alert(_UNREPAIRED)
     await amule_health.check(detected=True, times=3)
-    await amule_health.check(detected=False, times=9)
+    await amule_health.check(detected=False, times=3)
     open_alerts = amule_health.open_alerts.read_open_alerts()
     assert [open_alert.alert for open_alert in open_alerts] == [_UNREPAIRED]
 

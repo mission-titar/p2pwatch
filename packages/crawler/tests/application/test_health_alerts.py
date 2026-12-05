@@ -167,52 +167,52 @@ async def _disk_alerts(*free_readings: int) -> list[_Alert]:
     ("readings", "alerts"),
     [
         pytest.param(
-            [make_unreachable()] * 3 + [_ALL_UP] * 9,
+            [make_unreachable()] * 3 + [_ALL_UP] * 3,
             [
                 _warning(
                     "amuled unreachable for 2 min", detail="impact: no search, no download", at=3
                 ),
-                _info("amuled reachable again", at=12),
+                _info("amuled reachable again", at=6),
             ],
             id="amuled unreachable",
         ),
         pytest.param(
-            [_status(ed2k=_OFF, kad=_UP)] * 6 + [_ALL_UP] * 9,
+            [_status(ed2k=_OFF, kad=_UP)] * 6 + [_ALL_UP] * 6,
             [
                 _warning(
                     "amuled ed2k: off its network for 5 min",
                     detail="impact: no search on ed2k, fewer sources for our downloads",
                     at=6,
                 ),
-                _info("amuled ed2k: back on its network", at=15),
+                _info("amuled ed2k: back on its network", at=12),
             ],
             id="ed2k off its network",
         ),
         pytest.param(
-            [_status(ed2k=_UP, kad=_OFF)] * 6 + [_ALL_UP] * 9,
+            [_status(ed2k=_UP, kad=_OFF)] * 6 + [_ALL_UP] * 6,
             [
                 _warning(
                     "amuled kad: off its network for 5 min",
                     detail="impact: no search on kad, fewer sources for our downloads",
                     at=6,
                 ),
-                _info("amuled kad: back on its network", at=15),
+                _info("amuled kad: back on its network", at=12),
             ],
             id="kad off its network",
         ),
         pytest.param(
-            [_status(ed2k=_LOW_ID, kad=_UP)] * 6 + [_ALL_UP] * 9,
+            [_status(ed2k=_LOW_ID, kad=_UP)] * 6 + [_ALL_UP] * 6,
             [
                 _warning("amuled ed2k: not connectable for 5 min", detail=_FEWER_SOURCES, at=6),
-                _info("amuled ed2k: connectable again", at=15),
+                _info("amuled ed2k: connectable again", at=12),
             ],
             id="ed2k not connectable",
         ),
         pytest.param(
-            [_status(ed2k=_UP, kad=_LOW_ID)] * 6 + [_ALL_UP] * 9,
+            [_status(ed2k=_UP, kad=_LOW_ID)] * 6 + [_ALL_UP] * 6,
             [
                 _warning("amuled kad: not connectable for 5 min", detail=_FEWER_SOURCES, at=6),
-                _info("amuled kad: connectable again", at=15),
+                _info("amuled kad: connectable again", at=12),
             ],
             id="kad not connectable",
         ),

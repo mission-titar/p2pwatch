@@ -52,11 +52,10 @@ def test_each_service_has_a_part_of_its_own_named_after_it_and_by_no_client() ->
     ]
 
 
-def test_a_service_s_sends_fail_at_3_failed_in_a_row_and_heal_under_2_in_the_last_10() -> None:
-    changes = _changes(SENDS_FAILED, *[True] * 3, *[False] * 9, on=_discord_part())
+def test_a_service_s_sends_fail_at_3_failed_in_a_row_and_heal_at_3_that_worked_in_a_row() -> None:
+    changes = _changes(SENDS_FAILED, *[True] * 3, *[False] * 3, on=_discord_part())
 
-    # The ninth send that worked leaves a single failed send among the last 10.
-    assert changes == [None, None, HealthState.FAILING, *[None] * 8, HealthState.HEALTHY]
+    assert changes == [None, None, HealthState.FAILING, None, None, HealthState.HEALTHY]
 
 
 def test_two_failed_sends_in_a_row_between_sends_that_worked_never_fail() -> None:
@@ -64,18 +63,16 @@ def test_two_failed_sends_in_a_row_between_sends_that_worked_never_fail() -> Non
         SENDS_FAILED, False, True, True, False, True, True, False, on=_discord_part()
     )
 
-    assert changes == [None, None, HealthState.HEALTHY, None, None, None, None]
+    assert changes == [None] * 7
 
 
-def test_the_local_database_s_saves_fail_at_3_failed_in_a_row_and_heal_under_2_in_the_last_10() -> (
-    None
-):
+def test_the_local_database_s_saves_fail_at_3_failed_in_a_row_and_heal_at_3_that_worked() -> None:
     part = local_database_dependency(node_id=_NODE_ID)
 
-    changes = _changes(SAVES_FAILED, *[True] * 3, *[False] * 9, on=part)
+    changes = _changes(SAVES_FAILED, *[True] * 3, *[False] * 3, on=part)
 
     assert (part.name, part.client_name, part.channel) == ("local database", None, None)
-    assert changes == [None, None, HealthState.FAILING, *[None] * 8, HealthState.HEALTHY]
+    assert changes == [None, None, HealthState.FAILING, None, None, HealthState.HEALTHY]
 
 
 def test_the_local_database_alerts_notifications_not_saved_and_ends_once_saved_again() -> None:

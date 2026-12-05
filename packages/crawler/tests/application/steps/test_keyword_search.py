@@ -301,24 +301,24 @@ def _searches_failed_lines(searches: _Searches) -> list[LoggedLine]:
     return [line for line in searches.health_logger.lines if ", searches failed: " in line.message]
 
 
-def test_three_refused_searches_in_a_row_fail_the_channel_and_nine_that_ran_heal_it(
+def test_three_refused_searches_in_a_row_fail_the_channel_and_three_that_ran_heal_it(
     searches: _Searches,
 ) -> None:
     refused: list[Exception] = [SearchFailedError("refused")] * 3
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=refused)
 
-    # Refused at 0 s, 60 s and 180 s, each after its backoff; the ninth that ran starts at 660 s.
-    searches.run_for(700.0, client=client, keywords=["keroro"])
+    # Refused at 0 s, 60 s and 180 s, each after its backoff; the third that ran starts at 480 s.
+    searches.run_for(520.0, client=client, keywords=["keroro"])
 
     assert _searches_failed_lines(searches) == [
         LoggedLine(
-            level="warning", message="channel amuled kad, searches failed: unknown to failing"
+            level="warning", message="channel amuled kad, searches failed: healthy to failing"
         ),
         LoggedLine(level="info", message="channel amuled kad, searches failed: failing to healthy"),
     ]
 
 
-def test_the_third_refused_search_in_a_row_alerts_and_the_ninth_that_ran_ends_it(
+def test_the_third_refused_search_in_a_row_alerts_and_the_third_that_ran_ends_it(
     searches: _Searches,
 ) -> None:
     refused: list[Exception] = [SearchFailedError("refused")] * 3
@@ -326,12 +326,12 @@ def test_the_third_refused_search_in_a_row_alerts_and_the_ninth_that_ran_ends_it
     [search] = searches.works(client, keywords=["keroro"])
 
     alerts_after_each: list[int] = []
-    for _ in range(3 + 9):
+    for _ in range(3 + 3):
         with suppress(SearchFailedError):
             searches.loop.run_until_complete(search.work.run_once())
         alerts_after_each.append(len(searches.health_observability.notifications))
 
-    assert alerts_after_each == [0, 0, 1, *[1] * 8, 2]
+    assert alerts_after_each == [0, 0, 1, 1, 1, 2]
     assert [alert for _, alert in searches.health_observability.notifications] == [
         RelayedLogLine(
             message="amuled kad: the network refuses our searches",
@@ -361,7 +361,7 @@ def test_an_unreachable_client_after_three_refused_searches_leaves_the_channel_f
     # aMule down tells nothing of the network: the channel is neither healed nor failed by it.
     assert _searches_failed_lines(searches) == [
         LoggedLine(
-            level="warning", message="channel amuled kad, searches failed: unknown to failing"
+            level="warning", message="channel amuled kad, searches failed: healthy to failing"
         )
     ]
 
