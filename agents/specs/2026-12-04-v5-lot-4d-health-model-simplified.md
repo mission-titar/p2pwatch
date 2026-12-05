@@ -327,7 +327,9 @@ definitions.
 - The opening and the end run inside the turn's boundary: a raise there is logged as a bug of that turn and ends
   nothing else (critique Q3).
 - Texts: the work's log name, `a bug at each of its last 3 turns`, then `cause: a bug in p2pwatch, its trace in the
-  log` (critique C6); the end `3 turns in a row without a bug`.
+  log` (critique C6); the end `3 turns in a row without a bug`. (Corrected: the second line `cause: see this work's
+  lines in the log`, true of a turn cut at its time limit, logged without a trace, and of the webui watch's thread
+  ending at each relaunch: the operator, 2026-12-05, a holistic finding.)
 - `WorkBugsAlert` carries the work's log name, which holds every field that tells two works apart (`search '{keyword}'
   {client} {channel}`); the config refuses a keyword listed twice, naming `search.keywords`, the one way two works could
   share a name (today they share their bug history too), and a wiring test asserts that the works the composition
@@ -547,7 +549,7 @@ Measured at `95001672`, 2026-12-04.
 
 | Alert | Opens | Second line | Ends |
 |---|---|---|---|
-| A work's bugs | `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` | `cause: a bug in p2pwatch, its trace in the log` | `search 'keroro' amuled ed2k: 3 turns in a row without a bug` |
+| A work's bugs | `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` | `cause: see this work's lines in the log` (Corrected: `cause: a bug in p2pwatch, its trace in the log` replaced, false of a turn cut at its time limit and of the webui watch's port held elsewhere: the operator, 2026-12-05) | `search 'keroro' amuled ed2k: 3 turns in a row without a bug` |
 | A service's sends | `discord community does not take our notifications` | `impact: the notifications sent to it are lost` | `discord community takes our notifications again` |
 | The disk | today's text, the client first: `amuled download disk low: ...` | unchanged | `amuled download disk above its floor again` |
 | Durations under a minute (Corrected: any duration off a whole minute, `90 s` too, block 120) | `amuled unreachable for 4 s` | unchanged | unchanged |

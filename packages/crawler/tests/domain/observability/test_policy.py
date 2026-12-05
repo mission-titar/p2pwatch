@@ -284,7 +284,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(
             Severity.WARNING,
             message="search 'keroro' amuled ed2k: a bug at each of its last 3 turns",
-            detail="cause: a bug in p2pwatch, its trace in the log",
+            detail="cause: see this work's lines in the log",
         ),
     ),
     (
