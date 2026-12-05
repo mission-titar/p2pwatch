@@ -359,7 +359,7 @@ async def test_kad_without_contact_alerts_off_its_network_its_searches_answered_
         (
             5,
             ChannelNotConnectedAlert(
-                client_name=_AMULED, channel=_KAD, degraded_for_seconds=300.0, node_id=_NODE_ID
+                client_name=_AMULED, channel=_KAD, not_connected_for_seconds=300.0, node_id=_NODE_ID
             ),
         )
     ]

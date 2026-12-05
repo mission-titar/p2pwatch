@@ -226,7 +226,7 @@ async def test_a_notification_is_left_for_every_service_of_its_audience_but_the_
         InMemoryNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, slack)
     )
 
-    await dispatcher.dispatch(ev.SendsFailedAlert(service=_NTFY, node_id=_NODE_ID))
+    await dispatcher.dispatch(ev.SendsFailedAlert(notification_service=_NTFY, node_id=_NODE_ID))
 
     assert [services for _, services in left.notifications] == [(slack,)]
 
@@ -237,7 +237,9 @@ async def test_two_alike_operations_services_the_second_refusing_alert_the_first
     second_ntfy = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS, ordinal=2)
     dispatcher = _dispatcher(InMemoryNodeMetricStore(), left=left, services=(_NTFY, second_ntfy))
 
-    await dispatcher.dispatch(ev.SendsFailedAlert(service=second_ntfy, node_id=_NODE_ID))
+    await dispatcher.dispatch(
+        ev.SendsFailedAlert(notification_service=second_ntfy, node_id=_NODE_ID)
+    )
 
     assert [services for _, services in left.notifications] == [(_NTFY,)]
 
@@ -247,7 +249,7 @@ async def test_the_one_operations_service_refusing_is_alerted_in_the_log_alone()
     logger, left = FakeLogger(), _Left()
     dispatcher = _dispatcher(InMemoryNodeMetricStore(), left=left, logger=logger, services=(_NTFY,))
 
-    await dispatcher.dispatch(ev.SendsFailedAlert(service=_NTFY, node_id=_NODE_ID))
+    await dispatcher.dispatch(ev.SendsFailedAlert(notification_service=_NTFY, node_id=_NODE_ID))
 
     assert ([line.level for line in logger.lines], left.notifications[0][1]) == (["warning"], ())
 

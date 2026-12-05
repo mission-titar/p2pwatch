@@ -119,7 +119,7 @@ class _Searches:
             monotonic_clock=self.monotonic_clock,
             node_id=_NODE_ID,
             look_interval=timedelta(minutes=1),
-            stall_after=timedelta(minutes=15),
+            no_progress_alert_after=timedelta(minutes=15),
         )
 
     def works(

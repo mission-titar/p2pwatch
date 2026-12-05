@@ -170,7 +170,7 @@ def _off_its_network(channel: str, *, client_name: str = _AMULED) -> ChannelNotC
     return ChannelNotConnectedAlert(
         client_name=ClientName(client_name),
         channel=Channel(channel),
-        degraded_for_seconds=300.0,
+        not_connected_for_seconds=300.0,
         node_id=_NODE_ID,
     )
 

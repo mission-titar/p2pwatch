@@ -81,7 +81,7 @@ def channel_dependency(
                 when_failing=ChannelNotConnectedAlert(
                     client_name=client_name,
                     channel=channel,
-                    degraded_for_seconds=off_for.total_seconds(),
+                    not_connected_for_seconds=off_for.total_seconds(),
                     node_id=node_id,
                 ),
                 when_healthy_again=ChannelNotConnectedAlertEnded(

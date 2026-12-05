@@ -99,10 +99,10 @@ class ChannelStatusSampled:
 
 @dataclass(kw_only=True, frozen=True)
 class ChannelNotConnectedAlert:
-    # A channel off its network for ``degraded_for_seconds``: emitted once until it is back on it.
+    # A channel off its network for ``not_connected_for_seconds``: once, until it is back on it.
     client_name: ClientName
     channel: Channel
-    degraded_for_seconds: float
+    not_connected_for_seconds: float
     node_id: NodeId
 
 
@@ -177,13 +177,13 @@ class DiskSpaceLowAlertEnded:
 @dataclass(kw_only=True, frozen=True)
 class SendsFailedAlert:
     # "discord community" not taking our sends, refused or timed out: told through the others.
-    service: NotificationService
+    notification_service: NotificationService
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
 class SendsFailedAlertEnded:
-    service: NotificationService
+    notification_service: NotificationService
     node_id: NodeId
 
 

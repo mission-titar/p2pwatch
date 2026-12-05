@@ -375,7 +375,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _channel_alert(
                 Severity.WARNING,
                 event=event,
-                state_phrase=f"off its network for {_duration(event.degraded_for_seconds)}",
+                state_phrase=f"off its network for {_duration(event.not_connected_for_seconds)}",
                 detail=f"impact: no search on {event.channel}, fewer sources for our downloads",
             )
         case ChannelNotConnectedAlertEnded():
@@ -446,17 +446,17 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case SendsFailedAlert():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.service} does not take our notifications",
+                message=f"{event.notification_service} does not take our notifications",
                 detail="impact: the notifications sent to it are lost",
                 node_id=event.node_id,
-                skipped_service=event.service,
+                skipped_service=event.notification_service,
             )
         case SendsFailedAlertEnded():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.service} takes our notifications again",
+                message=f"{event.notification_service} takes our notifications again",
                 node_id=event.node_id,
-                skipped_service=event.service,
+                skipped_service=event.notification_service,
             )
         case WorkBugsAlert():
             return _relayed(

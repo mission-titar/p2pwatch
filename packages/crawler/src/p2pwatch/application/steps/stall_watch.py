@@ -16,8 +16,8 @@ from p2pwatch.domain.watched_function import WatchedFunction
 
 class StallWatch(Work):
     """Looks every ``look_interval``, a minute by default, at each of one client's watched
-    functions: one without progress for ``stall_after``, 15 minutes by default, has its stall
-    alert opened through the node's health, ended once it moves."""
+    functions: one without progress for ``no_progress_alert_after``, 15 minutes by default, has
+    its stall alert opened through the node's health, ended once it moves."""
 
     def __init__(
         self,
@@ -29,11 +29,11 @@ class StallWatch(Work):
         monotonic_clock: MonotonicClock,
         node_id: NodeId,
         look_interval: timedelta,
-        stall_after: timedelta,
+        no_progress_alert_after: timedelta,
     ) -> None:
         self._client_name = client_name
         self._look_interval = look_interval
-        self._stall_after = stall_after
+        self._no_progress_alert_after = no_progress_alert_after
         self._watched = tuple(watched)
         self._function_progress = function_progress
         self._node_health = node_health
@@ -51,13 +51,16 @@ class StallWatch(Work):
             await self._monotonic_clock.sleep(self._look_interval)
 
     async def run_once(self) -> None:
-        """Opens the stall alert of each watched function without progress for ``stall_after``,
-        ends that of each other."""
+        """Opens the stall alert of each watched function without progress for
+        ``no_progress_alert_after``, ends that of each other."""
         self._looked = True
         self._function_progress.start_watching()
         for function in self._watched:
             alert = self._stall_alert(function)
-            if self._function_progress.time_without_progress(function) >= self._stall_after:
+            if (
+                self._function_progress.time_without_progress(function)
+                >= self._no_progress_alert_after
+            ):
                 await self._node_health.open_alert(alert)
             else:
                 await self._node_health.end_alert(alert)
@@ -66,7 +69,7 @@ class StallWatch(Work):
         return HealthAlert(
             when_failing=ProgressStalledAlert(
                 function=function,
-                stalled_for_seconds=self._stall_after.total_seconds(),
+                stalled_for_seconds=self._no_progress_alert_after.total_seconds(),
                 node_id=self._node_id,
             ),
             when_healthy_again=ProgressStalledAlertEnded(function=function, node_id=self._node_id),
