@@ -139,14 +139,13 @@ from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTi
 from p2pwatch.domain.console_query import ConsoleDatabase
 from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig
 from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
-from p2pwatch.domain.identifiers import ClientName
+from p2pwatch.domain.identifiers import ClientName, Keyword
 from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.matching_read import MatchingExplainer
 from p2pwatch.domain.observability.notification_sends import (
     local_database_dependency,
     notification_service_dependencies,
 )
-from p2pwatch.domain.search.keywords import dedupe_keywords
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 
 _logger = logging.getLogger(__name__)
@@ -615,7 +614,7 @@ class CrawlerComposition(CrawlerRunner):
                 time_limits=AmuleWorkTimeLimits(
                     request_bound=timedelta(seconds=_AMULE_API_REQUEST_BOUND_SECONDS),
                     search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
-                    keywords=dedupe_keywords(crawler_config.search.keywords),
+                    keywords=[Keyword(keyword) for keyword in crawler_config.search.keywords],
                 ),
                 node_id=node_id,
             )
