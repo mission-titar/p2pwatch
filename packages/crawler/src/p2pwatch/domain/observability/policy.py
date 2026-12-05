@@ -11,7 +11,6 @@ as a ``code_span``.
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from enum import Enum
 from typing import assert_never
 
 from p2pwatch.domain.crawler_function import CrawlerFunction
@@ -75,6 +74,7 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
 
@@ -85,13 +85,6 @@ _WORKS_OF = {
     CrawlerFunction.CRAWL: "every search",
     CrawlerFunction.DOWNLOADS: "every download and source tracking",
 }
-
-
-class Audience(Enum):
-    """Consumer of a notification (E-D7): the VALUE is the apprise tag."""
-
-    COMMUNITY = "community"
-    OPERATIONS = "operations"
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -108,7 +101,7 @@ class ObservabilityPlan:
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = ()
     notification: Notification | None = None
     # "discord community", which cannot carry its own refusals.
-    skipped_service_name: str | None = None
+    skipped_service: NotificationService | None = None
 
 
 def audience_of(notification: Notification) -> Audience:
@@ -180,7 +173,7 @@ def _relayed(
     detail: str | None = None,
     node_id: NodeId,
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = (),
-    skipped_service_name: str | None = None,
+    skipped_service: NotificationService | None = None,
 ) -> ObservabilityPlan:
     """An operations plan: its log line relayed under ``node_id``, its two lines joined."""
     return ObservabilityPlan(
@@ -190,7 +183,7 @@ def _relayed(
         notification=RelayedLogLine(
             message=message, detail=detail, severity=severity, node_id=node_id
         ),
-        skipped_service_name=skipped_service_name,
+        skipped_service=skipped_service,
     )
 
 
@@ -444,14 +437,16 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case DiskSpaceLow():
             return _relayed(
                 Severity.WARNING,
-                message="download disk low: "
+                message=f"{event.client_name} download disk low: "
                 f"under the {event.min_free_bytes / 2**30:.1f} GiB floor",
                 detail="impact: no new download",
                 node_id=event.node_id,
             )
         case DiskSpaceSufficientAgain():
             return _relayed(
-                Severity.INFO, message="download disk above its floor again", node_id=event.node_id
+                Severity.INFO,
+                message=f"{event.client_name} download disk above its floor again",
+                node_id=event.node_id,
             )
         case NotificationsNotSaved():
             return _relayed(
@@ -467,17 +462,17 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case NotificationServiceSendsFailing():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.service_name} refuses our notifications",
+                message=f"{event.service} refuses our notifications",
                 detail="impact: the notifications sent to it are lost",
                 node_id=event.node_id,
-                skipped_service_name=event.service_name,
+                skipped_service=event.service,
             )
         case NotificationServiceSendsPassingAgain():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.service_name} accepts our notifications again",
+                message=f"{event.service} accepts our notifications again",
                 node_id=event.node_id,
-                skipped_service_name=event.service_name,
+                skipped_service=event.service,
             )
         case WorksStillFailing():
             own = "its" if len(event.works) == 1 else "their"

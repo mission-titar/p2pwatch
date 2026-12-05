@@ -16,25 +16,11 @@ from p2pwatch.domain.observability.events import (
     NotificationsSavedAgain,
 )
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import NotificationService
 
 
 class NotificationRefusedError(ExpectedError):
     """A notification service refused a send, such as a Discord webhook answering 404."""
-
-
-@dataclass(kw_only=True, frozen=True)
-class NotificationService:
-    """One service the notifier sends to, such as a Discord webhook for the community: named by
-    its URL's scheme and its audience, never by its URL, which carries the webhook's token."""
-
-    scheme: str
-    audience: Audience
-    ordinal: int = 1  # a second Discord webhook for the community is "discord community 2"
-
-    def __str__(self) -> str:
-        named = f"{self.scheme} {self.audience.value}"
-        return named if self.ordinal == 1 else f"{named} {self.ordinal}"
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -66,7 +52,6 @@ def local_database_dependency(*, node_id: NodeId) -> ExternalDependency:
     """The local database, judged on the saves of the notifications left: "local database"."""
     name = "local database"
     alert = HealthAlert(
-        about=f"{name}, {SAVES_FAILED.name}",
         when_failing=NotificationsNotSaved(node_id=node_id),
         when_healthy_again=NotificationsSavedAgain(node_id=node_id),
     )
@@ -83,10 +68,7 @@ def notification_service_dependencies(
 def _service_dependency(service: NotificationService, *, node_id: NodeId) -> ExternalDependency:
     name = f"notifier {service}"
     alert = HealthAlert(
-        about=f"{name}, {SENDS_FAILED.name}",
-        when_failing=NotificationServiceSendsFailing(service_name=str(service), node_id=node_id),
-        when_healthy_again=NotificationServiceSendsPassingAgain(
-            service_name=str(service), node_id=node_id
-        ),
+        when_failing=NotificationServiceSendsFailing(service=service, node_id=node_id),
+        when_healthy_again=NotificationServiceSendsPassingAgain(service=service, node_id=node_id),
     )
     return ExternalDependency(name=name, client_name=None, rules={SENDS_FAILED: alert})

@@ -16,15 +16,19 @@ _UNREACHABLE = HealthRule(name="unreachable", in_a_row=3)
 _PASSWORD_REFUSED = HealthRule(name="password refused", in_a_row=3)
 _NODE_ID = NodeId("titar-node-1")
 _AMULED = ClientName("amuled")
-_UNREACHABLE_ALERT = HealthAlert(
-    about="client amuled, unreachable",
-    when_failing=ClientUnreachableLasting(
-        client_name=_AMULED, unreachable_for_seconds=120.0, node_id=_NODE_ID
-    ),
-    when_healthy_again=ClientReachableAgain(client_name=_AMULED, node_id=_NODE_ID),
-)
+
+
+def _unreachable_alert(client_name: ClientName) -> HealthAlert:
+    return HealthAlert(
+        when_failing=ClientUnreachableLasting(
+            client_name=client_name, unreachable_for_seconds=120.0, node_id=_NODE_ID
+        ),
+        when_healthy_again=ClientReachableAgain(client_name=client_name, node_id=_NODE_ID),
+    )
+
+
+_UNREACHABLE_ALERT = _unreachable_alert(_AMULED)
 _PASSWORD_ALERT = HealthAlert(
-    about="client amuled, password refused",
     when_failing=ClientPasswordRefused(client_name=_AMULED, node_id=_NODE_ID),
     when_healthy_again=ClientPasswordAcceptedAgain(client_name=_AMULED, node_id=_NODE_ID),
 )
@@ -41,7 +45,13 @@ def _amule() -> ExternalDependency:
 def test_the_type_refuses_a_rule_without_an_alert_and_an_alert_without_an_end() -> None:
     # mypy fails the gate on an unused ignore, the day the type accepts either again.
     ExternalDependency(name="client amuled", client_name=_AMULED, rules={_UNREACHABLE: None})  # type: ignore[dict-item]
-    HealthAlert(about="", when_failing=_UNREACHABLE_ALERT.when_failing, when_healthy_again=None)  # type: ignore[arg-type]
+    HealthAlert(when_failing=_UNREACHABLE_ALERT.when_failing, when_healthy_again=None)  # type: ignore[arg-type]
+
+
+def test_an_alert_built_anew_for_its_subject_is_its_key_one_for_another_subject_is_not() -> None:
+    open_alerts = {_UNREACHABLE_ALERT}
+    assert _unreachable_alert(_AMULED) in open_alerts
+    assert _unreachable_alert(ClientName("amuled 2")) not in open_alerts
 
 
 def test_the_third_detection_in_a_row_returns_the_change_to_failing() -> None:

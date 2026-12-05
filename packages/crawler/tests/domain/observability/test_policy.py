@@ -31,8 +31,8 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.policy import (
-    Audience,
     ObservabilityPlan,
     audience_of,
     plan_observability,
@@ -49,6 +49,7 @@ _SOURCE = SourceKey(network=Network.ED2K, native_id="1f2e3d4c" * 4)
 _FILE = FileKey(network=Network.ED2K, native_id="8f3a1c0b9e7d44a2b6c1f0e9d8a7b6c5")
 _062A = (ev.TargetTitle(target_id=TargetId("062A"), title="Les demoiselles cambrioleuses"),)
 _NODE_ID = NodeId("titar-node-1")
+_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY)
 _AMULED_KAD_CRAWL = WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad"))
 _AMULED_DOWNLOADS = WatchedDownloads(client_name=ClientName("amuled"))
 
@@ -59,7 +60,7 @@ def _relayed(
     message: str,
     detail: str | None = None,
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = (),
-    skipped_service_name: str | None = None,
+    skipped_service: NotificationService | None = None,
 ) -> ObservabilityPlan:
     """An operations plan: its log line relayed under the event's node, its two lines joined."""
     return ObservabilityPlan(
@@ -69,7 +70,7 @@ def _relayed(
         notification=RelayedLogLine(
             message=message, detail=detail, severity=severity, node_id=_NODE_ID
         ),
-        skipped_service_name=skipped_service_name,
+        skipped_service=skipped_service,
     )
 
 
@@ -249,16 +250,18 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.DiskSpaceLow(min_free_bytes=10 * 2**30, node_id=_NODE_ID),
+        ev.DiskSpaceLow(
+            client_name=ClientName("amuled"), min_free_bytes=10 * 2**30, node_id=_NODE_ID
+        ),
         _relayed(
             Severity.WARNING,
-            message="download disk low: under the 10.0 GiB floor",
+            message="amuled download disk low: under the 10.0 GiB floor",
             detail="impact: no new download",
         ),
     ),
     (
-        ev.DiskSpaceSufficientAgain(node_id=_NODE_ID),
-        _relayed(Severity.INFO, message="download disk above its floor again"),
+        ev.DiskSpaceSufficientAgain(client_name=ClientName("amuled"), node_id=_NODE_ID),
+        _relayed(Severity.INFO, message="amuled download disk above its floor again"),
     ),
     (
         ev.NotificationsNotSaved(node_id=_NODE_ID),
@@ -273,20 +276,20 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="notifications saved again"),
     ),
     (
-        ev.NotificationServiceSendsFailing(service_name="discord community", node_id=_NODE_ID),
+        ev.NotificationServiceSendsFailing(service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
             message="discord community refuses our notifications",
             detail="impact: the notifications sent to it are lost",
-            skipped_service_name="discord community",
+            skipped_service=_DISCORD,
         ),
     ),
     (
-        ev.NotificationServiceSendsPassingAgain(service_name="discord community", node_id=_NODE_ID),
+        ev.NotificationServiceSendsPassingAgain(service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.INFO,
             message="discord community accepts our notifications again",
-            skipped_service_name="discord community",
+            skipped_service=_DISCORD,
         ),
     ),
     *[

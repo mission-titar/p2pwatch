@@ -3,11 +3,8 @@ from collections.abc import Collection
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_sends import (
-    NotificationRefusedError,
-    NotificationService,
-)
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_sends import NotificationRefusedError
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 
 ONE_SERVICE_PER_AUDIENCE = tuple(
     NotificationService(scheme="fake", audience=audience) for audience in Audience

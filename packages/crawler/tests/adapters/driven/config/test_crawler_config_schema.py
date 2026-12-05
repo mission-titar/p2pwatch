@@ -15,7 +15,7 @@ from p2pwatch.domain.crawler_config import (
     WebuiConfig,
 )
 from p2pwatch.domain.invalid_config import InvalidConfigError
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience
 
 _FILE = PurePath("/srv/crawler.yml")
 

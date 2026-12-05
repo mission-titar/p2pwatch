@@ -1,5 +1,5 @@
 from p2pwatch.application.ports.driven.notifier import Notifier
-from p2pwatch.domain.observability.notification_sends import NotificationService
+from p2pwatch.domain.observability.notification_service import NotificationService
 from tests.contracts.application.ports.driven.notifier_contract import NotifierContract
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 

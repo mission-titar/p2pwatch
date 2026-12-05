@@ -7,7 +7,7 @@ from pathlib import PurePath
 from p2pwatch.domain.config_problem import ConfigProblem
 from p2pwatch.domain.matching.config import MatcherConfig
 from p2pwatch.domain.matching.models import TargetSegment
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience
 
 
 @dataclass(kw_only=True, frozen=True)

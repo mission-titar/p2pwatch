@@ -23,11 +23,10 @@ from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.notification import RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import (
-    NotificationService,
     local_database_dependency,
     notification_service_dependencies,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from tests.contracts.application.ports.driven.restartable_builder_contract import (
     RestartableBuilderContract,

@@ -13,11 +13,10 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observability.events import TargetTitle
 from p2pwatch.domain.observability.notification import CompletedDownload, RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import (
-    NotificationService,
     PendingNotification,
     UnreadableNotification,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from tests.contracts.application.ports.driven.notification_outbox_store_contract import (
     NotificationOutboxStoreContract,

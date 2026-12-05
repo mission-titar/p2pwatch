@@ -15,9 +15,9 @@ from p2pwatch.domain.observability.notification_sends import (
     SAVES_FAILED,
     SENDS_FAILED,
     NotificationRefusedError,
-    NotificationService,
     PendingNotification,
 )
+from p2pwatch.domain.observability.notification_service import NotificationService
 
 # How a send that met no bug ended: failed is refused by its service, or past the timeout.
 type _SendEnd = Literal["sent", "failed"]

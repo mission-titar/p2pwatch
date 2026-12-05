@@ -12,6 +12,7 @@ from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.file_target_decision import FileTargetDecision
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.source import SourceKey
 from p2pwatch.domain.watched_function import WatchedFunction
 
@@ -163,12 +164,14 @@ class FreeSpaceSampled:
 @dataclass(kw_only=True, frozen=True)
 class DiskSpaceLow:
     # Sent once per dip: when the disk's health rule turns failing, until above its floor again.
+    client_name: ClientName
     min_free_bytes: int
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
 class DiskSpaceSufficientAgain:
+    client_name: ClientName
     node_id: NodeId
 
 
@@ -186,13 +189,13 @@ class NotificationsSavedAgain:
 @dataclass(kw_only=True, frozen=True)
 class NotificationServiceSendsFailing:
     # A service refusing our sends, such as "discord community": told through the others.
-    service_name: str  # a NotificationService's str: its module imports this one
+    service: NotificationService
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
 class NotificationServiceSendsPassingAgain:
-    service_name: str
+    service: NotificationService
     node_id: NodeId
 
 

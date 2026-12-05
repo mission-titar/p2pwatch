@@ -10,11 +10,10 @@ from p2pwatch.domain.observability.events import (
 from p2pwatch.domain.observability.notification_sends import (
     SAVES_FAILED,
     SENDS_FAILED,
-    NotificationService,
     local_database_dependency,
     notification_service_dependencies,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 
 _DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY)
 _SECOND_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
@@ -31,12 +30,6 @@ def _changes(rule: HealthRule, *detected: bool, on: ExternalDependency) -> list[
 
 def _discord_part() -> ExternalDependency:
     return notification_service_dependencies([_DISCORD], node_id=_NODE_ID)[_DISCORD]
-
-
-def test_a_service_is_named_by_its_scheme_and_its_audience_a_second_alike_by_its_ordinal() -> None:
-    names = [str(service) for service in (_DISCORD, _SECOND_DISCORD, _NTFY)]
-
-    assert names == ["discord community", "discord community 2", "ntfy operations"]
 
 
 def test_each_service_has_a_part_of_its_own_named_after_it_and_by_no_client() -> None:
@@ -80,7 +73,6 @@ def test_the_local_database_alerts_notifications_not_saved_and_ends_once_saved_a
     *_, failing = [part.record(rule=SAVES_FAILED, detected=True) for _ in range(3)]
     assert failing is not None
     assert failing.alert == HealthAlert(
-        about="local database, saves failed",
         when_failing=NotificationsNotSaved(node_id=_NODE_ID),
         when_healthy_again=NotificationsSavedAgain(node_id=_NODE_ID),
     )
@@ -91,11 +83,6 @@ def test_a_service_alerts_its_sends_failed_and_ends_once_they_pass_again() -> No
     *_, failing = [part.record(rule=SENDS_FAILED, detected=True) for _ in range(3)]
     assert failing is not None
     assert failing.alert == HealthAlert(
-        about="notifier discord community, sends failed",
-        when_failing=NotificationServiceSendsFailing(
-            service_name="discord community", node_id=_NODE_ID
-        ),
-        when_healthy_again=NotificationServiceSendsPassingAgain(
-            service_name="discord community", node_id=_NODE_ID
-        ),
+        when_failing=NotificationServiceSendsFailing(service=_DISCORD, node_id=_NODE_ID),
+        when_healthy_again=NotificationServiceSendsPassingAgain(service=_DISCORD, node_id=_NODE_ID),
     )
