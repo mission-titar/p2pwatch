@@ -1,4 +1,5 @@
-"""What the crawler expects from a client that lists the sources of its downloads."""
+"""What the crawler expects from a client that lists the sources of its downloads; its errors are
+in ``client_errors``."""
 
 from abc import ABC, abstractmethod
 

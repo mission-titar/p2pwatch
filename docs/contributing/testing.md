@@ -77,7 +77,8 @@ Le projet a **deux niveaux** :
    `packages/crawler/tests/test_contract_subclasses.py` refuse un contrat qui ne nomme aucun port de
    son paquet, une implémentation d'un port sous contrat sans sa sous-classe, une sous-classe hors
    du module de test de son implémentation, une sous-classe restée abstraite (pytest l'ignorerait
-   sans rien dire) et une exemption périmée : une doublure qui ne peut pas passer son contrat (un
+   sans rien dire), deux contrats d'une même sous-classe qui partagent un nom de test ou de fixture
+   (elle n'en lancerait qu'un) et une exemption périmée : une doublure qui ne peut pas passer son contrat (un
    stub, qui rend ce que son test lui donne, un spy, ou une doublure qui casse son port exprès) en
    est exemptée par son nom, avec sa raison. Comme `tests/fakes` et `tests/support`,
    `tests/contracts` est mesuré à 100 % et ne contient aucun `test_*.py` ; le `conftest.py` du
