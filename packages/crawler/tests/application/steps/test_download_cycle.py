@@ -18,7 +18,7 @@ from p2pwatch.domain.download.policy import DownloadVerdict
 from p2pwatch.domain.download.states import DownloadState
 from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.notification import RelayedLogLine
+from p2pwatch.domain.observability.events import Event, ProgressStalledAlert
 from p2pwatch.domain.wake_subject import WakeSubject
 from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlockingMonotonicClock
 from tests.fakes.adapters.driven.fake_broken_free_space_meter import FakeBrokenFreeSpaceMeter
@@ -30,6 +30,7 @@ from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationR
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.download_cycle import (
     DOWNLOADS,
     HASH_A,
@@ -43,7 +44,6 @@ from tests.support.application.steps.download_cycle import (
     status,
 )
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 # A refused read is the daemon unavailable, not a download refused.
 _UNAVAILABLE = [ClientUnreachableError("daemon down"), ReadRejectedError("amuled_rejected")]
@@ -299,28 +299,27 @@ async def test_an_unmeasurable_output_directory_admits_nothing_and_does_not_rais
     observation_reader = FakeObservationReader(
         observations={HASH_A: observation(HASH_A, filename="x", size_bytes=100)}
     )
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     cycle = build_cycle(
         client=client,
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
         free_space_meter=FakeBrokenFreeSpaceMeter(),
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await cycle.run_once()
     assert client.started == []
     assert HASH_A not in tracked_download_store.states
-    assert observability.logger.lines == []
-    assert observability.node_metric_store.read_samples() == ()
+    assert dispatch.events == []
 
 
 async def _alerts_over_a_quarter_hour(
     *, target_id: TargetId, size_bytes: int, free_space_meter: FreeSpaceMeter, logger: FakeLogger
-) -> list[tuple[int, str]]:
-    """Each alert's minute and first line while amuled's downloads take a round a minute on one
+) -> list[tuple[int, Event]]:
+    """Each alert's minute and event while amuled's downloads take a round a minute on one
     candidate for 15 min, the stall watch looking before each round."""
-    fake_time, observability = FakeTime(), ObservabilityOverFakes()
+    fake_time, alert_dispatch = FakeTime(), FakeEventDispatch()
     progress = FunctionProgress(monotonic_clock=fake_time.monotonic)
     cycle = build_cycle(
         client=FakeDownloadClient(),
@@ -330,30 +329,27 @@ async def _alerts_over_a_quarter_hour(
             observations={HASH_A: observation(HASH_A, filename="x", size_bytes=size_bytes)}
         ),
         free_space_meter=free_space_meter,
-        observability_dispatcher=observability.dispatcher,
         fake_time=fake_time,
         logger=logger,
+        health_dispatch=alert_dispatch,
         function_progress=progress,
     )
     watch = StallWatch(
         client_name=ClientName("amuled"),
         watched=[DOWNLOADS],
         function_progress=progress,
-        node_health=build_node_health(observability_dispatcher=observability.dispatcher),
+        node_health=build_node_health(dispatch=alert_dispatch),
         monotonic_clock=fake_time.monotonic,
         node_id=NODE_ID,
         look_interval=timedelta(minutes=1),
         stall_after=timedelta(minutes=15),
     )
-    alerts: list[tuple[int, str]] = []
+    alerts: list[tuple[int, Event]] = []
     for minute in range(16):
-        already = len(observability.notifications)
+        already = len(alert_dispatch.events)
         await watch.run_once()
         await cycle.run_once()
-        sent = observability.notifications[already:]
-        alerts += [
-            (minute, alert.message) for _, alert in sent if isinstance(alert, RelayedLogLine)
-        ]
+        alerts += [(minute, alert) for alert in alert_dispatch.events[already:]]
         fake_time.advance(timedelta(minutes=1))
     return alerts
 
@@ -395,7 +391,9 @@ async def test_an_output_directory_removed_stalls_the_downloads_at_15_min() -> N
         logger=FakeLogger(),
     )
 
-    assert alerts == [(15, "downloads stalled on amuled for 15 min")]
+    assert alerts == [
+        (15, ProgressStalledAlert(function=DOWNLOADS, stalled_for_seconds=900.0, node_id=NODE_ID))
+    ]
 
 
 def _idle_cycle(*, wait_clock: MonotonicClock, waker: FakeWaker | None = None) -> DownloadCycle:

@@ -13,7 +13,7 @@ from p2pwatch.application.ports.driven.status_client import StatusClient
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.client_errors import ClientAuthError, ClientError
 from p2pwatch.domain.health.external_dependency import ExternalDependency
@@ -41,7 +41,7 @@ class StatusWatcher(Work):
         client: StatusClient,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         status_reading_writer: StatusReadingWriter,
         node_health: NodeHealth,
         client_dependency: ExternalDependency,
@@ -53,7 +53,7 @@ class StatusWatcher(Work):
         self._client = client
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._status_reading_writer = status_reading_writer
         self._node_health = node_health
         self._client_dependency = client_dependency
@@ -93,9 +93,7 @@ class StatusWatcher(Work):
             status = None
         self._publish(status)
         if status is None:
-            await self._observability_dispatcher.dispatch(
-                ClientUnreachable(client_name=self._client_name)
-            )
+            await self._dispatch(ClientUnreachable(client_name=self._client_name))
         await self._node_health.record(
             on=self._client_dependency, rule=CLIENT_UNREACHABLE, detected=status is None
         )
@@ -119,7 +117,7 @@ class StatusWatcher(Work):
     ) -> None:
         connected = None if reading is None else reading.connected
         connectable = None if reading is None else reading.connectable
-        await self._observability_dispatcher.dispatch(
+        await self._dispatch(
             ChannelStatusSampled(
                 client_name=self._client_name,
                 channel=channel,

@@ -13,6 +13,7 @@ from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.notification_sending import notification_sending
 from p2pwatch.domain.identifiers import NodeId
+from p2pwatch.domain.observability.events import WorkBugsAlert
 from p2pwatch.domain.observability.notification import RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
@@ -24,8 +25,8 @@ from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, 
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 from tests.support.virtual_time import VirtualLoop
 
 _COMMUNITY, _OPERATIONS = ONE_SERVICE_PER_AUDIENCE
@@ -138,7 +139,7 @@ def test_a_notifier_meeting_a_bug_at_every_send_has_each_service_send_on_a_minut
 def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_work_alone(
     virtual_loop: VirtualLoop,
 ) -> None:
-    outbox, observability = _outbox(), ObservabilityOverFakes()
+    outbox, alert_dispatch = _outbox(), FakeEventDispatch()
     for _ in range(20):
         outbox.leave(_ONLINE, services=[_OPERATIONS])
     raising = FakeRaisingNotifier(RuntimeError("an embed apprise cannot build"))
@@ -147,14 +148,12 @@ def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_work_alone(
         virtual_loop,
         *_sending(outbox=outbox, notifier=raising),
         seconds=1470.0,
-        node_health=build_node_health(observability_dispatcher=observability.dispatcher),
+        node_health=build_node_health(dispatch=alert_dispatch),
     )
 
     # The operations' work alone meets bugs, the community's never turning: one alert, kept open.
-    notifications = [notification for _, notification in observability.notifications]
-    assert [(n.message, n.detail) for n in notifications if isinstance(n, RelayedLogLine)] == [
-        (
-            "notification sending fake operations: a bug at each of its last 3 turns",
-            "cause: a bug in p2pwatch, its trace in the log",
+    assert alert_dispatch.events == [
+        WorkBugsAlert(
+            work_name="notification sending fake operations", in_a_row=3, node_id=NodeId("n1")
         )
     ]

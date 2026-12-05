@@ -33,7 +33,7 @@ from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.keyword_search import keyword_searches
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.application.steps.search_worker import SearchWorker
 from p2pwatch.application.steps.source_watcher import SourceWatcher
 from p2pwatch.application.steps.stall_watch import StallWatch
@@ -73,7 +73,7 @@ class DownloadSteps:
         waker: Waker,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         node_health: NodeHealth,
         node_id: NodeId,
     ) -> None:
@@ -83,7 +83,7 @@ class DownloadSteps:
         self._waker = waker
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._node_id = node_id
         # Both share ``local_connection`` and the catalog's stores: one writer, on the event loop.
         self._tracked_download_store = SqliteTrackedDownloadStore(local_connection)
@@ -101,7 +101,7 @@ class DownloadSteps:
             lost_after=download_config.lost_after,
             wall_clock=wall_clock,
             monotonic_clock=monotonic_clock,
-            observability_dispatcher=observability_dispatcher,
+            dispatch=dispatch,
             node_id=node_id,
             logger=StdlibLogger(DownloadTracker.__module__),
         )
@@ -115,7 +115,7 @@ class DownloadSteps:
             targets=targets,
             download_tracker=self._tracker,
             wall_clock=wall_clock,
-            observability_dispatcher=observability_dispatcher,
+            dispatch=dispatch,
             node_health=node_health,
             download_disk_dependency=download_disk_dependency(
                 client_name, min_free_bytes=download_config.min_free_bytes, node_id=node_id
@@ -143,7 +143,7 @@ class DownloadSteps:
                 tracked_download_writer=self._tracked_download_store,
                 tracked_download_reader=self._tracked_download_store,
                 observation_reader=self._observation_store,
-                observability_dispatcher=self._observability_dispatcher,
+                dispatch=self._dispatch,
                 node_id=self._node_id,
                 logger=StdlibLogger(DownloadStarter.__module__),
             ),
@@ -166,7 +166,7 @@ class DownloadSteps:
             time_between_source_reads=self._config.time_between_source_reads,
             wall_clock=self._wall_clock,
             monotonic_clock=self._monotonic_clock,
-            observability_dispatcher=self._observability_dispatcher,
+            dispatch=self._dispatch,
             node_id=self._node_id,
             logger=StdlibLogger(SourceWatcher.__module__),
         )
@@ -192,7 +192,7 @@ class AmuleClientWorks:
         cataloguer: Cataloguer,
         status_reading_writer: StatusReadingWriter,
         node_health: NodeHealth,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
         time_limits: AmuleWorkTimeLimits,
@@ -208,7 +208,7 @@ class AmuleClientWorks:
         self._cataloguer = cataloguer
         self._status_reading_writer = status_reading_writer
         self._node_health = node_health
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
         self._time_limits = time_limits
@@ -240,7 +240,7 @@ class AmuleClientWorks:
             client=client,
             wall_clock=self._wall_clock,
             monotonic_clock=self._monotonic_clock,
-            observability_dispatcher=self._observability_dispatcher,
+            dispatch=self._dispatch,
             status_reading_writer=self._status_reading_writer,
             node_health=self._node_health,
             client_dependency=self._client_dependency,
@@ -252,7 +252,7 @@ class AmuleClientWorks:
             client=client,
             backoff=self._backoff,
             cataloguer=self._cataloguer,
-            observability_dispatcher=self._observability_dispatcher,
+            dispatch=self._dispatch,
             logger=StdlibLogger(SearchWorker.__module__),
         )
         stall_watch = StallWatch(

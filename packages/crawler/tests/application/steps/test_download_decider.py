@@ -2,18 +2,22 @@ import pytest
 
 from p2pwatch.domain.download.request import DownloadRequest
 from p2pwatch.domain.download.states import DownloadState
+from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.matching.models import TargetSegment
-from p2pwatch.domain.observability.node_metric import NodeCounter, NodeGauge, NodeMetricSample
-from p2pwatch.domain.observability.notification import RelayedLogLine
-from p2pwatch.domain.observability.notification_service import Audience
-from p2pwatch.domain.observability.severity import Severity
+from p2pwatch.domain.observability.events import (
+    DiskSpaceLowAlert,
+    DiskSpaceLowAlertEnded,
+    DownloadQueued,
+    FreeSpaceSampled,
+)
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
 from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationReader
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,
@@ -25,7 +29,6 @@ from tests.support.application.steps.download_cycle import (
     started,
     status,
 )
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 
 @pytest.mark.asyncio
@@ -89,7 +92,7 @@ async def test_two_segment_candidates_same_hash_dedup_to_one_download() -> None:
             season=2, seasonal_number=12, absolute_number=62, letter="B", title="t", status="lost"
         ),
     )
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient()
     tracked_download_store = FakeTrackedDownloadStore()
     decision_reader = FakeDecisionReader(
@@ -106,20 +109,22 @@ async def test_two_segment_candidates_same_hash_dedup_to_one_download() -> None:
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
         targets=targets,
     )
     await cycle.run_once()
     assert list(tracked_download_store.states) == [HASH_A]
     assert tracked_download_store.states[HASH_A] is DownloadState.QUEUED
     assert started(client) == [HASH_A]
-    # Load-bearing assertion: exactly ONE DownloadQueued line. queue_new_candidates
+    # Load-bearing assertion: exactly ONE DownloadQueued event. queue_new_candidates
     # dispatches one per NON-skipped candidate (download_decider.py, end of the loop body);
-    # both candidates are policy-eligible here, so a SECOND line would only appear if the
+    # both candidates are policy-eligible here, so a SECOND event would only appear if the
     # `is_tracked` continue-guard were removed, unlike the hash-keyed dict observables
     # above (states/started), which stay collapsed regardless.
-    queued_lines = [line for line in observability.logger.lines if "queued" in line.message]
-    assert queued_lines == [LoggedLine(level="info", message="download queued: 062A")]
+    assert dispatch.events == [
+        FreeSpaceSampled(free_bytes=1_000_000),
+        DownloadQueued(target_id=TargetId("062A")),
+    ]
 
 
 @pytest.mark.asyncio
@@ -274,7 +279,7 @@ async def test_candidate_for_unknown_target_is_treated_as_complete() -> None:
 
 @pytest.mark.asyncio
 async def test_dispatches_download_queued() -> None:
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient()
     tracked_download_store = FakeTrackedDownloadStore()
     decision_reader = FakeDecisionReader(
@@ -288,28 +293,23 @@ async def test_dispatches_download_queued() -> None:
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await cycle.run_once()
-    assert LoggedLine(level="info", message="download queued: 062A") in observability.logger.lines
-    assert NodeMetricSample(node_metric=NodeCounter.DOWNLOADS_QUEUED, labels=(), value=1.0) in (
-        observability.node_metric_store.read_samples()
-    )
+    assert DownloadQueued(target_id=TargetId("062A")) in dispatch.events
 
 
 @pytest.mark.asyncio
 async def test_each_cycle_reports_the_measured_free_space() -> None:
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     cycle = build_cycle(
         client=FakeDownloadClient(),
         tracked_download_store=FakeTrackedDownloadStore(),
         free=4_242,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await cycle.run_once()
-    assert observability.node_metric_store.read_samples() == (
-        NodeMetricSample(node_metric=NodeGauge.DISK_FREE_BYTES, labels=(), value=4_242.0),
-    )
+    assert dispatch.events == [FreeSpaceSampled(free_bytes=4_242)]
 
 
 _GIB = 2**30
@@ -317,42 +317,29 @@ _GIB = 2**30
 
 @pytest.mark.asyncio
 async def test_the_disk_alerts_once_per_dip_under_its_floor_and_ends_back_at_it() -> None:
-    observability, health_logger = ObservabilityOverFakes(), FakeLogger()
+    alerts, health_logger = FakeEventDispatch(), FakeLogger()
     free_space_meter = FakeFreeSpaceMeter(5 * _GIB)
     cycle = build_cycle(
         client=FakeDownloadClient(),
         tracked_download_store=FakeTrackedDownloadStore(),
         free_space_meter=free_space_meter,
         min_free=10 * _GIB,
-        observability_dispatcher=observability.dispatcher,
         health_logger=health_logger,
+        health_dispatch=alerts,
     )
     alerts_per_cycle: list[int] = []
     # Two dips of two low readings, one reading exactly at the floor between them.
     for free in (5 * _GIB, 4 * _GIB, 10 * _GIB, 10 * _GIB - 1, 3 * _GIB):
         free_space_meter.free = free
-        before = len(observability.notifications)
+        before = len(alerts.events)
         await cycle.run_once()
-        alerts_per_cycle.append(len(observability.notifications) - before)
+        alerts_per_cycle.append(len(alerts.events) - before)
     assert alerts_per_cycle == [1, 0, 1, 1, 0]
-    low = (
-        Audience.OPERATIONS,
-        RelayedLogLine(
-            message="amuled download disk low: under the 10.0 GiB floor",
-            detail="impact: no new download",
-            severity=Severity.WARNING,
-            node_id=NODE_ID,
-        ),
+    low = DiskSpaceLowAlert(
+        client_name=ClientName("amuled"), min_free_bytes=10 * _GIB, node_id=NODE_ID
     )
-    above_again = (
-        Audience.OPERATIONS,
-        RelayedLogLine(
-            message="amuled download disk above its floor again",
-            severity=Severity.INFO,
-            node_id=NODE_ID,
-        ),
-    )
-    assert observability.notifications == [low, above_again, low]
+    above_again = DiskSpaceLowAlertEnded(client_name=ClientName("amuled"), node_id=NODE_ID)
+    assert alerts.events == [low, above_again, low]
     changes = ("healthy to failing", "failing to healthy", "healthy to failing")
     assert health_logger.lines == [
         LoggedLine(

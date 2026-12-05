@@ -22,6 +22,11 @@ class NotificationLeaver(Protocol):
     ) -> None: ...
 
 
+# Dispatches a step's ``event``, such as ``ObservabilityDispatcher.dispatch``.
+class EventDispatch(Protocol):
+    async def __call__(self, event: Event) -> None: ...
+
+
 class ObservabilityDispatcher:
     """One dispatch point, three outputs: the log line, the node metrics, and the notification,
     such as a tier rise left for the community's Discord webhook."""

@@ -8,7 +8,7 @@ from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
 from p2pwatch.application.steps.file_judge import FileJudge
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import ReevaluationReported, ReevaluationSummary
@@ -30,7 +30,7 @@ class CatalogReevaluator:
         progress_every_files: int,
         run_state_reader: RunStateReader,
         monotonic_clock: MonotonicClock,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
@@ -39,7 +39,7 @@ class CatalogReevaluator:
         self._progress_every_files = progress_every_files
         self._run_state_reader = run_state_reader
         self._monotonic_clock = monotonic_clock
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._node_id = node_id
         self._logger = logger
 
@@ -48,9 +48,7 @@ class CatalogReevaluator:
         stopped it; an unchanged policy writes nothing, since only a changed decision is."""
         summary = await self._reevaluate_catalog()
         if summary is not None:
-            await self._observability_dispatcher.dispatch(
-                ReevaluationReported(summary=summary, node_id=self._node_id)
-            )
+            await self._dispatch(ReevaluationReported(summary=summary, node_id=self._node_id))
 
     async def _reevaluate_catalog(self) -> ReevaluationSummary | None:
         """Judges each file in turn, skipping one it fails on; a raise from the scan ends the

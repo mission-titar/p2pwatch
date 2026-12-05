@@ -12,7 +12,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_point_store impor
     SqliteSourcePointStore,
 )
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.source_watcher import SourceWatcher
 from p2pwatch.domain.client_errors import ClientUnreachableError, ReadRejectedError
 from p2pwatch.domain.download.states import DownloadState
@@ -20,8 +19,11 @@ from p2pwatch.domain.file_key import Network
 from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.events import TargetTitle
-from p2pwatch.domain.observability.notification import SourceAlert, SourceAlertKind
+from p2pwatch.domain.observability.events import (
+    SourceFirstUseful,
+    SourceReappeared,
+    TargetTitle,
+)
 from p2pwatch.domain.source import (
     LatestPoint,
     SourceKey,
@@ -38,6 +40,7 @@ from tests.fakes.adapters.driven.fake_source_client import FakeSourceClient
 from tests.fakes.adapters.driven.fake_source_point_store import FakeSourcePointStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
 from tests.support.application.steps.download_cycle import (
     HASH_A,
@@ -50,7 +53,6 @@ from tests.support.application.steps.download_cycle import (
     observation,
     status,
 )
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 from tests.support.catalog_rows import insert_file, source_variant_node_ids
 
 # A refused read is the client unavailable, as an unreachable one is.
@@ -64,7 +66,7 @@ def _source_watcher(
     tracked_download_store: FakeTrackedDownloadStore,
     decision_reader: FakeDecisionReader | None = None,
     observation_reader: FakeObservationReader | None = None,
-    observability_dispatcher: ObservabilityDispatcher | None = None,
+    dispatch: FakeEventDispatch | None = None,
     sources: FakeSourcePointStore | SqliteSourcePointStore | None = None,
     fake_time: FakeTime | None = None,
     sources_interval: timedelta = timedelta(seconds=300),
@@ -91,7 +93,7 @@ def _source_watcher(
         time_between_source_reads=time_between_source_reads,
         wall_clock=fake_time.wall,
         monotonic_clock=fake_time.monotonic,
-        observability_dispatcher=observability_dispatcher or ObservabilityOverFakes().dispatcher,
+        dispatch=dispatch or FakeEventDispatch(),
         node_id=NODE_ID,
         logger=logger or FakeLogger(),
     )
@@ -444,7 +446,7 @@ async def test_a_source_useful_on_two_files_in_one_round_is_new_once() -> None:
     observation_reader = FakeObservationReader(
         best={HASH_A: observation(HASH_A, filename="Keroro 062.avi", size_bytes=1)}
     )
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A), status(HASH_B))])
     watcher = _source_watcher(
         client=client,
@@ -452,37 +454,37 @@ async def test_a_source_useful_on_two_files_in_one_round_is_new_once() -> None:
         tracked_download_store=_tracking(HASH_A, HASH_B),
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await watcher.run_once()
-    assert _alerts(observability) == [
+    assert dispatch.events == [
         _alert(
             _PEER,
+            native_id=HASH_A,
             source_name="AnimuseeFMR",
             absent_for=None,
             filename="Keroro 062.avi",
             target_titles=(TargetTitle(target_id=TargetId("062A"), title="t"),),
         )
     ]
-    assert observability.node_ids == [NODE_ID]
 
 
 @pytest.mark.asyncio
 async def test_nothing_is_awaited_between_a_source_s_points_and_its_alert() -> None:
     # The points are written before the alert: the next round reads them as earlier ones, no alert.
     source_client = FakeSourceClient(readings={HASH_A: (_read(_PEER, source_name="AnimuseeFMR"),)})
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     watcher = _source_watcher(
         client=FakeDownloadClient(listed=[(status(HASH_A),)]),
         source_client=source_client,
         tracked_download_store=_tracking(HASH_A),
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
-    observability.watch_for_a_suspension()
+    dispatch.watch_for_a_suspension()
 
     await watcher.run_once()
 
-    assert observability.suspended_before_each_leave == [False]
+    assert dispatch.suspended_before_each_event == [False]
 
 
 @pytest.mark.asyncio
@@ -518,22 +520,23 @@ async def test_a_source_useful_again_after_the_threshold_reappears() -> None:
     tracked_download_store.states.update(
         {HASH_A: DownloadState.DOWNLOADING, HASH_B: DownloadState.DOWNLOADING}
     )
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A), status(HASH_B))])
     watcher = _source_watcher(
         client=client,
         source_client=FakeSourceClient(readings=readings, fake_time=fake_time),
         tracked_download_store=tracked_download_store,
         sources=sources,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
         fake_time=fake_time,
     )
     await watcher.run_once()
     assert sources.asked == [(_OTHER_PEER, start), (_PEER, start)]
     assert sources.node_ids == {NODE_ID}  # the round writes and reads the watcher's node's points
-    assert _alerts(observability) == [
+    assert dispatch.events == [
         _alert(
             _PEER,
+            native_id=HASH_B,
             source_name="AnimuseeFMR",
             absent_for=timedelta(hours=13),
             filename=HASH_B,
@@ -545,18 +548,18 @@ async def test_a_source_useful_again_after_the_threshold_reappears() -> None:
 @pytest.mark.asyncio
 async def test_a_reading_without_a_source_id_raises_nothing() -> None:
     sources = FakeSourcePointStore()
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A),)])
     watcher = _source_watcher(
         client=client,
         source_client=FakeSourceClient(readings={HASH_A: (_read(None, source_name="peer"),)}),
         tracked_download_store=_tracking(HASH_A),
         sources=sources,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await watcher.run_once()
     assert sources.asked == []
-    assert _alerts(observability) == []
+    assert dispatch.events == []
 
 
 @pytest.mark.asyncio
@@ -610,20 +613,20 @@ async def test_the_baseline_is_asked_once_per_round_against_its_start() -> None:
 async def test_a_store_failure_asking_the_baseline_skips_that_downloads_alerts_only() -> None:
     queued = (_read(_PEER, source_name="AnimuseeFMR"),)
     sources = FakeSourcePointStore(baseline_failures=1)
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A), status(HASH_B))])
     watcher = _source_watcher(
         client=client,
         source_client=FakeSourceClient(readings={HASH_A: queued, HASH_B: queued}),
         tracked_download_store=_tracking(HASH_A, HASH_B),
         sources=sources,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await watcher.run_once()
     assert [point.file.native_id for point in sources.recorded] == [HASH_A, HASH_B]
     assert len(sources.baselines) == 2
-    assert _alerts(observability) == [
-        _alert(_PEER, source_name="AnimuseeFMR", absent_for=None, filename=HASH_B)
+    assert dispatch.events == [
+        _alert(_PEER, native_id=HASH_B, source_name="AnimuseeFMR", absent_for=None, filename=HASH_B)
     ]
 
 
@@ -643,24 +646,24 @@ async def test_the_first_recording_round_is_a_baseline(
     fake_time = FakeTime()
     rounds = [tuple(status(h) for h in order)] * 2
     client = FakeDownloadClient(listed=rounds)
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     watcher = _source_watcher(
         client=client,
         source_client=FakeSourceClient(readings=readings, fake_time=fake_time),
         tracked_download_store=_tracking(HASH_A, HASH_B),
         sources=SqliteSourcePointStore(catalog),
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
         fake_time=fake_time,
     )
     await watcher.run_once()
-    assert _alerts(observability) == []
+    assert dispatch.events == []
     assert source_variant_node_ids(catalog) == {NODE_ID}
     fake_time.advance(timedelta(seconds=30))
     third = SourceKey(network=Network.ED2K, native_id="d" * 32)
     readings[HASH_A] = (_peer(_PEER), _peer(third))
     await watcher.run_once()
-    assert _alerts(observability) == [
-        _alert(third, source_name="peer", absent_for=None, filename=HASH_A)
+    assert dispatch.events == [
+        _alert(third, native_id=HASH_A, source_name="peer", absent_for=None, filename=HASH_A)
     ]
     catalog.close()
 
@@ -691,7 +694,7 @@ def _real_watcher(
     *,
     client: FakeDownloadClient,
     source_client: FakeSourceClient,
-    observability: ObservabilityOverFakes,
+    dispatch: FakeEventDispatch,
     fake_time: FakeTime,
 ) -> SourceWatcher:
     """``HASH_A`` tracked, its sources written to a real catalog."""
@@ -701,37 +704,38 @@ def _real_watcher(
         source_client=source_client,
         tracked_download_store=_tracking(HASH_A),
         sources=sources,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
         fake_time=fake_time,
     )
-
-
-def _alerts(observability: ObservabilityOverFakes) -> list[SourceAlert]:
-    """The source alerts, the only notifications of a round without completion."""
-    alerts = []
-    for _, notification in observability.notifications:
-        assert isinstance(notification, SourceAlert)
-        alerts.append(notification)
-    return alerts
 
 
 def _alert(
     source: SourceKey,
     *,
+    native_id: str,
     source_name: str,
     absent_for: timedelta | None,
     filename: str,
     target_titles: tuple[TargetTitle, ...] = (),
-) -> SourceAlert:
-    """The watcher's node's alert: a first useful source, or one ``absent_for`` that long."""
-    kind = SourceAlertKind.FIRST_USEFUL if absent_for is None else SourceAlertKind.REAPPEARED
-    return SourceAlert(
-        kind=kind,
+) -> SourceFirstUseful | SourceReappeared:
+    """The watcher's node's alert on the file of ``native_id``: a first useful source, or one
+    ``absent_for`` that long."""
+    if absent_for is None:
+        return SourceFirstUseful(
+            source=source,
+            source_name=source_name,
+            file=key(native_id),
+            filename=filename,
+            target_titles=target_titles,
+            node_id=NODE_ID,
+        )
+    return SourceReappeared(
         source=source,
         source_name=source_name,
-        absent_for=absent_for,
-        target_titles=target_titles,
+        file=key(native_id),
         filename=filename,
+        target_titles=target_titles,
+        absent_for_seconds=absent_for.total_seconds(),
         node_id=NODE_ID,
     )
 
@@ -742,14 +746,14 @@ async def test_a_source_useful_at_three_consecutive_reads_is_new_once(
 ) -> None:
     # From its second read on, its earlier useful point is recent: no event (D5).
     readings: dict[str, tuple[SourceReading, ...]] = {HASH_A: (_peer(_OTHER_PEER),)}
-    fake_time, observability = FakeTime(), ObservabilityOverFakes()
+    fake_time, dispatch = FakeTime(), FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A),)] * 4)
     source_client = FakeSourceClient(readings=readings, fake_time=fake_time)
     watcher = _real_watcher(
         real_catalog,
         client=client,
         source_client=source_client,
-        observability=observability,
+        dispatch=dispatch,
         fake_time=fake_time,
     )
     await watcher.run_once()  # the node's first round, a baseline
@@ -757,8 +761,8 @@ async def test_a_source_useful_at_three_consecutive_reads_is_new_once(
     for _ in range(3):
         fake_time.advance(timedelta(seconds=30))
         await watcher.run_once()
-    assert _alerts(observability) == [
-        _alert(_PEER, source_name="peer", absent_for=None, filename=HASH_A)
+    assert dispatch.events == [
+        _alert(_PEER, native_id=HASH_A, source_name="peer", absent_for=None, filename=HASH_A)
     ]
 
 
@@ -768,14 +772,14 @@ async def test_a_source_back_after_13_hours_through_an_undetermined_read_reappea
 ) -> None:
     # An unknown point does not end an absence (stage 4, D9).
     readings: dict[str, tuple[SourceReading, ...]] = {HASH_A: (_peer(_PEER),)}
-    fake_time, observability = FakeTime(), ObservabilityOverFakes()
+    fake_time, dispatch = FakeTime(), FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A),)] * 3)
     source_client = FakeSourceClient(readings=readings, fake_time=fake_time)
     watcher = _real_watcher(
         real_catalog,
         client=client,
         source_client=source_client,
-        observability=observability,
+        dispatch=dispatch,
         fake_time=fake_time,
     )
     await watcher.run_once()
@@ -786,9 +790,13 @@ async def test_a_source_back_after_13_hours_through_an_undetermined_read_reappea
     readings[HASH_A] = (_peer(_PEER),)
     await watcher.run_once()
     # The third round starts 13 h 30 s after the first, plus the 1 s each earlier read took.
-    assert _alerts(observability) == [
+    assert dispatch.events == [
         _alert(
-            _PEER, source_name="peer", absent_for=timedelta(hours=13, seconds=32), filename=HASH_A
+            _PEER,
+            native_id=HASH_A,
+            source_name="peer",
+            absent_for=timedelta(hours=13, seconds=32),
+            filename=HASH_A,
         )
     ]
 

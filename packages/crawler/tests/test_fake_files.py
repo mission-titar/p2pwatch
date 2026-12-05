@@ -21,8 +21,8 @@ from tests.support.port_implementations import (
 )
 from tests.support.snake_case import snake_case
 
-# A double implementing no port replaces what an adapter receives, or an outside system (the root).
-_PORTLESS_RINGS = {("adapters", "driven"), ()}
+# A double implementing no port replaces what an adapter or a step receives, or an outside system.
+_PORTLESS_RINGS = {("adapters", "driven"), ("application", "steps"), ()}
 # A double replaces the outermost implementation of its port, the one the code under test is handed.
 _RINGS_OUTERMOST_FIRST = ("composition", "adapters", "application")
 
