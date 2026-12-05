@@ -325,11 +325,11 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
     ),
     (
         ev.CrawlerStarted(download_enabled=True, node_id=_NODE_ID),
-        _relayed(Severity.INFO, message="🟢 node online (download on)"),
+        _relayed(Severity.INFO, message="🟢 node online (download on)", detail="alerts reset"),
     ),
     (
         ev.CrawlerStarted(download_enabled=False, node_id=_NODE_ID),
-        _relayed(Severity.INFO, message="🟢 node online (download off)"),
+        _relayed(Severity.INFO, message="🟢 node online (download off)", detail="alerts reset"),
     ),
     (
         ev.ReevaluationReported(
