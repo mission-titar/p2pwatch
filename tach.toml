@@ -812,7 +812,7 @@ depends_on = []
 [[modules]]
 path = "p2pwatch.application.ports.driving.health_describer"
 layer = "ports"
-depends_on = []
+depends_on = ["p2pwatch.domain"]
 
 [[modules]]
 path = "p2pwatch.application.ports.driving.node_describer"

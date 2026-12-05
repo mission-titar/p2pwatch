@@ -886,7 +886,7 @@ dispatcher, comme tout autre événement. Toute alerte s'ouvre et finit par lui,
 `Supervisor` comprise (§10.2) : il garde les alertes ouvertes, par ce dont chacune parle, et les
 publie entières à chaque changement dans `InMemoryOpenAlertStore`, que lit le thread de la webui
 sans verrou. La page Node les liste, chacune en ses deux lignes, et `/health` répond 503 tant
-qu'un objet reste non réparé.
+qu'une alerte est ouverte, chacune nommée par sa première ligne.
 
 ### 10.2 Les redémarrages du client aMule, de la webui et du notifieur
 
@@ -1023,9 +1023,9 @@ peut piloter aMule. Avant sa connexion EC à amuled, amuleapi n'écoute pas : un
 normal du démarrage, que couvre `start_period`.
 
 Celui du cœur lance `python -m p2pwatch health`, sain quand le `/health` de sa webui répond `200`
-en 2 s, sous les 3 s de son `timeout` : `503` tant qu'un objet reste non réparé (§10.2), le seul
-état durable qu'un redémarrage du crawler puisse réparer, chaque panne ayant son alerte. Une webui
-qui ne répond plus le fait échouer aussi, rien d'autre ne la voyant. La webui ne sert qu'une fois
+en 2 s, sous les 3 s de son `timeout` : `503` tant qu'une alerte est ouverte (§10.1), quelle
+qu'elle soit, comme la page Node dit la santé du nœud. Une webui qui ne répond plus le fait
+échouer aussi, rien d'autre ne la voyant. La webui ne sert qu'une fois
 les deux bases ouvertes : le `start_period` de 30 minutes couvre le premier démarrage sur un
 catalogue v4, dont la copie et les migrations ont pris 10 minutes sur celui de l'opérateur
 (mesuré le 2026-11-04). Un premier succès y met fin, et les sondes y passent toutes les 30 s
@@ -1053,5 +1053,5 @@ service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sort
 **Ce que `unhealthy` signifie, et ne signifie pas.** Docker ne relance pas un conteneur
 `unhealthy` : l'état est pour le `docker compose ps` de l'opérateur. amuleapi n'est pas un service
 s6 mais l'enfant d'amuled : tombé seul, il fait passer `ed2k` `unhealthy`, et rien ne le relance ;
-`docker compose restart ed2k` le ramène. Le cœur `unhealthy` tient un objet non réparé, que nomme
-son alerte, ou une webui qui ne répond plus : `docker compose restart p2pwatch` renouvelle les deux.
+`docker compose restart ed2k` le ramène. Le cœur `unhealthy` tient une alerte ouverte, que
+`/health` nomme, ou une webui qui ne répond plus, que `docker compose restart p2pwatch` renouvelle.
