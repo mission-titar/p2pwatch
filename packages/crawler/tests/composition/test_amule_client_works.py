@@ -411,7 +411,7 @@ async def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_
     ]
     # The disk under this node's floor is an outage of its own: the downloads' round is done.
     assert answering == [
-        (16, "download disk low: under the 4294967296.0 GiB floor"),
+        (16, "amuled download disk low: under the 4294967296.0 GiB floor"),
         (16, "search on amuled ed2k moving again"),
         (16, "search on amuled kad moving again"),
         (16, "downloads on amuled moving again"),

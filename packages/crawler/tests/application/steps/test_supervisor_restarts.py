@@ -25,6 +25,7 @@ from p2pwatch.domain.client_errors import ClientUnreachableError
 from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.identifiers import NodeId
+from p2pwatch.domain.observability.events import WorksStillFailing
 from p2pwatch.domain.observability.notification import RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import (
     local_database_dependency,
@@ -336,9 +337,15 @@ def test_a_client_left_unrepaired_keeps_its_alert_open_for_the_node_page(
 
     # Opened at its third rebuild in vain, 904 s in.
     open_alerts = node.open_alerts.read_open_alerts()
-    assert [(open_alert.alert.about, open_alert.opened_at) for open_alert in open_alerts] == [
-        ("client amuled", EPOCH + timedelta(seconds=904))
-    ]
+    still_failing = WorksStillFailing(
+        object_name="client amuled",
+        works=("search 'keroro' amuled ed2k",),
+        rebuilds=3,
+        node_id=NodeId("n1"),
+    )
+    assert [
+        (open_alert.alert.when_failing, open_alert.opened_at) for open_alert in open_alerts
+    ] == [(still_failing, EPOCH + timedelta(seconds=904))]
 
 
 @pytest.mark.parametrize(

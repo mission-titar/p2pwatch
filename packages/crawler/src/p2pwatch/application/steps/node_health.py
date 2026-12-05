@@ -26,7 +26,7 @@ class NodeHealth:
         self._observability_dispatcher = observability_dispatcher
         self._open_alert_writer = open_alert_writer
         self._wall_clock = wall_clock
-        self._open: dict[str, OpenAlert] = {}  # by what each is about: "client amuled"
+        self._open: dict[HealthAlert, OpenAlert] = {}
 
     async def record(self, *, on: ExternalDependency, rule: HealthRule, detected: bool) -> None:
         """Records one check of ``rule`` on ``on``, such as a status reading aMule did not
@@ -37,25 +37,25 @@ class NodeHealth:
         failing = transition.current is HealthState.FAILING
         log = self._logger.warning if failing else self._logger.info
         previous, current = transition.previous.value, transition.current.value
-        log("%s: %s to %s", transition.alert.about, previous, current)
+        log("%s, %s: %s to %s", on.name, rule.name, previous, current)
         if failing:
             await self.open_alert(transition.alert)
         else:
-            await self.end_alert(about=transition.alert.about)
+            await self.end_alert(transition.alert)
 
     async def open_alert(self, alert: HealthAlert) -> None:
         """Dispatches ``alert``'s opening and keeps it open from now, such as an object left
-        unrepaired; one already open by what it is about does nothing."""
-        if alert.about in self._open:
+        unrepaired; one already open does nothing."""
+        if alert in self._open:
             return
-        self._open[alert.about] = OpenAlert(alert=alert, opened_at=self._wall_clock.now())
+        self._open[alert] = OpenAlert(alert=alert, opened_at=self._wall_clock.now())
         self._open_alert_writer.set_open_alerts(tuple(self._open.values()))
         await self._observability_dispatcher.dispatch(alert.when_failing)
 
-    async def end_alert(self, *, about: str) -> None:
-        """Dispatches the end of the alert open ``about`` and drops it, such as "client amuled"
-        repaired; one not open does nothing."""
-        if (ending := self._open.pop(about, None)) is None:
+    async def end_alert(self, alert: HealthAlert) -> None:
+        """Dispatches the end of ``alert`` and drops it, such as an object left unrepaired whose
+        works are healthy again; one not open does nothing."""
+        if self._open.pop(alert, None) is None:
             return
         self._open_alert_writer.set_open_alerts(tuple(self._open.values()))
-        await self._observability_dispatcher.dispatch(ending.alert.when_healthy_again)
+        await self._observability_dispatcher.dispatch(alert.when_healthy_again)

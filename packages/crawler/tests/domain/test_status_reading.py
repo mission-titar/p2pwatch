@@ -112,7 +112,6 @@ def test_a_channel_s_searches_fail_at_3_refused_in_a_row_and_heal_at_3_that_ran(
 def test_the_client_unreachable_alerts_at_2_min_and_ends_once_reachable_again() -> None:
     client = client_dependency(_AMULED, node_id=_NODE_ID)
     assert _alert_of(client, rule=CLIENT_UNREACHABLE) == HealthAlert(
-        about="client amuled, unreachable",
         when_failing=ClientUnreachableLasting(
             client_name=_AMULED, unreachable_for_seconds=120.0, node_id=_NODE_ID
         ),
@@ -123,7 +122,6 @@ def test_the_client_unreachable_alerts_at_2_min_and_ends_once_reachable_again() 
 def test_a_refused_password_alerts_at_once_and_ends_once_accepted_again() -> None:
     client = client_dependency(_AMULED, node_id=_NODE_ID)
     assert _alert_of(client, rule=PASSWORD_REFUSED) == HealthAlert(
-        about="client amuled, password refused",
         when_failing=ClientPasswordRefused(client_name=_AMULED, node_id=_NODE_ID),
         when_healthy_again=ClientPasswordAcceptedAgain(client_name=_AMULED, node_id=_NODE_ID),
     )
@@ -132,7 +130,6 @@ def test_a_refused_password_alerts_at_once_and_ends_once_accepted_again() -> Non
 def test_a_channel_off_its_network_alerts_at_5_min_and_ends_once_back_on_it() -> None:
     kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
     assert _alert_of(kad, rule=CHANNEL_NOT_CONNECTED) == HealthAlert(
-        about="channel amuled kad, not connected",
         when_failing=ChannelDegraded(
             client_name=_AMULED, channel=_KAD, degraded_for_seconds=300.0, node_id=_NODE_ID
         ),
@@ -143,7 +140,6 @@ def test_a_channel_off_its_network_alerts_at_5_min_and_ends_once_back_on_it() ->
 def test_a_channel_s_searches_refused_alert_at_the_third_and_end_once_accepted_again() -> None:
     kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
     assert _alert_of(kad, rule=SEARCHES_FAILED) == HealthAlert(
-        about="channel amuled kad, searches failed",
         when_failing=SearchesRefused(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID),
         when_healthy_again=SearchesAcceptedAgain(
             client_name=_AMULED, channel=_KAD, node_id=_NODE_ID

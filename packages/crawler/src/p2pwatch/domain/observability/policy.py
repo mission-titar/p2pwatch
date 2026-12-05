@@ -437,14 +437,16 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case DiskSpaceLow():
             return _relayed(
                 Severity.WARNING,
-                message="download disk low: "
+                message=f"{event.client_name} download disk low: "
                 f"under the {event.min_free_bytes / 2**30:.1f} GiB floor",
                 detail="impact: no new download",
                 node_id=event.node_id,
             )
         case DiskSpaceSufficientAgain():
             return _relayed(
-                Severity.INFO, message="download disk above its floor again", node_id=event.node_id
+                Severity.INFO,
+                message=f"{event.client_name} download disk above its floor again",
+                node_id=event.node_id,
             )
         case NotificationsNotSaved():
             return _relayed(

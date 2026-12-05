@@ -366,7 +366,6 @@ async def test_health_is_503_naming_an_object_left_unrepaired() -> None:
 _KAD_CRAWL = WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad"))
 _STALLED = OpenAlert(
     alert=HealthAlert(
-        about="the crawl on amuled kad, stall",
         when_failing=FunctionStalled(
             function=_KAD_CRAWL, stalled_for_seconds=900.0, node_id=NodeId("n1")
         ),
@@ -1304,7 +1303,6 @@ async def test_node_page_lists_each_alert_open_in_its_two_lines_since_its_openin
 async def test_node_page_shows_an_alert_whose_opening_relays_no_line_by_its_log_line() -> None:
     amuled, node_id = ClientName("amuled"), NodeId("n1")
     alert = HealthAlert(
-        about="client amuled",
         when_failing=ClientUnreachable(client_name=amuled),
         when_healthy_again=ClientReachableAgain(client_name=amuled, node_id=node_id),
     )

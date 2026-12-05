@@ -52,7 +52,6 @@ def local_database_dependency(*, node_id: NodeId) -> ExternalDependency:
     """The local database, judged on the saves of the notifications left: "local database"."""
     name = "local database"
     alert = HealthAlert(
-        about=f"{name}, {SAVES_FAILED.name}",
         when_failing=NotificationsNotSaved(node_id=node_id),
         when_healthy_again=NotificationsSavedAgain(node_id=node_id),
     )
@@ -69,7 +68,6 @@ def notification_service_dependencies(
 def _service_dependency(service: NotificationService, *, node_id: NodeId) -> ExternalDependency:
     name = f"notifier {service}"
     alert = HealthAlert(
-        about=f"{name}, {SENDS_FAILED.name}",
         when_failing=NotificationServiceSendsFailing(service_name=str(service), node_id=node_id),
         when_healthy_again=NotificationServiceSendsPassingAgain(
             service_name=str(service), node_id=node_id

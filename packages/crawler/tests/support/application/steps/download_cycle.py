@@ -182,7 +182,7 @@ def build_cycle(
             observability_dispatcher=observability_dispatcher,
             node_health=node_health,
             download_disk_dependency=download_disk_dependency(
-                min_free_bytes=min_free, node_id=NODE_ID
+                ClientName("amuled"), min_free_bytes=min_free, node_id=NODE_ID
             ),
             logger=logger,
         ),
