@@ -915,21 +915,11 @@ renouvellerait : l'objet reste non réparé, plus reconstruit avant que son comp
 ses `Work` tournant toujours, ceux en échec échouant seuls. Le `Supervisor` envoie l'alerte
 `client amuled: search 'keroro' amuled ed2k still failing after 3 rebuilds`, puis `cause: a bug of
 its own, or a shared state a crawler restart would renew`, et sa fin, `client amuled: every work
-healthy again`, quand le compte repart de zéro. Chaque `Work` sert une fonction du
-crawler (`CrawlerFunction`) : la webui, les notifications, le crawl (les recherches de chaque client
-P2P) et, sur un nœud qui télécharge, les téléchargements (le suivi des téléchargements et des
-sources) ; la lecture du statut et la veille des blocages (§10.3) n'en servent aucune. Une fonction est perdue quand chaque objet qui la
-sert est non réparé et que chacun de ses `Work` est en échec, un `Work` qui n'a jamais tourné ne
-l'étant pas, et un objet dont la troisième reconstruction a levé, qui ne tient plus de `Work`,
-comptant comme en échec :
-comme un superviseur OTP au-delà de sa borne, le `Supervisor` arrête alors tous les `Work` et finit
-sa supervision par une `CrawlerRestartError`. Le `CrawlerLifecycle` envoie l'alerte
-`the crawl lost: every search failing after 3 rebuilds`, puis `impact: the crawler restarts`, avec
-ce qui reste dans la boîte d'envoi, puis lève l'erreur : la ligne de commande sort en 1 et Docker
-relance le crawler entier, `amuled` intact. Un nœud qui échoue toujours redémarre ainsi sans fin, 7 minutes et son
-démarrage au moins entre deux fois.
+healthy again`, quand le compte repart de zéro. Aucun bug ne fait redémarrer le crawler : un objet
+non réparé le reste jusqu'à ce que l'opérateur redémarre le nœud, et un objet dont la troisième
+reconstruction a levé ne tient plus de `Work`.
 Un bug qui revient sur un seul mot-clé, entre les tours sains des autres `Work`, reconstruit le
-client, puis le laisse non réparé, le crawl que servent ses autres recherches n'étant pas perdu :
+client, puis le laisse non réparé, ses autres recherches tournant toujours :
 chaque bug garde sa ligne et sa trace. Un réseau en panne n'est jamais réparé par un
 redémarrage : seuls les bugs redémarrent. `AmuleClientRestartableBuilder`
 (`composition/amule_client_restartable.py`) connecte un client neuf et rend un
@@ -940,13 +930,12 @@ et rend la surveillance de ce thread (`WebuiThreadWatch`, qui regarde chaque min
 tourne encore : un thread terminé est un bug), que la fermeture arrête ; une construction coupée pendant que
 le thread se lie arrête ce thread. Un port pris ailleurs ne fait pas lever la construction : le
 thread neuf se termine, sa surveillance le retrouve terminé, et après trois reconstructions vaines
-la webui est perdue : le crawler redémarre. Le notifieur en est un aussi (`composition/notifier_restartable.py`) :
+la webui reste non réparée. Le notifieur en est un aussi (`composition/notifier_restartable.py`) :
 `NotifierRestartableBuilder` construit un notifieur neuf et rend sur lui le travail du notifieur
 de chaque service, que la fermeture laisse tel quel ; l'envoi qu'arrête la reconstruction garde
-son entrée, que le travail neuf de son service envoie. Un service en échec à chaque envoi, l'autre
-jamais sollicité, laisse le notifieur non réparé sans que les notifications soient perdues : le
-crawler tourne. Les parties des services sont construites une fois, sur les services d'un
-notifieur construit pour les lister, qu'un notifieur reconstruit sur la même configuration liste à
+son entrée, que le travail neuf de son service envoie. Un service en échec à chaque envoi laisse le
+notifieur non réparé, ses travaux tournant toujours. Les parties des services sont construites une
+fois, sur les services d'un notifieur construit pour les lister, qu'un notifieur reconstruit sur la même configuration liste à
 l'identique ; sans service configuré, rien n'est laissé à envoyer, et le notifieur n'a pas de
 travail. Le `Supervisor` ne fait tourner que les `Work` des objets qu'il a fait construire : aucun
 `Work` n'échappe à une reconstruction. Les `Work` rendus prennent leur premier tour comme au démarrage du nœud, sans les 60 s qui suivent un
@@ -1000,7 +989,7 @@ deux fois de suite n'alerte pas.
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
 | Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/amule_client_works.py` (`AmuleClientWorks`, les `Work` sur le client aMule ; `DownloadSteps`, les étapes de téléchargement construites une fois), `composition/webui_restartable.py` (`WebuiRestartableBuilder`, la webui telle que le nœud la construit à chaque redémarrage), `composition/notifier_restartable.py` (`NotifierRestartableBuilder`, le notifieur tel que le nœud le construit à chaque redémarrage) |
-| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_loop_watchdog.py` (`FaulthandlerLoopWatchdog`, le chien de garde de sa boucle), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`), `domain/crawler_function.py` (`CrawlerFunction`, ce que sert chaque `Work`) |
+| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_loop_watchdog.py` (`FaulthandlerLoopWatchdog`, le chien de garde de sa boucle), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
 | Les `Work` | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un `Work`, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un `Work`), `download_cycle.py` (`DownloadCycle`, un `Work`, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un `Work`), `webui_thread_watch.py` (`WebuiThreadWatch`, un `Work`), `stall_watch.py` (`StallWatch`, un `Work`), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
 | Cas d'usage | `application/use_cases/` : les pages (`summarize_crawl.py`, `describe_*.py`, `list_*.py`, `run_console_query.py`), le contrôle de redémarrage (`request_shutdown.py`), le healthcheck (`check_health.py`), `validate_config.py`, `merge_catalogs.py` |

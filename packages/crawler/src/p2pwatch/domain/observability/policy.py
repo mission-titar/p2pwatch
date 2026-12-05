@@ -13,7 +13,6 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import assert_never
 
-from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.file_target_decision import FileTargetDecision, Retraction
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
@@ -29,7 +28,6 @@ from p2pwatch.domain.observability.events import (
     ClientUnreachable,
     ClientUnreachableAlert,
     ClientUnreachableAlertEnded,
-    CrawlerFunctionLost,
     CrawlerStarted,
     DecisionChange,
     DecisionsRecorded,
@@ -79,14 +77,6 @@ from p2pwatch.domain.observability.notification import (
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
-
-# The works of each function as the alert of its loss names them all.
-_WORKS_OF = {
-    CrawlerFunction.WEBUI: "its thread watch",
-    CrawlerFunction.NOTIFICATIONS: "every notification sending",
-    CrawlerFunction.CRAWL: "every search",
-    CrawlerFunction.DOWNLOADS: "every download and source tracking",
-}
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -517,14 +507,6 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             what, where = _watched(event.function)
             return _relayed(
                 Severity.INFO, message=f"{what} on {where} moving again", node_id=event.node_id
-            )
-        case CrawlerFunctionLost():
-            return _relayed(
-                Severity.WARNING,
-                message=f"{event.function.value} lost: {_WORKS_OF[event.function]} failing "
-                f"after {event.rebuilds} rebuilds",
-                detail="impact: the crawler restarts",
-                node_id=event.node_id,
             )
         case SourceFirstUseful():
             return _plan_source(

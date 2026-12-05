@@ -459,7 +459,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
         node_id=_NODE_ID,
         logger=logger,
     )
-    reading = SupervisedWork(work=watcher, time_limit=timedelta(hours=1), function=None)
+    reading = SupervisedWork(work=watcher, time_limit=timedelta(hours=1))
     amule_client = FakeRestartableBuilder(works_over=lambda _state: [reading])
 
     async def supervise() -> None:
@@ -516,9 +516,7 @@ class _RebuiltNode:
         self.amule_client = FakeRestartableBuilder(works_over=self._works_over)
         self._works = [self._status_reading()]
         if three_bugs_at is not None:
-            bug = SupervisedWork(
-                work=_BugAt(seconds=three_bugs_at), time_limit=_HOUR, function=None
-            )
+            bug = SupervisedWork(work=_BugAt(seconds=three_bugs_at), time_limit=_HOUR)
             self._works.extend([bug] * 3)
         self._run_state = FakeRunStateStore()
         self._supervisor = Supervisor(
@@ -545,7 +543,7 @@ class _RebuiltNode:
             client_dependency=self.client_part,
             channel_dependencies=self._channel_parts,
         )
-        return SupervisedWork(work=watcher, time_limit=_HOUR, function=None)
+        return SupervisedWork(work=watcher, time_limit=_HOUR)
 
     def run_for(self, seconds: float) -> None:
         self._loop.call_later(seconds, self._run_state.set_shutdown_requested)

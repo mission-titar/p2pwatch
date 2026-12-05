@@ -138,7 +138,6 @@ from p2pwatch.composition.webui_restartable import WebuiRestartableBuilder, webu
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.console_query import ConsoleDatabase
 from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig
-from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.identifiers import ClientName, Keyword
 from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.matching_read import MatchingExplainer
@@ -203,25 +202,17 @@ class ShutdownClose(Protocol):
 async def shutdown_bound(
     *, deadline_seconds: float, close: ShutdownClose
 ) -> AsyncIterator[ShutdownBoundArmer]:
-    """Cut ``deadline_seconds`` after armed by ``ShutdownDeadlineError``, a restart keeping its
-    error, a body's own ``TimeoutError`` passing; ``close`` runs within it once its body ended."""
+    """Cut ``deadline_seconds`` after armed by ``ShutdownDeadlineError``, a body's own
+    ``TimeoutError`` passing; ``close`` runs within it once its body ended."""
     loop = asyncio.get_running_loop()
-    restart: CrawlerRestartError | None = None
     try:
         async with asyncio.timeout(None) as timeout:
-            try:
-                yield lambda: timeout.reschedule(loop.time() + deadline_seconds)
-            except CrawlerRestartError as error:
-                restart = error
-            if not timeout.expired():  # once cut, the resource stack closes what is left
-                await close()
+            yield lambda: timeout.reschedule(loop.time() + deadline_seconds)
+            await close()
     except TimeoutError as error:
         if not timeout.expired():
             raise
-        if restart is None:
-            raise ShutdownDeadlineError(f"cut after {deadline_seconds:g} s") from error
-    if restart is not None:
-        raise restart
+        raise ShutdownDeadlineError(f"cut after {deadline_seconds:g} s") from error
 
 
 def _backoff_policy(config: CrawlerConfig) -> BackoffPolicy:
@@ -669,7 +660,7 @@ class CrawlerComposition(CrawlerRunner):
                 _print_progress("Databases closed: exiting.")
 
             # Entered disarmed: the steady state is unbounded, and the run arms it as soon as the
-            # shutdown is requested, so the unwind and the close, a restart's included, are bounded.
+            # shutdown is requested, so the unwind and the close are bounded.
             async with shutdown_bound(
                 deadline_seconds=crawler_config.shutdown_deadline_seconds, close=close
             ) as arm_shutdown_bound:
