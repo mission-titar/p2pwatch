@@ -45,7 +45,8 @@ Every exact text is in appendix D, for lot 7's operator pages.
   whose answer holds no result is progress.** *A rule catches only the outages someone listed, a stall catches the
   rest; counting results alone would alert a node that finds nothing.* Blocks 90, 95, 100. (Corrected: "a search
   answered empty", which counted an answer whose every result the client could not read, a drift of amuleapi that then
-  recorded nothing and stalled nothing; the holistic review, the operator, 2026-11-28.)
+  recorded nothing and stalled nothing; the holistic review, the operator, 2026-11-28.) (Corrected 2026-12-04: 15
+  minutes is the default of `health.no_progress_alert_after_seconds`, lot 4d's D57.)
 - **D39. An alert's second line is a fixed text: what the outage costs, or where its cause may lie.** *The other open
   alerts and the log name the cause; nothing computes it.* Block 10.
 - **D40. A download amuled rejects is notified once.** *The node never tries it again, and it may be an episode.*
@@ -58,7 +59,7 @@ Every exact text is in appendix D, for lot 7's operator pages.
 - **D42. `/health` answers 503 while an object is left unrepaired, 200 under any other alert; Docker reads it through
   `python -m p2pwatch health`, with a 30-minute start period.** *An unrepaired object is the one state a crawler
   restart may fix, and every outage has its alert; the start period covers a v4 catalog's first upgrade.* Blocks 70,
-  110, 120.
+  110, 120. (Corrected 2026-12-04: `/health` answers 503 while any alert is open, lot 4d's D54.)
 - **D43. A watchdog stops the crawler when its event loop has not turned for 5 minutes, and Docker starts it again.**
   *A frozen loop is the one failure nothing on that loop can see, the alerts included.* Block 130.
 - **D44. `p2pwatch_crawler_up` is removed.** *It is never set to 0, so it never told the truth.* Block 170.
@@ -72,7 +73,8 @@ Every exact text is in appendix D, for lot 7's operator pages.
   file keeps a stale decision until the policy changes.* Blocks 160, 165. (Corrected: every start runs the pass, the
   policy fingerprint removed, block 165; the operator, 2026-11-28.)
 - **D47. The open alerts and the progress start from nothing at each start.** *A restart reads as a fresh start, and
-  an outage still there alerts again.*
+  an outage still there alerts again.* (Corrected 2026-12-04: "node online" says so in its second line, "alerts
+  reset", lot 4d's D56.)
 
 ## 4. Acceptance
 

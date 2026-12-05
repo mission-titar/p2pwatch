@@ -60,7 +60,8 @@ lot 4 spec's decision numbers, which this spec does not keep.
 - **D2. A rule turns failing once it has detected its case often enough, for example 3 times among the last 3 checks;
   it turns healthy again once it detects it less often, for example fewer than 2 times among the last 10; it is unknown
   until it has enough checks.** *Two thresholds stop a repeating pattern from alerting on and off.* The disk's rule
-  fails at one detection, as today's disk alert. Lot 4b1.
+  fails at one detection, as today's disk alert. Lot 4b1. (Corrected 2026-12-04: a rule turns healthy again once it
+  has not detected its case as many checks in a row as made it fail, and starts healthy, lot 4d's D50.)
 - **D3. At each check, the code that made it records whether the rule detected its case:
   `record(on=..., rule=..., detected=...)`, the observation a boolean, nothing else passed.** *Turning what a port
   returned into a fact of health is the application's job, so the health model depends on no other part of the code; a
@@ -73,7 +74,8 @@ lot 4 spec's decision numbers, which this spec does not keep.
 - **D5. In lot 4b a rule knows one state past healthy: failing.** *Nothing in lot 4b tells "degraded" from "failing":
   the graph and the health endpoints that do arrive in lot 4c, with degraded. What waits for lot 4c with it: an
   intermittent fault, one that never strikes three checks in a row, changes no health and writes no health line; each
-  occurrence keeps its own log line.* The "not connectable" alert keeps its name and its start. Lot 4b1.
+  occurrence keeps its own log line.* The "not connectable" alert keeps its name and its start. Lot 4b1. (Corrected
+  2026-12-04: the "not connectable" alert is removed, lot 4d's D51.)
 - **D6. Today's alerts are sent by `HealthAlerter` when a rule changes: the alert when the rule turns failing, its end
   only when it turns healthy after that alert.** *Today's start is kept, so the operator sees one change only, the
   later end; healthy from the first readings sends nothing, as today.* The disk alert has no end, as today, and drops
@@ -109,7 +111,8 @@ lot 4 spec's decision numbers, which this spec does not keep.
 - **D13. Each client's latest search starts are kept in `local.db`, so a client built anew, by a restart or at the
   node's start, spaces its first searches from them.** *The spacing is the network's rule, and a new client forgot its
   latest starts; the rows are keyed by client, channel and a scope each adapter chooses, so another network's clients
-  fit without change.* Lot 4b3.
+  fit without change.* Lot 4b3. (Corrected 2026-12-04: a client is built anew only at the node's start, the rebuilds
+  removed by lot 4d's D48.)
 
 ### The restarts
 
