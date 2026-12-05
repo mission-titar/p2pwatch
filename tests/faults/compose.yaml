@@ -1,0 +1,30 @@
+# FAULT stack: tests/smoke/compose.yaml plus a gotify server the core notifies, the downloads on a tmpfs.
+# Driven by packages/crawler/tests/integration/test_compose_smoke.py, which starts gotify first.
+services:
+  gotify:
+    image: gotify/server:3.1.1@sha256:44fc5bbd1c0618878e33073d38c2c13126b48f245c3fe12236b1da48eb203b86
+    environment:
+      GOTIFY_DEFAULTUSER_PASS: fault-gotify-password
+    # The image's own check, every 2 s instead of 30.
+    healthcheck:
+      interval: 2s
+
+  ed2k:
+    volumes:
+      - downloads:/downloads
+
+  p2pwatch:
+    environment:
+      # Passed through: the token gotify issued the test's application.
+      GOTIFY_TOKEN:
+    volumes:
+      - ./tests/faults/crawler.yml:/app/config/crawler.yml:ro
+      - downloads:/downloads:ro
+
+# Small, so that the test's file takes its free space under the floor.
+volumes:
+  downloads:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=128m
