@@ -50,12 +50,14 @@ of the node; a save that fails is an outage of the local database, with its aler
 - **D20. A bug is a fault of our code; an outage is something failing outside the program. A bug is the
   supervisor's, which rebuilds; an outage is the node's health's, which alerts the operator.** *Two causes call two
   answers. Recorded together, a bug in a Kad search read as `channel amuled kad, bugs: healthy to failing`, as if Kad
-  had the bug.*
+  had the bug.* (Corrected 2026-12-04: the supervisor rebuilds nothing; a work whose bugs keep coming opens its own
+  alert, lot 4d's D48.)
 - **D21. A known error is repaired where it is seen when that code can repair it; it is an outage when nothing in the
   program can; it is left to rise as a bug when only a rebuild repairs it.** The expired session is the first case
   (the client logs in again on a 401), aMule off the second, a state in memory gone wrong the third. *An error is
   handled at the lowest level that knows how, and nowhere else (Armstrong): the supervisor tells only an expected
-  error from a bug, coupled to no part of the program.*
+  error from a bug, coupled to no part of the program.* (Corrected 2026-12-04: no rebuild repairs the third case; it
+  rises as a bug, which its work's alert tells, lot 4d's D48.)
 
 ### Outages
 
@@ -64,16 +66,19 @@ of the node; a save that fails is an outage of the local database, with its aler
   tracking is no longer one: "disk space low" goes to the download disk, "connected to no network" to amuled. The
   webui has none: its thread ending is a bug. *A "component" reads as an object of the program, as in Spring, where
   these are things the node depends on without controlling them (the SRE book's dependencies). Built together, an
-  alert without a rule cannot exist, and a rule without an alert says so.*
+  alert without a rule cannot exist, and a rule without an alert says so.* (Corrected 2026-12-04: every rule carries an
+  alert and its end, lot 4c's D36; the local database is no longer one, lot 4d's D55.)
 - **D23. The node's health tracks the outages alone: it logs each change and dispatches its alert, as every other
   event is dispatched.** *The alerts are its only reader once the bugs are the supervisor's; with the sends recorded
   by the notifier's work, the dispatcher no longer needs the node's health, and the cycle that needed a subscriber
-  plugged in later ends.*
+  plugged in later ends.* (Corrected 2026-12-04: every alert opens and ends through it, an outage's or not, and it
+  keeps the open ones, lot 4c's D35; a work's bugs alert among them, lot 4d's D48.)
 - **D24. A refused password is an outage of amuled, with its alert: at the node's start, at a rebuild of the client,
   or at a turn. The node never stops nor restarts for it; the client logs in again after 1 minute, then twice as long
   each time, 30 minutes at most.** *A restart repairs no configuration: the operator must be called, and a node
   stopping at its start on it would loop under Docker. One login a minute at most stays under amuleapi's lockout (5
-  refused logins in 60 s); 30 minutes bounds how long a corrected password waits.* It was lot 4c's.
+  refused logins in 60 s); 30 minutes bounds how long a corrected password waits.* It was lot 4c's. (Corrected
+  2026-12-04: the client is never rebuilt, lot 4d's D48.)
 
 ### Bugs and rebuilds
 
@@ -87,7 +92,8 @@ of the node; a save that fails is an outage of the local database, with its aler
   the object's bugs turn failing again before they are healthy, or when it raises; the count resets once they are
   healthy.** (Corrected: when a rebuild is in vain and when the count resets are D32's.) *An OTP supervisor holds both the strategy and its bound; the restart policy, its request, its runner and
   the subscriber plugged in later only joined two halves, which the node's health separated. The waits double, as
-  every backoff the literature names does, and stop at the third, which D27 hands over.*
+  every backoff the literature names does, and stop at the third, which D27 hands over.* (Corrected 2026-12-04: no
+  object is rebuilt, lot 4d's D48.)
 - **D27. At the third rebuild in vain, an alert is dispatched, and the crawler stops with an error, which says why
   it stopped; Docker starts it again, whole; without end.** *A cause in something shared (the database connections,
   the matching engine) is renewed only with the whole process. The literature never gives up and never loops fast: it
@@ -96,20 +102,23 @@ of the node; a save that fails is an outage of the local database, with its aler
   resets its count and restarts nothing after a reboot (appendix C).* (Corrected: the supervisor stops its works and
   ends its supervision with the error, as an OTP supervisor past its bound stops its children then itself; the
   lifecycle dispatches the alert, empties the outbox and exits with the error, the operator on 2026-11-20.)
-  (Corrected: its trigger is D34's, no longer an object's third rebuild in vain.)
+  (Corrected: its trigger is D34's, no longer an object's third rebuild in vain.) (Corrected 2026-12-04: the crawler
+  never restarts itself, lot 4d's D48.)
 - **D32. The supervisor judges each work on its own turns: failing at 3 bugs in a row, healthy again once fewer than
   2 of its last 10 met one, unknown before its third turn; a rebuild keeps them, so a failing work stays failing until
   it heals. A work turning failing has its object rebuilt, with every work over it, after 1, then 2, then 4 minutes. A
   rebuild is in vain when a work of the object meets 3 bugs in a row after it, or when it raises; the count resets
   once every work of the object that turned failing is healthy again.** *Each child judged alone, the shared state
   restarted with all its dependants, is OTP's `one_for_all`; a work that never ran, such as a service seldom notified,
-  never failed, so it holds no reset back.*
+  never failed, so it holds no reset back.* (Corrected 2026-12-04: a work turns healthy again after 3 turns in a row
+  without a bug and starts healthy, lot 4d's D50; one turning failing opens its own alert and rebuilds nothing, D48.)
 - **D33. After three rebuilds in vain, the object is left unrepaired: it is not rebuilt again until its count resets,
   its works run on, the failing ones failing alone, and one alert names the object, its failing works and their two
   possible causes, a bug of their own or a shared state a restart of the crawler would renew; its end goes when the
   count resets. A work turning failing while its object is unrepaired rebuilds nothing.** *Nothing tells a work's own
   bug from a wider shared state but a restart, so the ambiguous case calls a human (the SRE book) rather than
-  restarting every network for one keyword.* "Unrepaired", since "degraded" already names an outage.
+  restarting every network for one keyword.* "Unrepaired", since "degraded" already names an outage. (Corrected
+  2026-12-04: no object is rebuilt nor left unrepaired, lot 4d's D48.)
 - **D34. Each work serves one of the crawler's functions: the webui, the notifications, the crawl, whose works are
   every P2P client's searches, and on a node that downloads the downloads, whose works are every client's download
   and source tracking; the status reading serves none. The crawler restarts when a function is wholly lost: every object serving it
@@ -119,7 +128,8 @@ of the node; a save that fails is an outage of the local database, with its aler
   doubt: a function the node exists for is gone, and no smaller rebuild brought it back. A client whose searches all
   fail is lost to the crawl though its status reading answers; one client lost among others leaves the others
   crawling, which holds with the networks to come. A node that finds its episodes and never downloads them has lost
-  what it exists for.* The operator, 2026-11-21.
+  what it exists for.* The operator, 2026-11-21. (Corrected 2026-12-04: the crawler never restarts itself, and a work
+  serves no function, lot 4d's D48.)
 
 ### Notifications
 
@@ -128,13 +138,14 @@ of the node; a save that fails is an outage of the local database, with its aler
   sent, refused, past its timeout or met a bug; a send cancelled, by a rebuild or the shutdown, keeps its entry.** *One way, safe by its design: nothing awaited between a decision and its entry, no
   cut turn and no rebuild loses it, so the shielded sends, the dispatcher's check of a notifier rebuilt meanwhile and
   the notification timeout in the turns' time limits all go. An entry kept after a bug would rebuild the notifier, then
-  restart the node, without end.*
+  restart the node, without end.* (Corrected 2026-12-04: no rebuild cancels a send, lot 4d's D48.)
 - **D29. The outbox is saved in `local.db` at each change and read back at the start; a save that fails is an outage
   of the local database, which the notifier's work records at each turn, its alert going out from memory. At the shutdown, the outbox is emptied within the shutdown
   bound.** *Sending from memory keeps one way to send whatever the database; saving lets a notification survive a
   restart, sent at least once, twice when the node stops in the middle of its send. Emptied at the shutdown, D27's
   alert goes out even when `local.db` cannot be written. The outbox keeps the end of its latest save and records
-  nothing itself, so it needs no node's health and leaves no cycle.*
+  nothing itself, so it needs no node's health and leaves no cycle.* (Corrected 2026-12-04: the outbox lives in memory
+  only, a notification caught by a stop lost, lot 4d's D55.)
 - **D30. A refused send is tried once, as today.** *Retried, a removed webhook would be retried without end, and would
   need a rule to give up.*
 
