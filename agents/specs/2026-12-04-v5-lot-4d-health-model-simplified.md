@@ -145,7 +145,9 @@ each block's test watches first. The tests and commands that hold them: appendix
 - **A client adapter that lets an HTTP error through.** Its contract fails. *Today: nothing fails.*
 - **The aMule adapter's worst call.** A test counts its requests, equal to the declared most. *Today: never counted.*
 - **The four migration instruments.** They run to their end, every check passing. *Today: they fail at their import or
-  on the schema.*
+  on the schema.* (Corrected: each passes as its control expects, the negative one catching its 14 planted shifts and
+  `compare.py` on `v4_create.py`'s synthetic bases reporting the two rows it plants; `compare.py` on the operator's data
+  and `crawl_with_trim.py`'s crawl need a copy of the node and a compose stack, not run by block 100.)
 
 ### What must not change
 

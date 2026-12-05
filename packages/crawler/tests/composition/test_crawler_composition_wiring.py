@@ -273,7 +273,7 @@ async def test_full_mode_catalogues_queues_serves_the_webui_and_metrics_and_stop
         "p2pwatch.application.steps.download_decider",
         f"candidate file={_HASH} queued for download",
     ) in named_messages
-    assert "🟢 node online (download on)" in caplog.messages
+    assert "🟢 node online (download on): alerts reset" in caplog.messages
     assert api.logins == 1  # one session per node: it searches, reads the status and downloads
     assert len(api.added_links) == 1 and _HASH in api.added_links[0].lower()
     catalog = open_catalog(tmp_path / "catalog.db")
@@ -633,7 +633,7 @@ async def test_observer_mode_crawls_its_config_files_with_one_ed2k_search_until_
 
     assert _search_types(api).count("global") == 1
     assert root_logger.level == logging.DEBUG
-    assert "🟢 node online (download off)" in caplog.messages
+    assert "🟢 node online (download off): alerts reset" in caplog.messages
     assert api.logins == 1
     assert _webui_bound_address(caplog.messages)[0] == "127.0.0.1"  # served in crawl-only too
 

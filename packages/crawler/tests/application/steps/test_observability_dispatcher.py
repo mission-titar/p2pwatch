@@ -132,7 +132,10 @@ async def test_relays_the_log_line_under_the_events_node() -> None:
     assert left.notifications == [
         (
             RelayedLogLine(
-                message="🟢 node online (download on)", severity=Severity.INFO, node_id=_NODE_ID
+                message="🟢 node online (download on)",
+                detail="alerts reset",
+                severity=Severity.INFO,
+                node_id=_NODE_ID,
             ),
             (ONE_SERVICE_PER_AUDIENCE[1],),
         )

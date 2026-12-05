@@ -262,6 +262,7 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
             Audience.OPERATIONS,
             RelayedLogLine(
                 message="🟢 node online (download off)",
+                detail="alerts reset",
                 severity=Severity.INFO,
                 node_id=_NODE_ID,
             ),
@@ -306,6 +307,7 @@ async def test_download_enabled_shows_in_the_start(
             Audience.OPERATIONS,
             RelayedLogLine(
                 message="🟢 node online (download on)",
+                detail="alerts reset",
                 severity=Severity.INFO,
                 node_id=_NODE_ID,
             ),
@@ -345,7 +347,7 @@ async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
     await crawl.run_until_both_works_start_then_stop()
 
     assert [line.message for line in crawl.observability.logger.lines] == [
-        "🟢 node online (download off)",
+        "🟢 node online (download off): alerts reset",
         f"decisions for {_FILENAME} ({_HASH}): 062A none → download",
     ]
     assert crawl.steps == [
@@ -416,7 +418,10 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
         (
             Audience.OPERATIONS,
             RelayedLogLine(
-                message="🟢 node online (download off)", severity=Severity.INFO, node_id=_NODE_ID
+                message="🟢 node online (download off)",
+                detail="alerts reset",
+                severity=Severity.INFO,
+                node_id=_NODE_ID,
             ),
         ),
     ]
