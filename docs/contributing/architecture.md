@@ -888,7 +888,7 @@ publie entières à chaque changement dans `InMemoryOpenAlertStore`, que lit le 
 sans verrou. La page Node les liste, chacune en ses deux lignes, et `/health` répond 503 tant
 qu'une alerte est ouverte, chacune nommée par sa première ligne.
 
-### 10.2 Les redémarrages du client aMule, de la webui et du notifieur
+### 10.2 Les redémarrages du client aMule et du notifieur, la relance de la webui
 
 Un objet qui tient un état en mémoire, comme le client aMule (sa session, son verrou eD2k, ses
 créneaux Kad), est un `Restartable` : construit entier, il ne change plus ; il rend les `Work` qui
@@ -924,22 +924,25 @@ chaque bug garde sa ligne et sa trace. Un réseau en panne n'est jamais réparé
 redémarrage : seuls les bugs redémarrent. `AmuleClientRestartableBuilder`
 (`composition/amule_client_restartable.py`) connecte un client neuf et rend un
 `AmuleClientRestartable`, ce client et ses `Work` par `AmuleClientWorks.over`, dont la fermeture
-déconnecte la session. La webui en est un autre
-(`composition/webui_restartable.py`) : `WebuiRestartableBuilder` sert la webui sur un thread neuf
-et rend la surveillance de ce thread (`WebuiThreadWatch`, qui regarde chaque minute si le thread
-tourne encore : un thread terminé est un bug), que la fermeture arrête ; une construction coupée pendant que
-le thread se lie arrête ce thread. Un port pris ailleurs ne fait pas lever la construction : le
-thread neuf se termine, sa surveillance le retrouve terminé, et après trois reconstructions vaines
-la webui reste non réparée. Le notifieur en est un aussi (`composition/notifier_restartable.py`) :
+déconnecte la session. Le notifieur en est un aussi (`composition/notifier_restartable.py`) :
 `NotifierRestartableBuilder` construit un notifieur neuf et rend sur lui le travail du notifieur
 de chaque service, que la fermeture laisse tel quel ; l'envoi qu'arrête la reconstruction garde
 son entrée, que le travail neuf de son service envoie. Un service en échec à chaque envoi laisse le
 notifieur non réparé, ses travaux tournant toujours. Les parties des services sont construites une
 fois, sur les services d'un notifieur construit pour les lister, qu'un notifieur reconstruit sur la même configuration liste à
 l'identique ; sans service configuré, rien n'est laissé à envoyer, et le notifieur n'a pas de
-travail. Le `Supervisor` ne fait tourner que les `Work` des objets qu'il a fait construire : aucun
-`Work` n'échappe à une reconstruction. Les `Work` rendus prennent leur premier tour comme au démarrage du nœud, sans les 60 s qui suivent un
+travail. Les `Work` rendus prennent leur premier tour comme au démarrage du nœud, sans les 60 s qui suivent un
 bug : ce sont des objets neufs, même si leurs tours d'avant restent jugés.
+
+La webui n'est pas reconstruite : la composition la sert dès le démarrage sur un thread neuf
+(`composition/served_webui.py`), `ServedWebui` gardant le dernier, que l'arrêt du nœud arrête ; un
+démarrage coupé pendant que le thread se lie arrête ce thread. Sa surveillance (`WebuiThreadWatch`,
+`webui thread watch` dans le journal), le premier `Work` de la liste du `Supervisor`, qui ne
+reconstruit jamais un `Work` de sa liste et en garde les tours dans sa tâche, regarde chaque minute
+si le thread tourne encore : un thread terminé est relancé (le dernier arrêté, un thread neuf, une
+app neuve et des connexions de lecture neuves), puis compte comme un bug de la surveillance. Un port
+pris ailleurs ne fait pas lever la relance : le thread neuf se termine, relancé chaque minute, et
+l'alerte de la surveillance s'ouvre au troisième.
 
 ### 10.3 Les fonctions qui ne progressent plus
 
@@ -988,7 +991,7 @@ deux fois de suite n'alerte pas.
 
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
-| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/amule_client_works.py` (`AmuleClientWorks`, les `Work` sur le client aMule ; `DownloadSteps`, les étapes de téléchargement construites une fois), `composition/webui_restartable.py` (`WebuiRestartableBuilder`, la webui telle que le nœud la construit à chaque redémarrage), `composition/notifier_restartable.py` (`NotifierRestartableBuilder`, le notifieur tel que le nœud le construit à chaque redémarrage) |
+| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/amule_client_works.py` (`AmuleClientWorks`, les `Work` sur le client aMule ; `DownloadSteps`, les étapes de téléchargement construites une fois), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf), `composition/notifier_restartable.py` (`NotifierRestartableBuilder`, le notifieur tel que le nœud le construit à chaque redémarrage) |
 | Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_loop_watchdog.py` (`FaulthandlerLoopWatchdog`, le chien de garde de sa boucle), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
 | Les `Work` | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un `Work`, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un `Work`), `download_cycle.py` (`DownloadCycle`, un `Work`, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un `Work`), `webui_thread_watch.py` (`WebuiThreadWatch`, un `Work`), `stall_watch.py` (`StallWatch`, un `Work`), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
@@ -999,7 +1002,7 @@ deux fois de suite n'alerte pas.
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
 | Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
-| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions), `domain/observability/notification_sends.py` (la partie de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`, la partie de la base locale et sa règle « saves failed »), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé et son alerte envoyée), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après 15 minutes sans), `application/steps/supervisor.py` (le dernier objet de chaque constructeur, gardé, reconstruit quand ses bugs reviennent, et fermé ; `BUGS`, les seuils de ses bugs), `composition/amule_client_restartable.py` (le client aMule construit à neuf), `composition/webui_restartable.py` (la webui construite à neuf), `composition/notifier_restartable.py` (le notifieur construit à neuf) |
+| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions), `domain/observability/notification_sends.py` (la partie de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`, la partie de la base locale et sa règle « saves failed »), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé et son alerte envoyée), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après 15 minutes sans), `application/steps/supervisor.py` (le dernier objet de chaque constructeur, gardé, reconstruit quand ses bugs reviennent, et fermé ; `BUGS`, les seuils de ses bugs), `composition/amule_client_restartable.py` (le client aMule construit à neuf), `composition/served_webui.py` (la webui relancée sur un thread neuf), `composition/notifier_restartable.py` (le notifieur construit à neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/command_line.py` (`build_command_line`) ; le one-shot : la ligne de commande appelle le port `ContainerBooter`, implémenté par la composition `composition/boot_composition.py` (`BootComposition`), qui lit les variables puis lance le cas d'usage `application/use_cases/boot_container.py` ; le port-sync : la ligne de commande appelle le port `PortSyncLoopRunner`, implémenté par la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui assemble `application/port_sync_lifecycle.py`) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |
