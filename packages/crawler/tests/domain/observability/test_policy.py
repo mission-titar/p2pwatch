@@ -167,7 +167,6 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ev.ChannelDegraded(
             client_name=ClientName("amuled"),
             channel=Channel("ed2k"),
-            field="connected",
             degraded_for_seconds=300.0,
             node_id=_NODE_ID,
         ),
@@ -178,36 +177,10 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.ChannelDegraded(
-            client_name=ClientName("amuled"),
-            channel=Channel("kad"),
-            field="connectable",
-            degraded_for_seconds=300.0,
-            node_id=_NODE_ID,
-        ),
-        _relayed(
-            Severity.WARNING,
-            message="amuled kad: not connectable for 5 min",
-            detail="impact: fewer sources can reach our downloads",
-        ),
-    ),
-    (
         ev.ChannelRecovered(
-            client_name=ClientName("amuled"),
-            channel=Channel("ed2k"),
-            field="connected",
-            node_id=_NODE_ID,
+            client_name=ClientName("amuled"), channel=Channel("ed2k"), node_id=_NODE_ID
         ),
         _relayed(Severity.INFO, message="amuled ed2k: back on its network"),
-    ),
-    (
-        ev.ChannelRecovered(
-            client_name=ClientName("amuled"),
-            channel=Channel("kad"),
-            field="connectable",
-            node_id=_NODE_ID,
-        ),
-        _relayed(Severity.INFO, message="amuled kad: connectable again"),
     ),
     (
         ev.SearchesRefused(
