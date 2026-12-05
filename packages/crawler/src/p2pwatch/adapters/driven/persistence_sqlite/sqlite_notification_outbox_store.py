@@ -30,11 +30,10 @@ from p2pwatch.domain.observability.notification import (
     TierRise,
 )
 from p2pwatch.domain.observability.notification_sends import (
-    NotificationService,
     PendingNotification,
     UnreadableNotification,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.source import SourceKey
 

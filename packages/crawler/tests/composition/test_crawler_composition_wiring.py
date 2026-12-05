@@ -43,11 +43,8 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observability.notification import RelayedLogLine
-from p2pwatch.domain.observability.notification_sends import (
-    NotificationService,
-    PendingNotification,
-)
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_sends import PendingNotification
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.search.latest_search_start import LatestSearchStart

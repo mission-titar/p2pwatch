@@ -37,7 +37,7 @@ from p2pwatch.domain.observability.notification_sends import (
     local_database_dependency,
     notification_service_dependencies,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState

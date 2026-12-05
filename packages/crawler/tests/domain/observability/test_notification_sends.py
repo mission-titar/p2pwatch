@@ -10,11 +10,10 @@ from p2pwatch.domain.observability.events import (
 from p2pwatch.domain.observability.notification_sends import (
     SAVES_FAILED,
     SENDS_FAILED,
-    NotificationService,
     local_database_dependency,
     notification_service_dependencies,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 
 _DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY)
 _SECOND_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
@@ -31,12 +30,6 @@ def _changes(rule: HealthRule, *detected: bool, on: ExternalDependency) -> list[
 
 def _discord_part() -> ExternalDependency:
     return notification_service_dependencies([_DISCORD], node_id=_NODE_ID)[_DISCORD]
-
-
-def test_a_service_is_named_by_its_scheme_and_its_audience_a_second_alike_by_its_ordinal() -> None:
-    names = [str(service) for service in (_DISCORD, _SECOND_DISCORD, _NTFY)]
-
-    assert names == ["discord community", "discord community 2", "ntfy operations"]
 
 
 def test_each_service_has_a_part_of_its_own_named_after_it_and_by_no_client() -> None:

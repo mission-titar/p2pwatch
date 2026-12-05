@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_sends import NotificationService
+from p2pwatch.domain.observability.notification_service import NotificationService
 
 
 class Notifier(ABC):

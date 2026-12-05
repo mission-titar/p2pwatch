@@ -24,8 +24,7 @@ from p2pwatch.domain.observability.notification import (
     RelayedLogLine,
     TierRise,
 )
-from p2pwatch.domain.observability.notification_sends import NotificationService
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_node_metric_store import FakeNodeMetricStore

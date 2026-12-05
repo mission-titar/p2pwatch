@@ -7,10 +7,8 @@ import pytest
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.notification import RelayedLogLine
-from p2pwatch.domain.observability.notification_sends import (
-    NotificationRefusedError,
-    NotificationService,
-)
+from p2pwatch.domain.observability.notification_sends import NotificationRefusedError
+from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.observability.severity import Severity
 
 _LINE = RelayedLogLine(message="online", severity=Severity.INFO, node_id=NodeId("titar-node-1"))

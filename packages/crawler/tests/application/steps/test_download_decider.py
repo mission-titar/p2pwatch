@@ -6,7 +6,7 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.observability.node_metric import NodeCounter, NodeGauge, NodeMetricSample
 from p2pwatch.domain.observability.notification import RelayedLogLine
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience
 from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient

@@ -16,12 +16,11 @@ from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.notification import RelayedLogLine
 from p2pwatch.domain.observability.notification_sends import (
-    NotificationService,
     PendingNotification,
     local_database_dependency,
     notification_service_dependencies,
 )
-from p2pwatch.domain.observability.policy import Audience
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.wake_subject import WakeSubject
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine

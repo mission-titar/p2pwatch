@@ -31,8 +31,8 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
+from p2pwatch.domain.observability.notification_service import Audience
 from p2pwatch.domain.observability.policy import (
-    Audience,
     ObservabilityPlan,
     audience_of,
     plan_observability,

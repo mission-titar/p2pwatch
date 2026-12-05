@@ -10,10 +10,10 @@ from p2pwatch.application.ports.driven.notification_outbox_writer import Notific
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.domain.observability.notification import Notification
 from p2pwatch.domain.observability.notification_sends import (
-    NotificationService,
     PendingNotification,
     UnreadableNotification,
 )
+from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.store_error import StoreError
 from p2pwatch.domain.wake_subject import WakeSubject
 
