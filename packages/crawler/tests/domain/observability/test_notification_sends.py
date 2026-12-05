@@ -4,8 +4,8 @@ from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import (
     NotificationsNotSaved,
     NotificationsSavedAgain,
-    ServiceSendsFailedAlert,
-    ServiceSendsFailedAlertEnded,
+    SendsFailedAlert,
+    SendsFailedAlertEnded,
 )
 from p2pwatch.domain.observability.notification_sends import (
     SAVES_FAILED,
@@ -83,6 +83,6 @@ def test_a_service_alerts_its_sends_failed_and_ends_once_they_pass_again() -> No
     *_, failing = [part.record(rule=SENDS_FAILED, detected=True) for _ in range(3)]
     assert failing is not None
     assert failing.alert == HealthAlert(
-        when_failing=ServiceSendsFailedAlert(service=_DISCORD, node_id=_NODE_ID),
-        when_healthy_again=ServiceSendsFailedAlertEnded(service=_DISCORD, node_id=_NODE_ID),
+        when_failing=SendsFailedAlert(service=_DISCORD, node_id=_NODE_ID),
+        when_healthy_again=SendsFailedAlertEnded(service=_DISCORD, node_id=_NODE_ID),
     )
