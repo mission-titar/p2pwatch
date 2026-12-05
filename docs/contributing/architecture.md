@@ -493,7 +493,6 @@ flowchart LR
     dl["downloads"]
     bs["backoff_states"]
     ls["latest_search_starts"]
-    pn["pending_notifications"]
   end
 ```
 
@@ -502,9 +501,9 @@ flowchart LR
   (`python -m p2pwatch merge`). Les insertions sont **idempotentes** (`ON CONFLICT DO NOTHING`),
   donc sans danger en cas de redémarrage en pleine écriture ; jamais `INSERT OR IGNORE`, qui
   avalerait aussi une violation de `NOT NULL` ou de `CHECK`.
-- **`local.db`** (version de schéma 18) : l'état d'exécution du nœud (identité, suivi des
-  téléchargements et de leur progression, backoff des recherches, derniers départs de recherche,
-  notifications restant à envoyer). **Jamais fusionnée** : elle appartient à un seul nœud.
+- **`local.db`** (version de schéma 19) : l'état d'exécution du nœud (identité, suivi des
+  téléchargements et de leur progression, backoff des recherches, derniers départs de recherche).
+  **Jamais fusionnée** : elle appartient à un seul nœud.
 
 La migration `catalog/0005` a supprimé `file_verifications` et `local/0004` a supprimé
 `verification_tasks`, en réécrivant en `completed` toute ligne de téléchargement `quarantined`
@@ -562,7 +561,8 @@ le dernier départ de recherche de chaque client par canal et portée, en micros
 `local/0017` crée `pending_notifications`, `STRICT` aussi : la boîte d'envoi des notifications, une
 ligne par notification et service, dans l'ordre où elles attendent, les champs de la notification en
 objet JSON que `kind` nomme. `local/0018` supprime `reevaluation_state` : chaque démarrage réévalue
-tout le catalogue, et rien hors de lui ne dit si ses décisions sont à jour. Chaque table
+tout le catalogue, et rien hors de lui ne dit si ses décisions sont à jour. `local/0019` supprime
+`pending_notifications` : la boîte d'envoi ne vit plus qu'en mémoire. Chaque table
 du catalogue l'est aussi, déclarée ainsi là où
 `catalog/0008`, `0010`, `0011` et `0015` la créent, avec un `CHECK` sur chaque quantité (`>= 0`), sur
 `tier` et `connectable`, et sur chaque `*_micros`, entre `datetime.min` et `datetime.max` en UTC.
@@ -798,13 +798,8 @@ sans rien attendre entre les deux, si bien qu'aucune coupure du tour, par sa lim
 l'arrêt, ne tombe entre l'écriture et l'entrée. Leurs limites de temps ne
 comptent donc aucun envoi. À l'arrêt, le cycle de vie envoie ce que garde la boîte d'envoi, par un
 notifieur à lui, tous les services à la fois (`empty_the_outbox`), dans la borne de l'arrêt, avant
-de fermer les ressources. La boîte d'envoi se
-sauvegarde dans `local.db` à chaque changement (`SqliteNotificationOutboxStore`) et se relit à sa
-construction, au démarrage, sans les entrées d'un service que la configuration n'a plus, écartées
-en une ligne : une notification décidée survit à un redémarrage, envoyée deux fois si le nœud
-s'arrête au milieu de son envoi. Elle envoie toujours depuis la mémoire : une sauvegarde refusée
-s'écrit en une ligne et se refait au changement suivant. Une notification décidée se perd seulement
-si le processus meurt avant la sauvegarde de son entrée.
+de fermer les ressources. La boîte d'envoi ne vit qu'en mémoire : ce qu'elle garde quand le
+processus meurt, ou quand la borne de l'arrêt coupe ses derniers envois, est perdu.
 Les métriques du nœud sont un état à nous : le dispatcher les écrit par le `NodeMetricWriter`
 d'`InMemoryNodeMetricStore`, et la route `/metrics` de la webui les lit par le cas d'usage
 `ListNodeMetrics`, derrière son port pilotant `NodeMetricLister`, puis écrit elle-même le format
@@ -873,11 +868,7 @@ refus, écrit à chaque envoi. En échec, « discord community refuses our notif
 « impact: the notifications sent to it are lost », part par chaque service des opérations sauf le
 sien, qui ne peut porter ses propres refus, comme « discord community accepts our notifications
 again » à son retour : le plan de l'alerte nomme le service que le dispatcher saute, et le seul
-service des opérations en échec n'alerte que le journal. La base locale est une partie aussi
-(`local database`) : à chaque tour, le travail du notifieur y enregistre si la dernière sauvegarde
-de la boîte d'envoi a échoué (« saves failed »), aux mêmes seuils. En échec, « notifications not
-saved in local.db », puis « impact: lost at the next restart », part, depuis la mémoire comme toute
-notification, et « notifications saved again » à son retour. Chaque règle d'une partie porte
+service des opérations en échec n'alerte que le journal. Chaque règle d'une partie porte
 l'alerte qu'elle envoie et sa fin (`HealthAlert`), que le type exige : mypy refuse une règle sans
 alerte comme une alerte sans fin. L'alerte dit aussi de quoi elle parle, sa partie et sa règle
 (`client amuled, unreachable`), comme le journal nomme chaque changement.
@@ -975,7 +966,7 @@ deux fois de suite n'alerte pas.
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
 | Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
-| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions), `domain/observability/notification_sends.py` (la partie de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`, la partie de la base locale et sa règle « saves failed »), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé et son alerte envoyée), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après 15 minutes sans), `application/steps/supervisor.py` (les tours de chaque `Work`, l'alerte de ses bugs ; `BUGS`, leurs seuils), `composition/served_webui.py` (la webui relancée sur un thread neuf) |
+| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions), `domain/observability/notification_sends.py` (la partie de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé et son alerte envoyée), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après 15 minutes sans), `application/steps/supervisor.py` (les tours de chaque `Work`, l'alerte de ses bugs ; `BUGS`, leurs seuils), `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/command_line.py` (`build_command_line`) ; le one-shot : la ligne de commande appelle le port `ContainerBooter`, implémenté par la composition `composition/boot_composition.py` (`BootComposition`), qui lit les variables puis lance le cas d'usage `application/use_cases/boot_container.py` ; le port-sync : la ligne de commande appelle le port `PortSyncLoopRunner`, implémenté par la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui assemble `application/port_sync_lifecycle.py`) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |
