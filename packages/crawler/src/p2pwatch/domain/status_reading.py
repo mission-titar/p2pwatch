@@ -9,7 +9,6 @@ from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.events import (
     ChannelDegraded,
-    ChannelField,
     ChannelRecovered,
     ClientPasswordAcceptedAgain,
     ClientPasswordRefused,
@@ -31,7 +30,6 @@ UNREACHABLE_ALERT_AFTER = (_UNANSWERED_IN_A_ROW - 1) * STATUS_PERIOD
 
 _CHANNEL_DETECTED_IN_A_ROW = 6
 CHANNEL_NOT_CONNECTED = HealthRule(name="not connected", in_a_row=_CHANNEL_DETECTED_IN_A_ROW)
-CHANNEL_NOT_CONNECTABLE = HealthRule(name="not connectable", in_a_row=_CHANNEL_DETECTED_IN_A_ROW)
 # A channel's sixth reading in a row comes 5 minutes after the first.
 CHANNEL_ALERT_AFTER = (_CHANNEL_DETECTED_IN_A_ROW - 1) * STATUS_PERIOD
 
@@ -73,32 +71,26 @@ def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDe
 def channel_dependency(
     *, client_name: ClientName, channel: Channel, node_id: NodeId
 ) -> ExternalDependency:
-    """One of the client's channels, judged by whether it is connected and connectable and whether
-    the network refuses its searches: "channel amuled kad"."""
+    """One of the client's channels, judged by whether it is connected and whether the network
+    refuses its searches: "channel amuled kad"."""
     name = f"channel {client_name} {channel}"
-
-    def alert(rule: HealthRule, *, field: ChannelField) -> HealthAlert:
-        return HealthAlert(
-            about=f"{name}, {rule.name}",
-            when_failing=ChannelDegraded(
-                client_name=client_name,
-                channel=channel,
-                field=field,
-                degraded_for_seconds=CHANNEL_ALERT_AFTER.total_seconds(),
-                node_id=node_id,
-            ),
-            when_healthy_again=ChannelRecovered(
-                client_name=client_name, channel=channel, field=field, node_id=node_id
-            ),
-        )
-
     return ExternalDependency(
         name=name,
         client_name=client_name,
         channel=channel,
         rules={
-            CHANNEL_NOT_CONNECTED: alert(CHANNEL_NOT_CONNECTED, field="connected"),
-            CHANNEL_NOT_CONNECTABLE: alert(CHANNEL_NOT_CONNECTABLE, field="connectable"),
+            CHANNEL_NOT_CONNECTED: HealthAlert(
+                about=f"{name}, {CHANNEL_NOT_CONNECTED.name}",
+                when_failing=ChannelDegraded(
+                    client_name=client_name,
+                    channel=channel,
+                    degraded_for_seconds=CHANNEL_ALERT_AFTER.total_seconds(),
+                    node_id=node_id,
+                ),
+                when_healthy_again=ChannelRecovered(
+                    client_name=client_name, channel=channel, node_id=node_id
+                ),
+            ),
             SEARCHES_FAILED: HealthAlert(
                 about=f"{name}, {SEARCHES_FAILED.name}",
                 when_failing=SearchesRefused(
