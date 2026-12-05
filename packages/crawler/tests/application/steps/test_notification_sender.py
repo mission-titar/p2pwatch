@@ -98,7 +98,7 @@ def _sender_over(
 
 def _refusal_alert(service: NotificationService) -> RelayedLogLine:
     return RelayedLogLine(
-        message=f"{service} refuses our notifications",
+        message=f"{service} does not take our notifications",
         detail="impact: the notifications sent to it are lost",
         severity=Severity.WARNING,
         node_id=_NODE_ID,
@@ -407,14 +407,14 @@ async def test_a_community_service_refusing_is_alerted_through_the_operations_on
             observability.outbox.leave(_COMPLETED, services=[_COMMUNITY])
         await sender.send_what_is_left()
 
-    accepting = RelayedLogLine(
-        message="fake community accepts our notifications again",
+    taking_again = RelayedLogLine(
+        message="fake community takes our notifications again",
         severity=Severity.INFO,
         node_id=_NODE_ID,
     )
     assert observability.notifications == [
         (Audience.OPERATIONS, _refusal_alert(_COMMUNITY)),
-        (Audience.OPERATIONS, accepting),
+        (Audience.OPERATIONS, taking_again),
     ]
 
 
