@@ -777,6 +777,9 @@ Le **domaine** émet des `Event` purs ; une **politique** pure (`plan_observabil
 `ObservabilityPlan` (sévérité de log + `CounterIncrement` et `GaugeSetting` des métriques du
 nœud + notification, dont le genre donne l'audience COMMUNITY ou OPERATIONS) ;
 l'**étape** `ObservabilityDispatcher` (`application/steps/observability_dispatcher.py`) les applique.
+Les autres étapes reçoivent sa méthode `dispatch` comme un rappel, `EventDispatch` : leurs tests y
+branchent un espion qui garde chaque événement, les textes se vérifiant dans les tests de la
+politique, du rendu par apprise et du câblage.
 Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi
 (`NotificationOutbox`), une entrée par service de son audience, sauf celui que son plan saute
 (`skipped_service`, le service dont l'alerte dit les refus, §10.1). Chaque service a son

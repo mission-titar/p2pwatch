@@ -9,8 +9,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
 )
 from p2pwatch.domain.download.states import DownloadState, FailureReason, WaitingReason
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.events import TargetTitle
-from p2pwatch.domain.observability.notification import CompletedDownload
+from p2pwatch.domain.observability.events import DownloadCompleted, TargetTitle
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
@@ -21,6 +20,7 @@ from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationR
 from tests.fakes.adapters.driven.fake_ticking_wall_clock import FakeTickingWallClock
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_local
 from tests.support.application.steps.download_cycle import (
@@ -34,7 +34,6 @@ from tests.support.application.steps.download_cycle import (
     observation,
     status,
 )
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 
 @pytest.mark.asyncio
@@ -179,16 +178,16 @@ async def test_already_completed_shared_hash_is_not_recompleted() -> None:
     # cycle would re-stamp it and re-fire the community notification.
     tracked_download_store = FakeTrackedDownloadStore()
     tracked_download_store.states[HASH_A] = DownloadState.COMPLETED
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A, completed=True),)])
     cycle = build_cycle(
         client=client,
         tracked_download_store=tracked_download_store,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await cycle.run_once()
     assert tracked_download_store.completed_at == {}
-    assert observability.notifications == []
+    assert dispatch.events_of(DownloadCompleted) == []
 
 
 @pytest.mark.asyncio
@@ -196,18 +195,22 @@ async def test_nothing_is_awaited_between_a_completion_s_write_and_its_notificat
     # A completed download is never notified again, so a turn cut between the two would lose it.
     tracked_download_store = FakeTrackedDownloadStore()
     tracked_download_store.states[HASH_A] = DownloadState.DOWNLOADING
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     cycle = build_cycle(
         client=FakeDownloadClient(listed=[(status(HASH_A, completed=True),)]),
         tracked_download_store=tracked_download_store,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
-    observability.watch_for_a_suspension()
+    dispatch.watch_for_a_suspension()
 
     await cycle.run_once()
 
     assert tracked_download_store.states[HASH_A] is DownloadState.COMPLETED
-    assert observability.suspended_before_each_leave == [False]
+    dispatched = zip(dispatch.events, dispatch.suspended_before_each_event, strict=True)
+    suspended_at_completion = [
+        suspended for event, suspended in dispatched if isinstance(event, DownloadCompleted)
+    ]
+    assert suspended_at_completion == [False]
 
 
 @pytest.mark.asyncio
@@ -216,25 +219,26 @@ async def test_failed_shared_hash_is_resurrected_and_notified() -> None:
     # IncomingDir. Finding it shared afterwards is amuled saying it exists: complete + notify.
     tracked_download_store = FakeTrackedDownloadStore()
     tracked_download_store.states[HASH_A] = DownloadState.FAILED
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeDownloadClient(listed=[(status(HASH_A, completed=True),)])
     cycle = build_cycle(
         client=client,
         tracked_download_store=tracked_download_store,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await cycle.run_once()
     assert tracked_download_store.states[HASH_A] is DownloadState.COMPLETED
     # No observation, no decision, no queued target: the hash names the file, no target is named.
-    [(_, notification)] = observability.notifications
-    assert notification == CompletedDownload(target_titles=(), filename=HASH_A, node_id=NODE_ID)
+    assert dispatch.events_of(DownloadCompleted) == [
+        DownloadCompleted(file=key(HASH_A), filename=HASH_A, target_titles=(), node_id=NODE_ID)
+    ]
 
 
 @pytest.mark.asyncio
 async def test_a_completion_names_the_clean_file_and_every_download_target_of_the_hash() -> None:
     tracked_download_store = FakeTrackedDownloadStore()
     tracked_download_store.states[HASH_A] = DownloadState.DOWNLOADING
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     cycle = build_cycle(
         client=FakeDownloadClient(listed=[(status(HASH_A, completed=True),)]),
         tracked_download_store=tracked_download_store,
@@ -247,18 +251,20 @@ async def test_a_completion_names_the_clean_file_and_every_download_target_of_th
         observation_reader=FakeObservationReader(
             best={HASH_A: observation(HASH_A, filename="Keroro é.avi", size_bytes=100)}
         ),
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await cycle.run_once()
-    [(_, notification)] = observability.notifications
-    assert notification == CompletedDownload(
-        target_titles=(
-            TargetTitle(target_id=TargetId("062A"), title="t"),
-            TargetTitle(target_id=TargetId("063A"), title="t2"),
-        ),
-        filename="Keroro é.avi",
-        node_id=NODE_ID,
-    )
+    assert dispatch.events_of(DownloadCompleted) == [
+        DownloadCompleted(
+            file=key(HASH_A),
+            filename="Keroro é.avi",
+            target_titles=(
+                TargetTitle(target_id=TargetId("062A"), title="t"),
+                TargetTitle(target_id=TargetId("063A"), title="t2"),
+            ),
+            node_id=NODE_ID,
+        )
+    ]
 
 
 @pytest.mark.asyncio

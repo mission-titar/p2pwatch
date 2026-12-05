@@ -7,7 +7,7 @@ from p2pwatch.application.ports.driven.loop_watchdog import LoopWatchdog
 from p2pwatch.application.steps.backoff_registry import BackoffRegistry
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.notification_sender import NotificationSender, empty_the_outbox
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import CrawlerStarted
@@ -22,7 +22,7 @@ class CrawlerLifecycle:
         self,
         *,
         node_id: NodeId,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         catalog_reevaluator: CatalogReevaluator,
         backoff: BackoffRegistry,
         download_enabled: bool,
@@ -32,7 +32,7 @@ class CrawlerLifecycle:
         logger: Logger,
     ) -> None:
         self._node_id = node_id
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._catalog_reevaluator = catalog_reevaluator
         self._backoff = backoff
         self._download_enabled = download_enabled
@@ -52,7 +52,7 @@ class CrawlerLifecycle:
         self._logger.info("crawler started: node_id=%s", self._node_id)
         if self._download_enabled:
             self._logger.info("download enabled: download loop armed")
-        await self._observability_dispatcher.dispatch(
+        await self._dispatch(
             CrawlerStarted(download_enabled=self._download_enabled, node_id=self._node_id)
         )
         # Before the works, so the first search's tier actions (download wake, notify) see the

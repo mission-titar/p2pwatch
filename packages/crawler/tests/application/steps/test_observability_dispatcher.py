@@ -1,11 +1,13 @@
 """The dispatch step: log + metrics always; a notification left for each service of its audience,
 for the notifier's work to send."""
 
+import asyncio
 from collections.abc import Sequence
 from typing import Literal
 
 import pytest
 
+from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
@@ -27,7 +29,6 @@ from p2pwatch.domain.observability.notification import (
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
-from tests.fakes.adapters.driven.fake_node_metric_store import FakeNodeMetricStore
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE
 
 _NODE_ID = NodeId("titar-node-1")
@@ -61,7 +62,7 @@ class _Left:
 
 
 def _dispatcher(
-    node_metric_store: FakeNodeMetricStore,
+    node_metric_store: InMemoryNodeMetricStore,
     *,
     left: _Left | None = None,
     logger: FakeLogger | None = None,
@@ -77,7 +78,7 @@ def _dispatcher(
 
 @pytest.mark.asyncio
 async def test_logs_and_writes_node_metrics_no_audience() -> None:
-    node_metric_store, left = FakeNodeMetricStore(), _Left()
+    node_metric_store, left = InMemoryNodeMetricStore(), _Left()
     await _dispatcher(node_metric_store, left=left).dispatch(
         ev.ObservationRecorded(client_name=ClientName("amuled"), channel=Channel("ed2k"))
     )
@@ -93,7 +94,7 @@ async def test_logs_and_writes_node_metrics_no_audience() -> None:
 
 @pytest.mark.asyncio
 async def test_two_node_metrics_one_event() -> None:
-    node_metric_store = FakeNodeMetricStore()
+    node_metric_store = InMemoryNodeMetricStore()
     await _dispatcher(node_metric_store).dispatch(
         ev.ChannelStatusSampled(
             client_name=ClientName("amuled"),
@@ -111,7 +112,7 @@ async def test_two_node_metrics_one_event() -> None:
 
 @pytest.mark.asyncio
 async def test_writes_each_counter_increment_and_gauge_setting_to_the_node_metric_store() -> None:
-    node_metric_store = FakeNodeMetricStore()
+    node_metric_store = InMemoryNodeMetricStore()
     dispatcher = _dispatcher(node_metric_store)
     await dispatcher.dispatch(ev.ClientUnreachable(client_name=ClientName("amuled")))
     await dispatcher.dispatch(ev.FreeSpaceSampled(free_bytes=5_000))
@@ -126,7 +127,7 @@ async def test_writes_each_counter_increment_and_gauge_setting_to_the_node_metri
 @pytest.mark.asyncio
 async def test_relays_the_log_line_under_the_events_node() -> None:
     left = _Left()
-    await _dispatcher(FakeNodeMetricStore(), left=left).dispatch(
+    await _dispatcher(InMemoryNodeMetricStore(), left=left).dispatch(
         ev.CrawlerStarted(download_enabled=True, node_id=_NODE_ID)
     )
     assert left.notifications == [
@@ -154,7 +155,7 @@ async def test_logs_the_message_but_notifies_the_plans_notification() -> None:
         previous_decision=None,
         new_decision=download,
     )
-    await _dispatcher(FakeNodeMetricStore(), left=left, logger=logger).dispatch(
+    await _dispatcher(InMemoryNodeMetricStore(), left=left, logger=logger).dispatch(
         ev.DecisionsRecorded(
             file=FileKey(network=Network.ED2K, native_id="a" * 32),
             filename="Keroro 062.avi",
@@ -200,7 +201,7 @@ async def test_each_severity_logs_at_its_level(
     *, event: ev.Event, level: Literal["debug", "info", "warning"]
 ) -> None:
     logger = FakeLogger()
-    await _dispatcher(FakeNodeMetricStore(), logger=logger).dispatch(event)
+    await _dispatcher(InMemoryNodeMetricStore(), logger=logger).dispatch(event)
     assert [line.level for line in logger.lines] == [level]
 
 
@@ -208,7 +209,7 @@ async def test_each_severity_logs_at_its_level(
 async def test_a_notification_is_left_for_each_service_of_its_audience() -> None:
     left = _Left()
     dispatcher = _dispatcher(
-        FakeNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, _SECOND_DISCORD)
+        InMemoryNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, _SECOND_DISCORD)
     )
 
     await dispatcher.dispatch(_COMPLETED)
@@ -221,7 +222,9 @@ async def test_a_notification_is_left_for_every_service_of_its_audience_but_the_
     None
 ):
     left, slack = _Left(), NotificationService(scheme="slack", audience=Audience.OPERATIONS)
-    dispatcher = _dispatcher(FakeNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, slack))
+    dispatcher = _dispatcher(
+        InMemoryNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, slack)
+    )
 
     await dispatcher.dispatch(ev.SendsFailedAlert(service=_NTFY, node_id=_NODE_ID))
 
@@ -232,7 +235,7 @@ async def test_a_notification_is_left_for_every_service_of_its_audience_but_the_
 async def test_two_alike_operations_services_the_second_refusing_alert_the_first_alone() -> None:
     left = _Left()
     second_ntfy = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS, ordinal=2)
-    dispatcher = _dispatcher(FakeNodeMetricStore(), left=left, services=(_NTFY, second_ntfy))
+    dispatcher = _dispatcher(InMemoryNodeMetricStore(), left=left, services=(_NTFY, second_ntfy))
 
     await dispatcher.dispatch(ev.SendsFailedAlert(service=second_ntfy, node_id=_NODE_ID))
 
@@ -240,9 +243,32 @@ async def test_two_alike_operations_services_the_second_refusing_alert_the_first
 
 
 @pytest.mark.asyncio
+async def test_the_one_operations_service_refusing_is_alerted_in_the_log_alone() -> None:
+    logger, left = FakeLogger(), _Left()
+    dispatcher = _dispatcher(InMemoryNodeMetricStore(), left=left, logger=logger, services=(_NTFY,))
+
+    await dispatcher.dispatch(ev.ServiceSendsFailedAlert(service=_NTFY, node_id=_NODE_ID))
+
+    assert ([line.level for line in logger.lines], left.notifications[0][1]) == (["warning"], ())
+
+
+@pytest.mark.asyncio
+async def test_a_dispatch_suspends_nothing_so_a_turn_cut_after_it_has_left_its_notification() -> (
+    None
+):
+    left, callbacks_run = _Left(), list[str]()
+    asyncio.get_running_loop().call_soon(callbacks_run.append, "a callback the dispatch let run")
+
+    await _dispatcher(InMemoryNodeMetricStore(), left=left).dispatch(_COMPLETED)
+
+    community = ONE_SERVICE_PER_AUDIENCE[0]
+    assert (left.notifications, callbacks_run) == ([(_COMPLETED_NOTIFICATION, (community,))], [])
+
+
+@pytest.mark.asyncio
 async def test_a_notification_whose_audience_has_no_service_is_left_for_none() -> None:
     left = _Left()
 
-    await _dispatcher(FakeNodeMetricStore(), left=left, services=(_NTFY,)).dispatch(_COMPLETED)
+    await _dispatcher(InMemoryNodeMetricStore(), left=left, services=(_NTFY,)).dispatch(_COMPLETED)
 
     assert left.notifications == [(_COMPLETED_NOTIFICATION, ())]

@@ -18,7 +18,7 @@ from p2pwatch.application.ports.driven.source_point_writer import SourcePointWri
 from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDownloadReader
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.client_errors import ClientUnreachableError, ReadRejectedError
 from p2pwatch.domain.download.status import DownloadStatus
@@ -72,7 +72,7 @@ class SourceWatcher(Work):
         time_between_source_reads: timedelta,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
@@ -88,7 +88,7 @@ class SourceWatcher(Work):
         self._time_between_source_reads = time_between_source_reads
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._node_id = node_id
         self._logger = logger
         self._latest_turn_started_at: MonotonicInstant | None = None
@@ -232,4 +232,4 @@ class SourceWatcher(Work):
                     node_id=self._node_id,
                 )
             )
-            await self._observability_dispatcher.dispatch(event)
+            await self._dispatch(event)

@@ -11,13 +11,18 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS, SearchWorker
 from p2pwatch.domain.client_errors import ClientAuthError, ClientUnreachableError, SearchFailedError
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
-from p2pwatch.domain.observability.node_metric import NodeCounter, NodeMetricSample
+from p2pwatch.domain.observability.events import (
+    ClientUnreachable,
+    DecisionsRecorded,
+    ObservationRecorded,
+    SearchExecuted,
+    SearchFailed,
+)
 from p2pwatch.domain.observation import ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
@@ -30,8 +35,8 @@ from tests.fakes.adapters.driven.fake_search_client import (
 )
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 from tests.support.catalog_rows import (
     count_decisions,
     count_observations,
@@ -83,25 +88,25 @@ def _worker(
     engine: MatchingEngine,
     backoff: BackoffRegistry,
     fake_time: FakeTime,
-    observability_dispatcher: ObservabilityDispatcher | None = None,
+    dispatch: FakeEventDispatch | None = None,
     logger: FakeLogger | None = None,
     cataloguer_logger: FakeLogger | None = None,
 ) -> SearchWorker:
-    dispatcher = observability_dispatcher or ObservabilityOverFakes().dispatcher
+    dispatch = dispatch or FakeEventDispatch()
     file_judge = FileJudge(
         observation_reader=observation_store,
         decision_writer=decision_store,
         decision_reader=decision_store,
         engine=engine,
         waker=FakeWaker(),
-        observability_dispatcher=dispatcher,
+        dispatch=dispatch,
         wall_clock=fake_time.wall,
         node_id=_NODE_ID,
     )
     cataloguer = Cataloguer(
         observation_writer=observation_store,
         file_judge=file_judge,
-        observability_dispatcher=dispatcher,
+        dispatch=dispatch,
         wall_clock=fake_time.wall,
         node_id=_NODE_ID,
         logger=cataloguer_logger or FakeLogger(),
@@ -111,7 +116,7 @@ def _worker(
         client=client,
         backoff=backoff,
         cataloguer=cataloguer,
-        observability_dispatcher=dispatcher,
+        dispatch=dispatch,
         logger=logger or FakeLogger(),
     )
 
@@ -500,7 +505,7 @@ async def test_successful_search_emits_search_executed_with_network_and_counts(
     # A successful ed2k search dispatches SearchExecuted FIRST, labelled with its client,
     # before the per-observation events (ObservationRecorded, DecisionsRecorded).
     fake_time = FakeTime()
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeSearchClient(results=[(_reported_file(),)], skipped_result_count=2)
     worker = _worker(
         client,
@@ -509,26 +514,18 @@ async def test_successful_search_emits_search_executed_with_network_and_counts(
         engine=engine,
         backoff=_registry(fake_time),
         fake_time=fake_time,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     await worker.search(Keyword("keroro"), channel=Channel("ed2k"))
-    assert observability.logger.lines == [
-        LoggedLine(level="debug", message="search ed2k: 1 observation(s)"),
-        LoggedLine(level="debug", message="observation recorded (ed2k)"),
-        LoggedLine(
-            level="info", message=f"decisions for {_DL_NAME} ({_HASH}): 062A none → download"
+    amule, ed2k = ClientName("amule-1"), Channel("ed2k")
+    assert dispatch.events[:2] == [
+        SearchExecuted(
+            client_name=amule, channel=ed2k, observation_count=1, skipped_result_count=2
         ),
+        ObservationRecorded(client_name=amule, channel=ed2k),
     ]
-    labels = (("client", "amule-1"), ("channel", "ed2k"))
-    assert set(observability.node_metric_store.read_samples()) == {
-        NodeMetricSample(node_metric=NodeCounter.SEARCHES, labels=labels, value=1.0),
-        NodeMetricSample(node_metric=NodeCounter.SEARCH_RESULTS_SKIPPED, labels=labels, value=2.0),
-        NodeMetricSample(node_metric=NodeCounter.OBSERVATIONS, labels=labels, value=1.0),
-        NodeMetricSample(
-            node_metric=NodeCounter.DECISIONS, labels=(("tier", "download"),), value=1.0
-        ),
-    }
-    assert observability.node_ids == [_NODE_ID]
+    decisions = dispatch.events_of(DecisionsRecorded)
+    assert [(event.filename, event.node_id) for event in decisions] == [(_DL_NAME, _NODE_ID)]
 
 
 @pytest.mark.asyncio
@@ -541,7 +538,7 @@ async def test_search_failure_dispatches_search_failed(
     # An application-level channel failure (SearchFailedError) dispatches
     # SearchFailed(client, channel).
     fake_time = FakeTime()
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeSearchClient(search_failures=[make_search_failed()])
     worker = _worker(
         client,
@@ -550,20 +547,13 @@ async def test_search_failure_dispatches_search_failed(
         engine=engine,
         backoff=_registry(fake_time),
         fake_time=fake_time,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     with pytest.raises(SearchFailedError):  # once its event is dispatched
         await worker.search(Keyword("keroro"), channel=Channel("ed2k"))
-    assert observability.logger.lines == [
-        LoggedLine(level="warning", message="search failed on ed2k")
+    assert dispatch.events == [
+        SearchFailed(client_name=ClientName("amule-1"), channel=Channel("ed2k"))
     ]
-    assert observability.node_metric_store.read_samples() == (
-        NodeMetricSample(
-            node_metric=NodeCounter.SEARCH_FAILURES,
-            labels=(("client", "amule-1"), ("channel", "ed2k")),
-            value=1.0,
-        ),
-    )
 
 
 @pytest.mark.asyncio
@@ -575,7 +565,7 @@ async def test_transport_failure_during_search_dispatches_client_unreachable(
 ) -> None:
     # A transport failure during search (dead stream) dispatches ClientUnreachable.
     fake_time = FakeTime()
-    observability = ObservabilityOverFakes()
+    dispatch = FakeEventDispatch()
     client = FakeSearchClient(search_failures=[make_unreachable()], results=[(_reported_file(),)])
     worker = _worker(
         client,
@@ -584,18 +574,11 @@ async def test_transport_failure_during_search_dispatches_client_unreachable(
         engine=engine,
         backoff=_registry(fake_time),
         fake_time=fake_time,
-        observability_dispatcher=observability.dispatcher,
+        dispatch=dispatch,
     )
     with pytest.raises(ClientUnreachableError):  # once its event is dispatched
         await worker.search(Keyword("keroro"), channel=Channel("ed2k"))
-    assert observability.logger.lines == [
-        LoggedLine(level="warning", message="amule-1 unreachable")
-    ]
-    assert observability.node_metric_store.read_samples() == (
-        NodeMetricSample(
-            node_metric=NodeCounter.CLIENT_UNREACHABLE, labels=(("client", "amule-1"),), value=1.0
-        ),
-    )
+    assert dispatch.events == [ClientUnreachable(client_name=ClientName("amule-1"))]
 
 
 @pytest.mark.asyncio

@@ -10,15 +10,13 @@ timed tests share one simulated time, on the virtual-time loop.
 
 import asyncio
 import itertools
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from datetime import timedelta
 
 import pytest
 
-from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.supervisor import (
     WAIT_AFTER_A_BUG,
     ShutdownBoundArmer,
@@ -28,14 +26,11 @@ from p2pwatch.application.steps.work import SupervisedWork, Work
 from p2pwatch.domain.client_errors import SearchFailedError
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import NodeId
-from p2pwatch.domain.observability.events import WorkBugsAlert, WorkBugsAlertEnded
-from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_service import NotificationService
+from p2pwatch.domain.observability.events import Event, WorkBugsAlert, WorkBugsAlertEnded
 from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlockingMonotonicClock
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, VirtualLoop
@@ -467,17 +462,9 @@ def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
     logger = FakeLogger()
     refused = RuntimeError("an alert the outbox cannot hold")
 
-    def leave_raising(
-        notification: Notification, *, services: Sequence[NotificationService]
-    ) -> None:
+    async def dispatch_raising(event: Event) -> None:
         raise refused
 
-    raising = ObservabilityDispatcher(
-        logger=FakeLogger(),
-        node_metric_writer=InMemoryNodeMetricStore(),
-        leave_notification=leave_raising,
-        services=ONE_SERVICE_PER_AUDIENCE,
-    )
     bug = KeyError("results")
     broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
@@ -487,7 +474,7 @@ def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
         broken,
         searching,
         seconds=135.0,
-        node_health=build_node_health(observability_dispatcher=raising),
+        node_health=build_node_health(dispatch=dispatch_raising),
         logger=logger,
     )
 

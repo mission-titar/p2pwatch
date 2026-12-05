@@ -32,8 +32,12 @@ from p2pwatch.domain.client_errors import ClientAuthError, SearchFailedError
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
-from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
-from p2pwatch.domain.observability.severity import Severity
+from p2pwatch.domain.observability.events import (
+    ChannelSearchesFailedAlert,
+    ChannelSearchesFailedAlertEnded,
+    Event,
+    ProgressStalledAlert,
+)
 from p2pwatch.domain.observation import ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.status_reading import channel_dependency
@@ -51,9 +55,9 @@ from tests.fakes.adapters.driven.fake_search_client import make_unreachable
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_timed_search_client import FakeTimedSearchClient
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 from tests.support.virtual_time import EPOCH, VirtualLoop
 
 _NODE_ID = NodeId("n1")
@@ -96,10 +100,9 @@ class _Searches:
         self.run_state = FakeRunStateStore()
         self.supervisor_logger = FakeLogger()
         self.health_logger = FakeLogger()
-        self.health_observability = ObservabilityOverFakes()
+        self.alert_dispatch = FakeEventDispatch()
         self.node_health = build_node_health(
-            observability_dispatcher=self.health_observability.dispatcher,
-            logger=self.health_logger,
+            dispatch=self.alert_dispatch, logger=self.health_logger
         )
         self.function_progress = FunctionProgress(monotonic_clock=self.monotonic_clock)
 
@@ -127,21 +130,21 @@ class _Searches:
         time_limit_of: SearchTimeLimitOf = lambda _keyword, *, channel: _DAY,
     ) -> list[SupervisedWork]:
         """Every search the node would list for ``keywords``, over one client named ``amuled``."""
-        dispatcher = ObservabilityOverFakes().dispatcher
+        dispatch = FakeEventDispatch()
         file_judge = FileJudge(
             observation_reader=self.observation_store,
             decision_writer=self.decision_store,
             decision_reader=self.decision_store,
             engine=self.engine,
             waker=FakeWaker(),
-            observability_dispatcher=dispatcher,
+            dispatch=dispatch,
             wall_clock=self.wall_clock,
             node_id=_NODE_ID,
         )
         cataloguer = Cataloguer(
             observation_writer=self.observation_store,
             file_judge=file_judge,
-            observability_dispatcher=dispatcher,
+            dispatch=dispatch,
             wall_clock=self.wall_clock,
             node_id=_NODE_ID,
             logger=FakeLogger(),
@@ -151,7 +154,7 @@ class _Searches:
             client=client,
             backoff=self.backoff,
             cataloguer=cataloguer,
-            observability_dispatcher=dispatcher,
+            dispatch=dispatch,
             logger=FakeLogger(),
         )
         return keyword_searches(
@@ -327,20 +330,14 @@ def test_the_third_refused_search_in_a_row_alerts_and_the_third_that_ran_ends_it
     for _ in range(3 + 3):
         with suppress(SearchFailedError):
             searches.loop.run_until_complete(search.work.run_once())
-        alerts_after_each.append(len(searches.health_observability.notifications))
+        alerts_after_each.append(len(searches.alert_dispatch.events))
 
     assert alerts_after_each == [0, 0, 1, 1, 1, 2]
-    assert [alert for _, alert in searches.health_observability.notifications] == [
-        RelayedLogLine(
-            message="amuled kad: the network refuses our searches",
-            detail="impact: no search on kad",
-            severity=Severity.WARNING,
-            node_id=_NODE_ID,
-        ),
-        RelayedLogLine(
-            message="amuled kad: the network accepts our searches again",
-            severity=Severity.INFO,
-            node_id=_NODE_ID,
+    kad = Channel("kad")
+    assert searches.alert_dispatch.events == [
+        ChannelSearchesFailedAlert(client_name=ClientName("amuled"), channel=kad, node_id=_NODE_ID),
+        ChannelSearchesFailedAlertEnded(
+            client_name=ClientName("amuled"), channel=kad, node_id=_NODE_ID
         ),
     ]
 
@@ -409,9 +406,9 @@ _REFUSED = _reported_file("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", source_count=13)
 
 def _alerts_over_a_quarter_hour(
     searches: _Searches, *, answer: tuple[ReportedFile, ...], unreadable: int = 0
-) -> list[Notification]:
-    """The alerts sent while Kad searches "keroro" for 15 min, each search answered ``answer``
-    and ``unreadable`` results in 30 s, the stall watch looking before each."""
+) -> list[Event]:
+    """The alerts dispatched while Kad searches "keroro" for 15 min, each search answered
+    ``answer`` and ``unreadable`` results in 30 s, the stall watch looking before each."""
     client = FakeTimedSearchClient(
         {Channel("kad"): 30.0}, reported_files=answer, skipped_result_count=unreadable
     )
@@ -420,7 +417,7 @@ def _alerts_over_a_quarter_hour(
     while searches.loop.time() <= 900.0:
         searches.loop.run_until_complete(watch.run_once())
         searches.loop.run_until_complete(search.work.run_once())
-    return [alert for _, alert in searches.health_observability.notifications]
+    return searches.alert_dispatch.events
 
 
 @pytest.mark.parametrize(
@@ -436,10 +433,9 @@ def test_searches_answered_empty_or_recording_a_file_of_each_answer_stall_nothin
     assert _alerts_over_a_quarter_hour(searches, answer=answer) == []
 
 
-_KAD_STALLED = RelayedLogLine(
-    message="search stalled on amuled kad for 15 min",
-    detail="cause: see the other alerts or the log",
-    severity=Severity.WARNING,
+_KAD_STALLED = ProgressStalledAlert(
+    function=WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad")),
+    stalled_for_seconds=900.0,
     node_id=_NODE_ID,
 )
 

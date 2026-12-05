@@ -424,16 +424,16 @@ class CrawlerComposition(CrawlerRunner):
             notifier = build_notifier()
             service_parts = notification_service_dependencies(notifier.services(), node_id=node_id)
             outbox = NotificationOutbox(waker=waker)
-            observability_dispatcher = ObservabilityDispatcher(
+            dispatch = ObservabilityDispatcher(
                 logger=StdlibLogger(ObservabilityDispatcher.__module__),
                 node_metric_writer=node_metric_store,
                 leave_notification=outbox.leave,
                 services=tuple(service_parts),
-            )
+            ).dispatch
             open_alert_store = InMemoryOpenAlertStore()
             node_health = NodeHealth(
                 logger=StdlibLogger(NodeHealth.__module__),
-                observability_dispatcher=observability_dispatcher,
+                dispatch=dispatch,
                 open_alert_writer=open_alert_store,
                 wall_clock=wall_clock,
             )
@@ -510,14 +510,14 @@ class CrawlerComposition(CrawlerRunner):
                 decision_reader=decision_store,
                 engine=engine,
                 waker=waker,
-                observability_dispatcher=observability_dispatcher,
+                dispatch=dispatch,
                 wall_clock=wall_clock,
                 node_id=node_id,
             )
             cataloguer = Cataloguer(
                 observation_writer=observation_store,
                 file_judge=file_judge,
-                observability_dispatcher=observability_dispatcher,
+                dispatch=dispatch,
                 wall_clock=wall_clock,
                 node_id=node_id,
                 logger=StdlibLogger(Cataloguer.__module__),
@@ -541,7 +541,7 @@ class CrawlerComposition(CrawlerRunner):
                         waker=waker,
                         wall_clock=wall_clock,
                         monotonic_clock=monotonic_clock,
-                        observability_dispatcher=observability_dispatcher,
+                        dispatch=dispatch,
                         node_health=node_health,
                         node_id=node_id,
                     )
@@ -555,7 +555,7 @@ class CrawlerComposition(CrawlerRunner):
                 cataloguer=cataloguer,
                 status_reading_writer=status_reading_store,
                 node_health=node_health,
-                observability_dispatcher=observability_dispatcher,
+                dispatch=dispatch,
                 wall_clock=wall_clock,
                 monotonic_clock=monotonic_clock,
                 time_limits=AmuleWorkTimeLimits(
@@ -596,14 +596,14 @@ class CrawlerComposition(CrawlerRunner):
             )
             crawler_lifecycle = CrawlerLifecycle(
                 node_id=node_id,
-                observability_dispatcher=observability_dispatcher,
+                dispatch=dispatch,
                 catalog_reevaluator=CatalogReevaluator(
                     file_judge=file_judge,
                     catalog_scan_reader=catalog_scan_reader,
                     progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
                     run_state_reader=run_state_store,
                     monotonic_clock=monotonic_clock,
-                    observability_dispatcher=observability_dispatcher,
+                    dispatch=dispatch,
                     node_id=node_id,
                     logger=StdlibLogger(CatalogReevaluator.__module__),
                 ),

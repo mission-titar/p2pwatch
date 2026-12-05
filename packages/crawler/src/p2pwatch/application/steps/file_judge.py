@@ -21,7 +21,7 @@ from p2pwatch.application.ports.driven.decision_writer import DecisionWriter
 from p2pwatch.application.ports.driven.observation_reader import ObservationReader
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.file_target_decision import (
     DatedDecision,
@@ -48,7 +48,7 @@ class FileJudge:
         decision_reader: DecisionReader,
         engine: MatchingEngine,
         waker: Waker,
-        observability_dispatcher: ObservabilityDispatcher,
+        dispatch: EventDispatch,
         wall_clock: WallClock,
         node_id: NodeId,
     ) -> None:
@@ -57,7 +57,7 @@ class FileJudge:
         self._decision_reader = decision_reader
         self._engine = engine
         self._waker = waker
-        self._observability_dispatcher = observability_dispatcher
+        self._dispatch = dispatch
         self._wall_clock = wall_clock
         self._node_id = node_id
 
@@ -102,7 +102,7 @@ class FileJudge:
                 and new_decision.tier is DecisionTier.DOWNLOAD
             ):
                 self._waker.wake(WakeSubject.DOWNLOAD)
-        await self._observability_dispatcher.dispatch(event)
+        await self._dispatch(event)
         return len(event.changes)
 
     def _change(

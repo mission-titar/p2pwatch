@@ -26,24 +26,33 @@ from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.health_rule import HealthRule
-from p2pwatch.domain.identifiers import ClientName, Keyword, NodeId
+from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
-from p2pwatch.domain.observability.notification import RelayedLogLine
+from p2pwatch.domain.observability.events import (
+    ChannelNotConnectedAlert,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
+    DiskSpaceLowAlert,
+    Event,
+    ProgressStalledAlert,
+    ProgressStalledAlertEnded,
+)
 from p2pwatch.domain.status_reading import CHANNEL_NOT_CONNECTED, SEARCHES_FAILED
+from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
     open_catalog,
     open_local,
 )
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 pytestmark = pytest.mark.asyncio
 
@@ -70,6 +79,26 @@ _DEFAULT_HEALTH = HealthConfig(
 _SHORT_HEALTH = HealthConfig(
     client_status_interval=timedelta(seconds=2), no_progress_alert_after=timedelta(minutes=2)
 )
+_KAD = Channel("kad")
+_ED2K_CRAWL = WatchedCrawl(client_name=_AMULED, channel=Channel("ed2k"))
+_KAD_CRAWL = WatchedCrawl(client_name=_AMULED, channel=_KAD)
+_DOWNLOADS = WatchedDownloads(client_name=_AMULED)
+
+
+def _unreachable(*, for_seconds: float) -> ClientUnreachableAlert:
+    return ClientUnreachableAlert(
+        client_name=_AMULED, unreachable_for_seconds=for_seconds, node_id=_NODE_ID
+    )
+
+
+def _stalled(function: WatchedFunction, *, for_seconds: float) -> ProgressStalledAlert:
+    return ProgressStalledAlert(
+        function=function, stalled_for_seconds=for_seconds, node_id=_NODE_ID
+    )
+
+
+def _moving_again(function: WatchedFunction) -> ProgressStalledAlertEnded:
+    return ProgressStalledAlertEnded(function=function, node_id=_NODE_ID)
 
 
 @pytest.fixture
@@ -97,10 +126,11 @@ class _Node:
         local_connection: sqlite3.Connection,
     ) -> None:
         self.time = FakeTime()
-        self.observability = ObservabilityOverFakes()
+        self.dispatch = FakeEventDispatch()
+        self.alert_dispatch = FakeEventDispatch()
         self.health_logger = FakeLogger()
         self.node_health = build_node_health(
-            observability_dispatcher=self.observability.dispatcher, logger=self.health_logger
+            dispatch=self.alert_dispatch, logger=self.health_logger
         )
         self.observation_store = SqliteObservationStore(catalog_connection)
         self.decision_store = SqliteDecisionStore(catalog_connection)
@@ -134,7 +164,7 @@ class _Node:
             cataloguer=self._cataloguer(),
             status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
             node_health=self.node_health,
-            observability_dispatcher=self.observability.dispatcher,
+            dispatch=self.dispatch,
             wall_clock=self.time.wall,
             monotonic_clock=self.time.monotonic,
             time_limits=AmuleWorkTimeLimits(
@@ -184,7 +214,7 @@ class _Node:
             waker=FakeWaker(),
             wall_clock=self.time.wall,
             monotonic_clock=self.time.monotonic,
-            observability_dispatcher=self.observability.dispatcher,
+            dispatch=self.dispatch,
             node_health=self.node_health,
             node_id=_NODE_ID,
         )
@@ -202,42 +232,37 @@ class _Node:
                     max_filename_length=4096,
                 ),
                 waker=FakeWaker(),
-                observability_dispatcher=self.observability.dispatcher,
+                dispatch=self.dispatch,
                 wall_clock=self.time.wall,
                 node_id=_NODE_ID,
             ),
-            observability_dispatcher=self.observability.dispatcher,
+            dispatch=self.dispatch,
             wall_clock=self.time.wall,
             node_id=_NODE_ID,
             logger=FakeLogger(),
         )
 
-    def alerts(self) -> list[str]:
-        """The first line of each alert its works sent."""
-        notifications = [notification for _, notification in self.observability.notifications]
-        return [alert.message for alert in notifications if isinstance(alert, RelayedLogLine)]
-
     async def alerts_turn_by_turn(
         self, works: list[SupervisedWork], *, turns: int, every: timedelta
-    ) -> list[tuple[timedelta, str]]:
-        """Each alert's time since the start and first line, over ``turns`` turns of every work,
+    ) -> list[tuple[timedelta, Event]]:
+        """Each alert's time since the start and event, over ``turns`` turns of every work,
         ``every`` apart, an expected error suppressed."""
-        alerts: list[tuple[timedelta, str]] = []
+        alerts: list[tuple[timedelta, Event]] = []
         for _ in range(turns):
             elapsed = self.time.monotonic.now() - _START
-            sent = len(self.alerts())
+            dispatched = len(self.alert_dispatch.events)
             for supervised in works:
                 with suppress(ExpectedError):
                     await supervised.work.run_once()
-            alerts += [(elapsed, alert) for alert in self.alerts()[sent:]]
+            alerts += [(elapsed, alert) for alert in self.alert_dispatch.events[dispatched:]]
             self.time.advance(every)
         return alerts
 
     async def alerts_minute_by_minute(
         self, works: list[SupervisedWork], *, minutes: int
-    ) -> list[tuple[int, str]]:
-        """Each alert's minute since the start and first line, over a turn of every work at each
-        of ``minutes``."""
+    ) -> list[tuple[int, Event]]:
+        """Each alert's minute since the start and event, over a turn of every work at each of
+        ``minutes``."""
         a_minute = timedelta(minutes=1)
         alerts = await self.alerts_turn_by_turn(works, turns=minutes, every=a_minute)
         return [(elapsed // a_minute, alert) for elapsed, alert in alerts]
@@ -331,7 +356,12 @@ async def test_kad_without_contact_alerts_off_its_network_its_searches_answered_
     works = node.client_works(downloading=False).over(node.client(api))
 
     assert await node.alerts_minute_by_minute(works, minutes=20) == [
-        (5, "amuled kad: off its network for 5 min")
+        (
+            5,
+            ChannelNotConnectedAlert(
+                client_name=_AMULED, channel=_KAD, degraded_for_seconds=300.0, node_id=_NODE_ID
+            ),
+        )
     ]
 
 
@@ -347,14 +377,14 @@ async def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_
     answering = await node.alerts_minute_by_minute(works, minutes=3)
 
     assert unreachable == [
-        (2, "amuled unreachable for 2 min"),
-        (15, "search stalled on amuled ed2k for 15 min"),
-        (15, "search stalled on amuled kad for 15 min"),
+        (2, _unreachable(for_seconds=120.0)),
+        (15, _stalled(_ED2K_CRAWL, for_seconds=900.0)),
+        (15, _stalled(_KAD_CRAWL, for_seconds=900.0)),
     ]
     assert answering == [
-        (16, "search on amuled ed2k moving again"),
-        (16, "search on amuled kad moving again"),
-        (18, "amuled reachable again"),
+        (16, _moving_again(_ED2K_CRAWL)),
+        (16, _moving_again(_KAD_CRAWL)),
+        (18, ClientUnreachableAlertEnded(client_name=_AMULED, node_id=_NODE_ID)),
     ]
 
 
@@ -368,9 +398,9 @@ async def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stal
     alerts = await node.alerts_turn_by_turn(works, turns=61, every=timedelta(seconds=2))
 
     assert alerts == [
-        (timedelta(seconds=4), "amuled unreachable for 4 s"),
-        (timedelta(minutes=2), "search stalled on amuled ed2k for 2 min"),
-        (timedelta(minutes=2), "search stalled on amuled kad for 2 min"),
+        (timedelta(seconds=4), _unreachable(for_seconds=4.0)),
+        (timedelta(minutes=2), _stalled(_ED2K_CRAWL, for_seconds=120.0)),
+        (timedelta(minutes=2), _stalled(_KAD_CRAWL, for_seconds=120.0)),
     ]
 
 
@@ -400,15 +430,18 @@ async def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_
     answering = await node.alerts_minute_by_minute(works, minutes=1)
 
     assert unreachable == [
-        (2, "amuled unreachable for 2 min"),
-        (15, "search stalled on amuled ed2k for 15 min"),
-        (15, "search stalled on amuled kad for 15 min"),
-        (15, "downloads stalled on amuled for 15 min"),
+        (2, _unreachable(for_seconds=120.0)),
+        (15, _stalled(_ED2K_CRAWL, for_seconds=900.0)),
+        (15, _stalled(_KAD_CRAWL, for_seconds=900.0)),
+        (15, _stalled(_DOWNLOADS, for_seconds=900.0)),
     ]
     # The disk under this node's floor is an outage of its own: the downloads' round is done.
+    disk_low = DiskSpaceLowAlert(
+        client_name=_AMULED, min_free_bytes=_FLOOR_NO_DISK_REACHES, node_id=_NODE_ID
+    )
     assert answering == [
-        (16, "amuled download disk low: under the 4294967296.0 GiB floor"),
-        (16, "search on amuled ed2k moving again"),
-        (16, "search on amuled kad moving again"),
-        (16, "downloads on amuled moving again"),
+        (16, disk_low),
+        (16, _moving_again(_ED2K_CRAWL)),
+        (16, _moving_again(_KAD_CRAWL)),
+        (16, _moving_again(_DOWNLOADS)),
     ]

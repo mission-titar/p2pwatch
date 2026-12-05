@@ -17,15 +17,21 @@ from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork, Work
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.events import DownloadCompleted, TargetTitle
+from p2pwatch.domain.observability.events import (
+    CrawlerStarted,
+    DecisionsRecorded,
+    ReevaluationReported,
+    ReevaluationSummary,
+    TargetTitle,
+)
 from p2pwatch.domain.observability.notification import (
     CompletedDownload,
     RelayedLogLine,
@@ -40,24 +46,29 @@ from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlocki
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
-from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
+from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
 _NODE_ID = NodeId("titar-node")
 _KAD = BackoffKey(client_name=ClientName("amuled"), channel=Channel("kad"))
 _POLICY = BackoffPolicy(base_seconds=2.0, cap_seconds=600.0, factor=2.0, jitter_ratio=0.0)
 _HASH = "31d6cfe0d16ae931b73c59d7e0c089c0"
 _FILENAME = "Keroro N°062A Les demoiselles cambrioleuses.avi"
-_COMPLETED = DownloadCompleted(
-    file=FileKey(network=Network.ED2K, native_id="a" * 32),
-    filename="Keroro 062.avi",
+_COMPLETED = CompletedDownload(
     target_titles=(TargetTitle(target_id=TargetId("062A"), title="t"),),
+    filename="Keroro 062.avi",
     node_id=_NODE_ID,
 )
+_ONLINE = RelayedLogLine(message="online", severity=Severity.INFO, node_id=_NODE_ID)
+
+
+def _reevaluation_reported(*, judged: int, changed: int) -> ReevaluationReported:
+    summary = ReevaluationSummary(files_evaluated=judged, files_skipped=0, rows_written=changed)
+    return ReevaluationReported(summary=summary, node_id=_NODE_ID)
 
 
 class _WorkStarted(Protocol):
@@ -83,18 +94,16 @@ class _WorkWaitingForTheStop(Work):
 
 
 class _WorkLeavingACompletion(_WorkWaitingForTheStop):
-    """Calls ``on_start`` at its first turn, leaves a completion as download tracking does, then
-    waits to be cancelled."""
+    """Calls ``on_start`` at its first turn, leaves a completion's notification as the dispatch
+    step does for download tracking, then waits to be cancelled."""
 
-    def __init__(
-        self, name: str, *, on_start: _WorkStarted, dispatcher: ObservabilityDispatcher
-    ) -> None:
+    def __init__(self, name: str, *, on_start: _WorkStarted, outbox: NotificationOutbox) -> None:
         super().__init__(name, on_start=on_start)
-        self._dispatcher = dispatcher
+        self._outbox = outbox
 
     async def run_once(self) -> None:
         self._on_start(self._name)
-        await self._dispatcher.dispatch(_COMPLETED)
+        self._outbox.leave(_COMPLETED, services=[ONE_SERVICE_PER_AUDIENCE[0]])
         await asyncio.Event().wait()
 
 
@@ -129,10 +138,11 @@ class _Crawl:
     ) -> None:
         self.steps: list[str] = []
         self.backoff_states_seen_by_works: list[dict[BackoffKey, BackoffState]] = []
-        self.observability = ObservabilityOverFakes()
+        self.dispatch = FakeEventDispatch()
+        self.outbox = NotificationOutbox(waker=FakeWaker())
         self.notifier = FakeNotifier()
         self.logger = FakeLogger()
-        self.reevaluation = ObservabilityOverFakes()
+        self.reports = FakeEventDispatch()
         self.run_state = FakeRunStateStore()
         self.fake_time = FakeTime()
         self.backoff_state_store = FakeBackoffStateStore()
@@ -149,15 +159,13 @@ class _Crawl:
             (_WorkWhoseWaitRaises(),)
             if a_wait_raises
             else (
-                _WorkLeavingACompletion(
-                    "search", on_start=self._work_started, dispatcher=self.observability.dispatcher
-                )
+                _WorkLeavingACompletion("search", on_start=self._work_started, outbox=self.outbox)
                 if search_leaves_a_completion
                 else _WorkWaitingForTheStop("search", on_start=self._work_started),
                 _WorkWaitingForTheStop("status", on_start=self._work_started),
             )
         )
-        node_health = build_node_health(observability_dispatcher=self.observability.dispatcher)
+        node_health = build_node_health(dispatch=self.dispatch)
         supervisor = Supervisor(
             works=[SupervisedWork(work=work, time_limit=timedelta(days=1)) for work in works],
             run_state_reader=self.run_state,
@@ -169,7 +177,7 @@ class _Crawl:
         )
         self.crawler_lifecycle = CrawlerLifecycle(
             node_id=_NODE_ID,
-            observability_dispatcher=self.observability.dispatcher,
+            dispatch=self.dispatch,
             catalog_reevaluator=CatalogReevaluator(
                 file_judge=FileJudge(
                     observation_reader=observation_store,
@@ -177,7 +185,7 @@ class _Crawl:
                     decision_reader=decision_store,
                     engine=engine,
                     waker=FakeWaker(),
-                    observability_dispatcher=self.observability.dispatcher,
+                    dispatch=self.dispatch,
                     wall_clock=self.fake_time.wall,
                     node_id=_NODE_ID,
                 ),
@@ -186,7 +194,7 @@ class _Crawl:
                 run_state_reader=self.run_state,
                 monotonic_clock=self.fake_time.monotonic,
                 # Its own: the lifecycle's tests count the events of the start alone.
-                observability_dispatcher=self.reevaluation.dispatcher,
+                dispatch=self.reports,
                 node_id=_NODE_ID,
                 logger=FakeLogger(),
             ),
@@ -196,7 +204,7 @@ class _Crawl:
             notification_senders=[
                 NotificationSender(
                     service=service,
-                    outbox=self.observability.outbox,
+                    outbox=self.outbox,
                     notifier=self.notifier,
                     notification_timeout_seconds=5.0,
                     node_health=node_health,
@@ -212,7 +220,7 @@ class _Crawl:
         )
 
     def _step(self, name: str) -> None:
-        self.steps.append(f"{name}, {len(self.observability.logger.lines)} event(s) out")
+        self.steps.append(f"{name}, {len(self.dispatch.events)} event(s) out")
 
     def _work_started(self, name: str) -> None:
         self._step(name)
@@ -257,17 +265,7 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
     assert crawl.logger.lines == [
         LoggedLine(level="info", message="crawler started: node_id=titar-node")
     ]
-    assert crawl.observability.notifications == [
-        (
-            Audience.OPERATIONS,
-            RelayedLogLine(
-                message="🟢 node online (download off)",
-                detail="alerts reset",
-                severity=Severity.INFO,
-                node_id=_NODE_ID,
-            ),
-        )
-    ]
+    assert crawl.dispatch.events == [CrawlerStarted(download_enabled=False, node_id=_NODE_ID)]
     assert crawl.steps == [
         "watchdog armed, 0 event(s) out",
         "search, 1 event(s) out",
@@ -275,9 +273,7 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
         "bound armed",
         "watchdog disarmed, 1 event(s) out",
     ]
-    assert crawl.reevaluation.logger.lines == [
-        LoggedLine(level="info", message="Reevaluation: 0 files judged, 0 decisions changed")
-    ]
+    assert crawl.reports.events == [_reevaluation_reported(judged=0, changed=0)]
 
 
 @pytest.mark.asyncio
@@ -302,17 +298,7 @@ async def test_download_enabled_shows_in_the_start(
         LoggedLine(level="info", message="crawler started: node_id=titar-node"),
         LoggedLine(level="info", message="download enabled: download loop armed"),
     ]
-    assert crawl.observability.notifications == [
-        (
-            Audience.OPERATIONS,
-            RelayedLogLine(
-                message="🟢 node online (download on)",
-                detail="alerts reset",
-                severity=Severity.INFO,
-                node_id=_NODE_ID,
-            ),
-        )
-    ]
+    assert crawl.dispatch.events == [CrawlerStarted(download_enabled=True, node_id=_NODE_ID)]
 
 
 @pytest.mark.asyncio
@@ -346,10 +332,9 @@ async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
 
     await crawl.run_until_both_works_start_then_stop()
 
-    assert [line.message for line in crawl.observability.logger.lines] == [
-        "🟢 node online (download off): alerts reset",
-        f"decisions for {_FILENAME} ({_HASH}): 062A none → download",
-    ]
+    assert crawl.dispatch.events[:1] == [CrawlerStarted(download_enabled=False, node_id=_NODE_ID)]
+    decisions = crawl.dispatch.events_of(DecisionsRecorded)
+    assert [event.file for event in decisions] == [reported_file.file]
     assert crawl.steps == [
         "watchdog armed, 0 event(s) out",
         "search, 2 event(s) out",
@@ -357,9 +342,7 @@ async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
         "bound armed",
         "watchdog disarmed, 2 event(s) out",
     ]
-    assert crawl.reevaluation.logger.lines == [
-        LoggedLine(level="info", message="Reevaluation: 1 files judged, 1 decisions changed")
-    ]
+    assert crawl.reports.events == [_reevaluation_reported(judged=1, changed=1)]
 
 
 @pytest.mark.asyncio
@@ -402,30 +385,16 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
         search_leaves_a_completion=True,
     )
 
-    # No work sends them: the node online, then the completion, both left for the shutdown.
+    # No work sends them: the completion and the online one, both left for the shutdown.
+    crawl.outbox.leave(_ONLINE, services=[ONE_SERVICE_PER_AUDIENCE[1]])
     await crawl.run_until_both_works_start_then_stop()
 
     # Each service's sent at once, in no order between them.
     assert sorted(crawl.notifier.calls, key=lambda call: call[0].value) == [
-        (
-            Audience.COMMUNITY,
-            CompletedDownload(
-                target_titles=(TargetTitle(target_id=TargetId("062A"), title="t"),),
-                filename="Keroro 062.avi",
-                node_id=_NODE_ID,
-            ),
-        ),
-        (
-            Audience.OPERATIONS,
-            RelayedLogLine(
-                message="🟢 node online (download off)",
-                detail="alerts reset",
-                severity=Severity.INFO,
-                node_id=_NODE_ID,
-            ),
-        ),
+        (Audience.COMMUNITY, _COMPLETED),
+        (Audience.OPERATIONS, _ONLINE),
     ]
-    outbox = crawl.observability.outbox
+    outbox = crawl.outbox
     assert [outbox.oldest(service) for service in crawl.notifier.services()] == [None, None]
 
 
