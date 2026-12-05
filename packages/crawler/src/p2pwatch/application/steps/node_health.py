@@ -44,8 +44,8 @@ class NodeHealth:
             await self.end_alert(transition.alert)
 
     async def open_alert(self, alert: HealthAlert) -> None:
-        """Dispatches ``alert``'s opening and keeps it open from now, such as an object left
-        unrepaired; one already open does nothing."""
+        """Dispatches ``alert``'s opening and keeps it open from now, such as a work's bugs; one
+        already open does nothing."""
         if alert in self._open:
             return
         self._open[alert] = OpenAlert(alert=alert, opened_at=self._wall_clock.now())
@@ -53,8 +53,8 @@ class NodeHealth:
         await self._observability_dispatcher.dispatch(alert.when_failing)
 
     async def end_alert(self, alert: HealthAlert) -> None:
-        """Dispatches the end of ``alert`` and drops it, such as an object left unrepaired whose
-        works are healthy again; one not open does nothing."""
+        """Dispatches the end of ``alert`` and drops it, such as a work's bugs once 3 turns in a
+        row met none; one not open does nothing."""
         if self._open.pop(alert, None) is None:
             return
         self._open_alert_writer.set_open_alerts(tuple(self._open.values()))

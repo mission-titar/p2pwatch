@@ -7,17 +7,13 @@ COMPOSITION ring (the only one allowed to import adapters AND application). Buil
   (each built once), connections opened by the ``SqliteDatabaseOpener``
   (migrations applied at startup, a failed one stopping the start).
 - the ``MatchingEngine`` (once),
-- ONE ``AmuleApiClient`` at a time on the one amuled the core drives, whose session every work
-  over it shares, those works built by ``AmuleClientWorks``; ``AmuleClientRestartableBuilder``
-  builds the client and its works at the start, and anew when the ``Supervisor`` rebuilds it.
+- ONE ``AmuleApiClient`` on the one amuled the core drives, logged in at the start and out at the
+  unwind, whose session every work over it shares, those works built by ``AmuleClientWorks``.
 - ONE ``UvicornServerThread`` at a time serving the webui, which ``ServedWebui`` holds from the
-  start, relaunched by its watch, the first work of the ``Supervisor``'s list, and stops at the
-  unwind.
-- ONE ``AppriseNotifier`` at a time for the works, which ``NotifierRestartableBuilder`` builds
-  with the work sending the outbox's notifications through it at the start, and anew when the
-  ``Supervisor`` rebuilds it, and one for the lifecycle's last sends at the shutdown.
-The ``Supervisor`` holds the object each builder built latest, runs its works and those of its
-list, counts their bugs, and closes the objects at the unwind.
+  start, relaunched by its watch, and stops at the unwind.
+- ONE ``AppriseNotifier`` for the works sending the outbox's notifications through it, one per
+  service, and one for the lifecycle's last sends at the shutdown.
+The ``Supervisor`` runs every work, the webui's thread watch first, and counts their bugs.
 
 Works: one search per channel and keyword (``KeywordSearch``), the status watcher, download and
 source tracking when configured, the stall watch, the webui's thread watch, and the
@@ -33,7 +29,7 @@ import ctypes
 import faulthandler
 import logging
 import sys
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import timedelta
 from importlib.metadata import version
@@ -129,12 +125,8 @@ from p2pwatch.application.use_cases.list_sources import ListSources
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.application.use_cases.run_console_query import RunConsoleQuery
 from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
-from p2pwatch.composition.amule_client_restartable import AmuleClientRestartableBuilder
 from p2pwatch.composition.amule_client_works import AmuleClientWorks, DownloadSteps
-from p2pwatch.composition.notifier_restartable import (
-    NotifierRestartableBuilder,
-    notification_sending,
-)
+from p2pwatch.composition.notification_sending import notification_sending
 from p2pwatch.composition.served_webui import serve_webui
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.console_query import ConsoleDatabase
@@ -435,10 +427,8 @@ class CrawlerComposition(CrawlerRunner):
                     apprise_factory=apprise.Apprise,
                 )
 
-            # Built once: a notifier rebuilt on the same configuration lists the same services.
-            service_parts = notification_service_dependencies(
-                build_notifier().services(), node_id=node_id
-            )
+            notifier = build_notifier()
+            service_parts = notification_service_dependencies(notifier.services(), node_id=node_id)
             local_database = local_database_dependency(node_id=node_id)
             outbox_store = SqliteNotificationOutboxStore(local_connection)
             outbox = NotificationOutbox(
@@ -476,12 +466,6 @@ class CrawlerComposition(CrawlerRunner):
                     )
                     for service in service_parts
                 ]
-
-            def notifier_works_over(built: AppriseNotifier) -> Sequence[SupervisedWork]:
-                return notification_sending(
-                    notification_senders_over(built),
-                    notification_timeout_seconds=observability.notification_timeout_seconds,
-                )
 
             # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
             download_config = crawler_config.download
@@ -523,19 +507,6 @@ class CrawlerComposition(CrawlerRunner):
             relaunch_bound = timedelta(
                 seconds=_WEBUI_JOIN_TIMEOUT_SECONDS + _WEBUI_START_TIMEOUT_SECONDS
             )
-            webui_works = [
-                SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN)
-            ]
-            supervisor = Supervisor(
-                works=webui_works,
-                run_state_reader=run_state_store,
-                monotonic_clock=monotonic_clock,
-                node_health=node_health,
-                node_id=node_id,
-                logger=StdlibLogger(Supervisor.__module__),
-            )
-            # The objects it holds then, closed at the unwind before the webui.
-            stack.push_async_callback(supervisor.close)
             # SHARED backoff registry: built ONCE, resumes its waits at the lifecycle's start
             # (backoff survives restart, spec §3/§7), injected into ALL workers + the saver the
             # searches share. Single writer on the event loop.
@@ -567,15 +538,6 @@ class CrawlerComposition(CrawlerRunner):
                 logger=StdlibLogger(Cataloguer.__module__),
             )
             search_start_store = SqliteSearchStartStore(local_connection)
-
-            def build_client() -> AmuleApiClient:
-                return self._amule_api_client(
-                    crawler_config,
-                    monotonic_clock=monotonic_clock,
-                    wall_clock=wall_clock,
-                    search_start_store=search_start_store,
-                )
-
             client_works = AmuleClientWorks(
                 client_name=_AMULE_CLIENT_NAME,
                 channels=CHANNELS,
@@ -618,22 +580,34 @@ class CrawlerComposition(CrawlerRunner):
                 ),
                 node_id=node_id,
             )
-            amule_client = AmuleClientRestartableBuilder(
-                client_name=_AMULE_CLIENT_NAME,
-                build_client=build_client,
-                works_over=client_works.over,
+            amule_client = self._amule_api_client(
+                crawler_config,
+                monotonic_clock=monotonic_clock,
+                wall_clock=wall_clock,
+                search_start_store=search_start_store,
             )
-            notifier = NotifierRestartableBuilder(
-                build_notifier=build_notifier, works_over=notifier_works_over
-            )
+            await amule_client.open()  # tolerates amuled down and a refused password
+            # Logged out at the unwind, once every work has stopped, before the webui stops.
+            stack.push_async_callback(amule_client.close)
             works = [
-                *webui_works,
-                *await supervisor.build_first(amule_client),
-                *await supervisor.build_first(notifier),
+                SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN),
+                *client_works.over(amule_client),
+                *notification_sending(
+                    notification_senders_over(notifier),
+                    notification_timeout_seconds=observability.notification_timeout_seconds,
+                ),
             ]
             for supervised in works:
                 seconds = supervised.time_limit.total_seconds()
                 _logger.debug("%s: time limit %g s", supervised.work, seconds)
+            supervisor = Supervisor(
+                works=works,
+                run_state_reader=run_state_store,
+                monotonic_clock=monotonic_clock,
+                node_health=node_health,
+                node_id=node_id,
+                logger=StdlibLogger(Supervisor.__module__),
+            )
             crawler_lifecycle = CrawlerLifecycle(
                 node_id=node_id,
                 observability_dispatcher=observability_dispatcher,
@@ -650,7 +624,7 @@ class CrawlerComposition(CrawlerRunner):
                 backoff=backoff,
                 download_enabled=download_config is not None,
                 supervisor=supervisor,
-                # A notifier of its own: every work, the latest notifier's included, has stopped.
+                # A notifier of its own, for the sends left once every work has stopped.
                 notification_senders=notification_senders_over(build_notifier()),
                 # Armed by the run alone, so after the copy and the migrations, which hold the loop.
                 loop_watchdog=FaulthandlerLoopWatchdog(

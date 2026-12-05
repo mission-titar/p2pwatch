@@ -15,8 +15,8 @@ from p2pwatch.domain.observability.events import CrawlerStarted
 
 class CrawlerLifecycle:
     """Under its loop's watchdog, resumes the saved backoffs, announces the node online,
-    re-evaluates the catalog, has the supervisor run the works of the objects it built, then
-    sends the notifications left."""
+    re-evaluates the catalog, has the supervisor run every work, then sends the notifications
+    left."""
 
     def __init__(
         self,

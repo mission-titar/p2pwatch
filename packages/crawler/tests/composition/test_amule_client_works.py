@@ -1,6 +1,5 @@
-"""The works over the node's aMule client as the node builds them, at its start and over each
-client built anew: their turns sent to that client, their checks recorded on the parts built
-once."""
+"""The works over the node's aMule client as the node builds them: their turns sent to that client,
+their checks recorded on its parts, one per channel."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -246,22 +245,18 @@ def _named(works: list[SupervisedWork], *, name: str) -> SupervisedWork:
     return work
 
 
-async def test_the_works_over_a_client_built_anew_send_their_requests_to_it_alone(
+async def test_the_works_over_a_client_send_their_requests_to_it_the_stall_watch_none(
     node: _Node,
 ) -> None:
-    first, built_anew = FakeAmuleApi(), FakeAmuleApi()
-    client_works = node.client_works(downloading=True)
-    client_works.over(node.client(first))
+    api = FakeAmuleApi()
 
-    asked_the_client_built_anew: list[tuple[str, bool]] = []
-    for supervised in client_works.over(node.client(built_anew)):
-        requests_before = len(built_anew.requests)
+    asked_the_client: list[tuple[str, bool]] = []
+    for supervised in node.client_works(downloading=True).over(node.client(api)):
+        requests_before = len(api.requests)
         await supervised.work.run_once()
-        asked = len(built_anew.requests) > requests_before
-        asked_the_client_built_anew.append((str(supervised.work), asked))
+        asked_the_client.append((str(supervised.work), len(api.requests) > requests_before))
 
-    assert first.requests == []
-    assert asked_the_client_built_anew == [
+    assert asked_the_client == [
         ("status reading amuled", True),
         ("download tracking amuled", True),
         ("source tracking amuled", True),
@@ -274,29 +269,17 @@ async def test_the_works_over_a_client_built_anew_send_their_requests_to_it_alon
 
 
 @pytest.mark.parametrize("downloading", [True, False], ids=["downloading", "not-downloading"])
-async def test_the_works_over_a_client_built_anew_record_on_the_parts_built_once(
+async def test_the_works_over_a_client_track_its_downloads_on_a_node_that_downloads_alone(
     node: _Node, *, downloading: bool
 ) -> None:
-    client_works = node.client_works(downloading=downloading)
-
-    first = client_works.over(node.client(FakeAmuleApi()))
-    built_anew = client_works.over(node.client(FakeAmuleApi()))
-    # aMule's status by default: neither channel connected, 6 readings to turn failing.
-    for works in (first, built_anew):
-        for _ in range(3):
-            await _named(works, name="status reading amuled").work.run_once()
+    works = node.client_works(downloading=downloading).over(node.client(FakeAmuleApi()))
 
     tracking = _TRACKING if downloading else []
-    assert [str(supervised.work) for supervised in built_anew] == [
+    assert [str(supervised.work) for supervised in works] == [
         "status reading amuled",
         *tracking,
         *_SEARCHES,
         "stall watch amuled",
-    ]
-    # Three readings over each client: failing only on one part per channel, built once.
-    assert node.parts_changed_under(CHANNEL_NOT_CONNECTED) == [
-        "channel amuled ed2k",
-        "channel amuled kad",
     ]
 
 
@@ -318,27 +301,6 @@ async def test_the_status_reading_records_a_channel_on_the_part_its_searches_rec
 
     assert node.parts_changed_under(SEARCHES_FAILED) == ["channel amuled kad"]
     assert "channel amuled kad" in node.parts_changed_under(CHANNEL_NOT_CONNECTED)
-
-
-async def test_a_client_built_anew_during_a_stall_keeps_it_open_until_a_search_completes(
-    node: _Node,
-) -> None:
-    client_works = node.client_works(downloading=False)
-    first = client_works.over(node.client(FakeAmuleApi()))
-    await _named(first, name="stall watch amuled").work.run_once()
-    node.time.advance(timedelta(minutes=15))
-    await _named(first, name="stall watch amuled").work.run_once()
-
-    built_anew = client_works.over(node.client(FakeAmuleApi()))
-    await _named(built_anew, name="stall watch amuled").work.run_once()
-    await _named(built_anew, name="search 'keroro' amuled kad").work.run_once()
-    await _named(built_anew, name="stall watch amuled").work.run_once()
-
-    assert node.alerts() == [
-        "search stalled on amuled ed2k for 15 min",
-        "search stalled on amuled kad for 15 min",
-        "search on amuled kad moving again",
-    ]
 
 
 async def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_stalling_not(

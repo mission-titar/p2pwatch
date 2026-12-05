@@ -12,8 +12,8 @@ from p2pwatch.domain.observability.events import (
     ClientUnreachableAlert,
     ClientUnreachableAlertEnded,
     DiskSpaceLowAlert,
-    WorksHealthyAgain,
-    WorksStillFailing,
+    WorkBugsAlert,
+    WorkBugsAlertEnded,
 )
 from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
 from p2pwatch.domain.observability.severity import Severity
@@ -70,20 +70,19 @@ _UNREACHABLE_ALERT = HealthAlert(
     ),
     when_healthy_again=ClientUnreachableAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
 )
-# The supervisor's alert on the aMule client left unrepaired.
-_UNREPAIRED = HealthAlert(
-    when_failing=WorksStillFailing(
-        object_name="client amuled",
-        works=("search 'keroro' amuled ed2k",),
-        rebuilds=3,
-        node_id=_NODE_ID,
+# The supervisor's alert on a search's bugs.
+_WORK_BUGS = HealthAlert(
+    when_failing=WorkBugsAlert(
+        work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
     ),
-    when_healthy_again=WorksHealthyAgain(object_name="client amuled", node_id=_NODE_ID),
+    when_healthy_again=WorkBugsAlertEnded(
+        work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
+    ),
 )
 _TWO_CLIENTS = (ClientName("amuled"), ClientName("amuled 2"))
 _FLOOR = 10 * 2**30
-_STILL_FAILING = "client amuled: search 'keroro' amuled ed2k still failing after 3 rebuilds"
-_HEALTHY_AGAIN = "client amuled: every work healthy again"
+_WORK_BUGS_OPENED = "search 'keroro' amuled ed2k: a bug at each of its last 3 turns"
+_WORK_BUGS_ENDED = "search 'keroro' amuled ed2k: 3 turns in a row without a bug"
 
 
 async def test_the_client_turning_failing_is_logged_as_one_warning() -> None:
@@ -150,72 +149,72 @@ async def test_the_download_disks_of_two_clients_both_low_keep_an_alert_each() -
 
 async def test_an_alert_opened_dispatches_its_opening() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_UNREPAIRED)
-    assert amule_health.messages() == [_STILL_FAILING]
+    await amule_health.node_health.open_alert(_WORK_BUGS)
+    assert amule_health.messages() == [_WORK_BUGS_OPENED]
 
 
 async def test_an_alert_opened_again_while_open_dispatches_nothing_more() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.open_alert(_UNREPAIRED)
-    assert amule_health.messages() == [_STILL_FAILING]
+    await amule_health.node_health.open_alert(_WORK_BUGS)
+    await amule_health.node_health.open_alert(_WORK_BUGS)
+    assert amule_health.messages() == [_WORK_BUGS_OPENED]
 
 
 async def test_an_alert_ended_dispatches_the_end_of_the_one_opened() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.end_alert(_UNREPAIRED)
-    assert amule_health.messages() == [_STILL_FAILING, _HEALTHY_AGAIN]
+    await amule_health.node_health.open_alert(_WORK_BUGS)
+    await amule_health.node_health.end_alert(_WORK_BUGS)
+    assert amule_health.messages() == [_WORK_BUGS_OPENED, _WORK_BUGS_ENDED]
 
 
 async def test_an_alert_ended_again_once_ended_dispatches_nothing_more() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.end_alert(_UNREPAIRED)
-    await amule_health.node_health.end_alert(_UNREPAIRED)
-    assert amule_health.messages() == [_STILL_FAILING, _HEALTHY_AGAIN]
+    await amule_health.node_health.open_alert(_WORK_BUGS)
+    await amule_health.node_health.end_alert(_WORK_BUGS)
+    await amule_health.node_health.end_alert(_WORK_BUGS)
+    assert amule_health.messages() == [_WORK_BUGS_OPENED, _WORK_BUGS_ENDED]
 
 
 async def test_an_alert_ended_opens_again_with_its_opening() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_UNREPAIRED)
-    await amule_health.node_health.end_alert(_UNREPAIRED)
-    await amule_health.node_health.open_alert(_UNREPAIRED)
-    assert amule_health.messages() == [_STILL_FAILING, _HEALTHY_AGAIN, _STILL_FAILING]
+    await amule_health.node_health.open_alert(_WORK_BUGS)
+    await amule_health.node_health.end_alert(_WORK_BUGS)
+    await amule_health.node_health.open_alert(_WORK_BUGS)
+    assert amule_health.messages() == [_WORK_BUGS_OPENED, _WORK_BUGS_ENDED, _WORK_BUGS_OPENED]
 
 
 async def test_an_alert_opened_is_set_open_after_the_ones_opened_before() -> None:
     amule_health = _AmuleHealth()
     await amule_health.check(detected=True, times=3)
-    await amule_health.node_health.open_alert(_UNREPAIRED)
+    await amule_health.node_health.open_alert(_WORK_BUGS)
     open_alerts = amule_health.open_alerts.read_open_alerts()
-    assert [open_alert.alert for open_alert in open_alerts] == [_UNREACHABLE_ALERT, _UNREPAIRED]
+    assert [open_alert.alert for open_alert in open_alerts] == [_UNREACHABLE_ALERT, _WORK_BUGS]
 
 
 async def test_an_alert_ended_is_set_open_no_more() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_UNREPAIRED)
+    await amule_health.node_health.open_alert(_WORK_BUGS)
     await amule_health.check(detected=True, times=3)
     await amule_health.check(detected=False, times=3)
     open_alerts = amule_health.open_alerts.read_open_alerts()
-    assert [open_alert.alert for open_alert in open_alerts] == [_UNREPAIRED]
+    assert [open_alert.alert for open_alert in open_alerts] == [_WORK_BUGS]
 
 
 async def test_an_alert_opened_is_set_open_since_the_wall_clock_s_instant_at_its_opening() -> None:
     amule_health = _AmuleHealth()
     amule_health.time.advance(timedelta(minutes=2))
-    await amule_health.node_health.open_alert(_UNREPAIRED)
+    await amule_health.node_health.open_alert(_WORK_BUGS)
     assert amule_health.open_alerts.read_open_alerts() == (
-        OpenAlert(alert=_UNREPAIRED, opened_at=datetime(2026, 6, 12, 0, 2, tzinfo=UTC)),
+        OpenAlert(alert=_WORK_BUGS, opened_at=datetime(2026, 6, 12, 0, 2, tzinfo=UTC)),
     )
 
 
 async def test_an_alert_opened_again_while_open_keeps_the_instant_of_its_first_opening() -> None:
     amule_health = _AmuleHealth()
     amule_health.time.advance(timedelta(minutes=2))
-    await amule_health.node_health.open_alert(_UNREPAIRED)
+    await amule_health.node_health.open_alert(_WORK_BUGS)
     amule_health.time.advance(timedelta(minutes=2))
-    await amule_health.node_health.open_alert(_UNREPAIRED)
+    await amule_health.node_health.open_alert(_WORK_BUGS)
     assert amule_health.open_alerts.read_open_alerts() == (
-        OpenAlert(alert=_UNREPAIRED, opened_at=datetime(2026, 6, 12, 0, 2, tzinfo=UTC)),
+        OpenAlert(alert=_WORK_BUGS, opened_at=datetime(2026, 6, 12, 0, 2, tzinfo=UTC)),
     )

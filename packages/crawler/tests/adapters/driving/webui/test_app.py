@@ -91,7 +91,7 @@ from tests.fakes.application.use_cases.fake_source_name_describer import (
     DescribeSourceNameCall,
     FakeSourceNameDescriber,
 )
-from tests.support.domain.health_alerts import UNREACHABLE, UNREPAIRED
+from tests.support.domain.health_alerts import UNREACHABLE, WORK_BUGS
 
 # ---------------------------------------------------------------------------
 # Parsed-config helpers (since P4a build_app takes already-parsed config)
@@ -357,14 +357,14 @@ async def _health(*open_alerts: OpenAlert) -> tuple[int, Any]:
 
 @pytest.mark.asyncio
 async def test_health_is_503_naming_each_alert_open_by_its_first_line() -> None:
-    assert await _health(UNREACHABLE, UNREPAIRED) == (
+    assert await _health(UNREACHABLE, WORK_BUGS) == (
         503,
         {
             "status": "DOWN",
             "checks": [
                 {"name": "amuled unreachable for 2 min", "status": "DOWN"},
                 {
-                    "name": "client amuled: status reading still failing after 3 rebuilds",
+                    "name": "status reading amuled: a bug at each of its last 3 turns",
                     "status": "DOWN",
                 },
             ],
@@ -1311,11 +1311,11 @@ async def _alert_cells(*open_alerts: OpenAlert) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_node_page_lists_each_alert_open_in_its_two_lines_since_its_opening_in_utc() -> None:
-    assert await _alert_cells(UNREACHABLE, UNREPAIRED) == [
+    assert await _alert_cells(UNREACHABLE, WORK_BUGS) == [
         *("amuled unreachable for 2 min", "impact: no search, no download"),
         "2026-06-12T14:02:00.000000+00:00",
-        "client amuled: status reading still failing after 3 rebuilds",
-        "cause: a bug of its own, or a shared state a crawler restart would renew",
+        "status reading amuled: a bug at each of its last 3 turns",
+        "cause: a bug in p2pwatch, its trace in the log",
         "2026-06-12T14:17:30.000000+00:00",
     ]
 
