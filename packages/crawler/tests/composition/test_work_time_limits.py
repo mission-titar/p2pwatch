@@ -3,14 +3,13 @@ margin of 5 minutes."""
 
 from datetime import timedelta
 
+from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.identifiers import Channel, Keyword
 
 _START_SPACING = timedelta(seconds=60)  # between two starts on eD2k, or on one Kad word
 _BUDGET = timedelta(seconds=120)
-# One call to amuleapi at its worst: six requests of 60 s each (a login ahead on the lock, its own
-# login, the request, then on a refused token the same two again and the request resent).
-_CALL = timedelta(seconds=6 * 60)
+_CALL = REQUESTS_PER_CALL * timedelta(seconds=60)  # one call to amuleapi at its worst
 _TEN_KEYWORDS = tuple(Keyword(f"keroro {number:02}") for number in range(1, 11))
 
 
@@ -45,7 +44,7 @@ def test_an_ed2k_search_waits_for_every_other_keywords_search_on_the_client() ->
 
 def test_an_ed2k_search_ahead_shorter_than_the_spacing_counts_the_spacing() -> None:
     limits = _limits(request_bound=timedelta(seconds=1), search_budget=timedelta(seconds=10))
-    call = timedelta(seconds=6)
+    call = REQUESTS_PER_CALL * timedelta(seconds=1)
     own = _START_SPACING + timedelta(seconds=10) + 3 * call
 
     limit = limits.of_search(Keyword("keroro 01"), channel=Channel("ed2k"))

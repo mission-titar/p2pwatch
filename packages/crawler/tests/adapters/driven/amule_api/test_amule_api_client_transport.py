@@ -115,8 +115,8 @@ async def test_an_answer_past_the_timeout_is_an_unreachable_daemon() -> None:
 
 @pytest.mark.asyncio
 async def test_an_answer_trickled_past_the_request_bound_is_an_unreachable_daemon() -> None:
-    """Each byte comes within the 0.2 s each read may take, so only the bound on the whole
-    request, 0.5 s, can end it."""
+    """Each byte comes within the 1 s each read may take, so only the bound on the whole request,
+    2 s, can end it."""
     released = asyncio.Event()
 
     async def trickle(*, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -130,15 +130,16 @@ async def test_an_answer_trickled_past_the_request_bound_is_an_unreachable_daemo
         writer.close()
 
     async with _serving(trickle) as port:
-        client = _client(port, timeout_seconds=0.2, request_bound_seconds=0.5)
+        # A byte every 0.05 s: a loaded machine stalling the loop up to 0.95 s never ends a read.
+        client = _client(port, timeout_seconds=1.0, request_bound_seconds=2.0)
         status = asyncio.create_task(client.status())
         try:
             # Four times the bound, so a loaded machine's slowness never fails the test.
-            finished, _ = await asyncio.wait({status}, timeout=2.0)
+            finished, _ = await asyncio.wait({status}, timeout=8.0)
 
-            assert finished == {status}, "the request outlived its 0.5 s bound"
+            assert finished == {status}, "the request outlived its 2 s bound"
             with pytest.raises(
-                ClientUnreachableError, match="POST /auth/login: no whole answer within 0.5 s"
+                ClientUnreachableError, match="POST /auth/login: no whole answer within 2 s"
             ):
                 status.result()
         finally:

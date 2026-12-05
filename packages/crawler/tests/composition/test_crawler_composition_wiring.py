@@ -19,6 +19,7 @@ import httpx
 import pytest
 import yaml
 
+from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_backoff_state_store import (
     SqliteBackoffStateStore,
 )
@@ -404,21 +405,25 @@ async def test_each_work_is_handed_the_time_limit_its_path_bounds(
     with caplog.at_level(logging.DEBUG):
         await _crawl_until_a_search_is_read(config_path, targets_path=_SHIPPED_TARGETS)
 
-    # One call to amuled: six requests of 60 s; each limit then adds its 300 s of margin. The
+    # One call to amuled: its requests of 60 s each; each limit then adds its 300 s of margin. The
     # status reading, download and source tracking: two calls, their notifications left awaiting
     # nothing. An eD2k search: the other keyword's search ahead (its budget, then two calls), the
     # spacing, its budget and three calls. A Kad search: a spacing for each keyword on its Kad
     # word, two budgets and four calls. The stall watch awaits nothing: the margin alone. The
     # webui's thread watch, first of the supervisor's list: a relaunch's join and start, 5 s each.
+    call, margin = REQUESTS_PER_CALL * 60, 300
+    two_calls = 2 * call + margin
+    ed2k = (120 + 2 * call) + 60 + 120 + 3 * call + margin
+    kad = 2 * 60 + 2 * 120 + 4 * call + margin
     assert [message for message in caplog.messages if ": time limit " in message] == [
         "webui thread watch: time limit 310 s",
-        "status reading amuled: time limit 1020 s",
-        "download tracking amuled: time limit 1020 s",
-        "source tracking amuled: time limit 1020 s",
-        "search 'keroro' amuled ed2k: time limit 2400 s",
-        "search 'keroro mission' amuled ed2k: time limit 2400 s",
-        "search 'keroro' amuled kad: time limit 2100 s",
-        "search 'keroro mission' amuled kad: time limit 2100 s",
+        f"status reading amuled: time limit {two_calls} s",
+        f"download tracking amuled: time limit {two_calls} s",
+        f"source tracking amuled: time limit {two_calls} s",
+        f"search 'keroro' amuled ed2k: time limit {ed2k} s",
+        f"search 'keroro mission' amuled ed2k: time limit {ed2k} s",
+        f"search 'keroro' amuled kad: time limit {kad} s",
+        f"search 'keroro mission' amuled kad: time limit {kad} s",
         "stall watch amuled: time limit 300 s",
     ]
 
