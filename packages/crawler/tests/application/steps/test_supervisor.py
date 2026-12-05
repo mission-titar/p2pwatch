@@ -4,16 +4,21 @@ whoever asks for it; the shutdown's bound is armed before the works are cancelle
 A turn that raises fails alone: an expected error is one warning line, any other exception is a
 bug, logged with its trace, and its work's next turn comes at least 60 s later. A turn still
 running at its work's time limit is cut, and counts as a bug of its work, three in a row
-rebuilding its object. The timed tests share one simulated time, on the virtual-time loop.
+opening its alert, which three turns in a row without a bug end, and rebuilding its object. The
+timed tests share one simulated time, on the virtual-time loop.
 """
 
 import asyncio
 import itertools
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
+from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
+from p2pwatch.application.steps.node_health import NodeHealth
+from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.supervisor import (
     WAIT_AFTER_A_BUG,
     ShutdownBoundArmer,
@@ -21,14 +26,20 @@ from p2pwatch.application.steps.supervisor import (
 )
 from p2pwatch.application.steps.work import SupervisedWork, Work
 from p2pwatch.domain.client_errors import SearchFailedError
+from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import NodeId
+from p2pwatch.domain.observability.events import WorkBugsAlert, WorkBugsAlertEnded
+from p2pwatch.domain.observability.notification import Notification
+from p2pwatch.domain.observability.notification_service import NotificationService
 from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlockingMonotonicClock
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
+from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
+from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.composition.fake_restartable_builder import FakeRestartableBuilder
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.virtual_time import VirtualLoop
+from tests.support.virtual_time import EPOCH, VirtualLoop
 
 # Every wait on a work's start is bounded: a work that never starts would hang the test.
 _START_BOUND_SECONDS = 1.0
@@ -375,6 +386,151 @@ def test_a_turn_still_running_at_its_time_limit_is_cut_as_a_bug_and_its_work_goe
     assert hung.cut_at == [30.0, 30.0 + _AFTER_A_BUG + 30.0, stop_at]
     cut_line = LoggedLine(level="error", message="hung work: past its time limit of 30 s")
     assert logger.lines == [cut_line, cut_line]
+
+
+def _supervise_apart_until(
+    loop: VirtualLoop,
+    *works: Work,
+    seconds: float,
+    node_health: NodeHealth,
+    logger: FakeLogger | None = None,
+) -> None:
+    """Takes the turns of ``works`` on ``loop`` until the shutdown requested at ``seconds``, each
+    over an object of its own, which no other work's bugs rebuild, its alerts opened through
+    ``node_health``."""
+    run_state = FakeRunStateStore()
+    loop.call_later(seconds, run_state.set_shutdown_requested)
+    supervisor = Supervisor(
+        run_state_reader=run_state,
+        monotonic_clock=FakeLoopMonotonicClock(loop),
+        node_health=node_health,
+        node_id=NodeId("n1"),
+        logger=logger or FakeLogger(),
+    )
+
+    async def build_each_then_supervise() -> None:
+        for work in works:
+            own = _supervised(work)
+            builder = FakeRestartableBuilder(str(work), works_over=lambda _state, own=own: own)
+            await supervisor.build_first(builder)
+        await supervisor.supervise(arm_shutdown_bound=lambda: None)
+
+    loop.run_until_complete(build_each_then_supervise())
+
+
+def _bugs_alert(work_name: str) -> HealthAlert:
+    """The alert of ``work_name``'s bugs, such as a search's, on node ``n1``."""
+    return HealthAlert(
+        when_failing=WorkBugsAlert(work_name=work_name, in_a_row=3, node_id=NodeId("n1")),
+        when_healthy_again=WorkBugsAlertEnded(
+            work_name=work_name, in_a_row=3, node_id=NodeId("n1")
+        ),
+    )
+
+
+def _health_keeping(open_alerts: InMemoryOpenAlertStore, *, loop: VirtualLoop) -> NodeHealth:
+    """The node's health keeping its open alerts in ``open_alerts``, opened at ``loop``'s time."""
+    return build_node_health(open_alert_writer=open_alerts, wall_clock=FakeLoopWallClock(loop))
+
+
+def _opened(open_alerts: InMemoryOpenAlertStore) -> list[tuple[HealthAlert, float]]:
+    """Each alert open, and the second it opened at on the virtual-time loop."""
+    return [
+        (open_alert.alert, (open_alert.opened_at - EPOCH).total_seconds())
+        for open_alert in open_alerts.read_open_alerts()
+    ]
+
+
+def test_a_work_meeting_a_bug_at_three_turns_in_a_row_opens_its_alert_the_others_going_on(
+    virtual_loop: VirtualLoop,
+) -> None:
+    open_alerts = InMemoryOpenAlertStore()
+    bug = KeyError("results")
+    broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
+    searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
+
+    _supervise_apart_until(
+        virtual_loop,
+        broken,
+        searching,
+        seconds=135.0,
+        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+    )
+
+    assert broken.turns == [10.0, 70.0, 130.0]
+    assert searching.turns == [10.0 * turn for turn in range(1, 14)]
+    assert _opened(open_alerts) == [(_bugs_alert("search 'keroro' amuled ed2k"), 130.0)]
+
+
+def _open_at(
+    loop: VirtualLoop, *seconds: float, open_alerts: InMemoryOpenAlertStore
+) -> list[list[HealthAlert]]:
+    """The alerts open at each of ``seconds`` on ``loop``, filled as the loop reaches each."""
+    held: list[list[HealthAlert]] = []
+
+    def read() -> None:
+        held.append([open_alert.alert for open_alert in open_alerts.read_open_alerts()])
+
+    for at in seconds:
+        loop.call_later(at, read)
+    return held
+
+
+def test_the_alert_of_a_work_s_bugs_ends_at_its_third_turn_in_a_row_without_a_bug(
+    virtual_loop: VirtualLoop,
+) -> None:
+    open_alerts = InMemoryOpenAlertStore()
+    broken = _TimedWork("status reading amuled", wait_seconds=10.0, errors=[KeyError("ed2k")] * 3)
+    held = _open_at(virtual_loop, 215.0, 225.0, open_alerts=open_alerts)
+
+    _supervise_apart_until(
+        virtual_loop,
+        broken,
+        seconds=230.0,
+        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+    )
+
+    # Its third bug, at 130 s, rebuilds its object a minute later: its next turns at 200 s on.
+    assert broken.turns == [10.0, 70.0, 130.0, 200.0, 210.0, 220.0]
+    assert held == [[_bugs_alert("status reading amuled")], []]
+
+
+def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
+    virtual_loop: VirtualLoop,
+) -> None:
+    logger = FakeLogger()
+    refused = RuntimeError("an alert the outbox cannot hold")
+
+    def leave_raising(
+        notification: Notification, *, services: Sequence[NotificationService]
+    ) -> None:
+        raise refused
+
+    raising = ObservabilityDispatcher(
+        logger=FakeLogger(),
+        node_metric_writer=InMemoryNodeMetricStore(),
+        leave_notification=leave_raising,
+        services=ONE_SERVICE_PER_AUDIENCE,
+    )
+    bug = KeyError("results")
+    broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
+    searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
+
+    _supervise_apart_until(
+        virtual_loop,
+        broken,
+        searching,
+        seconds=135.0,
+        node_health=build_node_health(observability_dispatcher=raising),
+        logger=logger,
+    )
+
+    assert searching.turns == [10.0 * turn for turn in range(1, 14)]
+    bug_in = "bug in search 'keroro' amuled ed2k"
+    assert [line for line in logger.lines if line.message == bug_in] == [
+        *[LoggedLine(level="error", message=bug_in, error=bug)] * 3,
+        LoggedLine(level="error", message=bug_in, error=refused),
+    ]
 
 
 def test_after_a_turn_that_worked_the_work_waits_its_own_wait_alone_again(

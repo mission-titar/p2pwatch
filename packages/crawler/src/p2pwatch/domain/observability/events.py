@@ -224,6 +224,21 @@ class WorksHealthyAgain:
 
 
 @dataclass(kw_only=True, frozen=True)
+class WorkBugsAlert:
+    # A work meeting a bug at each of its latest ``in_a_row`` turns, such as a search's.
+    work_name: str  # as the log names it: "search 'keroro' amuled ed2k"
+    in_a_row: int
+    node_id: NodeId
+
+
+@dataclass(kw_only=True, frozen=True)
+class WorkBugsAlertEnded:
+    work_name: str
+    in_a_row: int
+    node_id: NodeId
+
+
+@dataclass(kw_only=True, frozen=True)
 class ProgressStalledAlert:
     # A watched function, such as the crawl on amuled's kad, without progress for that long.
     function: WatchedFunction
@@ -309,6 +324,8 @@ type Event = (
     | CrawlerFunctionLost
     | WorksStillFailing
     | WorksHealthyAgain
+    | WorkBugsAlert
+    | WorkBugsAlertEnded
     | ProgressStalledAlert
     | ProgressStalledAlertEnded
     | SourceFirstUseful

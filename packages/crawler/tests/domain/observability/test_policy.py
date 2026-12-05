@@ -318,6 +318,22 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="client amuled: every work healthy again"),
     ),
     (
+        ev.WorkBugsAlert(work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID),
+        _relayed(
+            Severity.WARNING,
+            message="search 'keroro' amuled ed2k: a bug at each of its last 3 turns",
+            detail="cause: a bug in p2pwatch, its trace in the log",
+        ),
+    ),
+    (
+        ev.WorkBugsAlertEnded(
+            work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
+        ),
+        _relayed(
+            Severity.INFO, message="search 'keroro' amuled ed2k: 3 turns in a row without a bug"
+        ),
+    ),
+    (
         ev.ProgressStalledAlert(
             function=_AMULED_KAD_CRAWL, stalled_for_seconds=900.0, node_id=_NODE_ID
         ),
