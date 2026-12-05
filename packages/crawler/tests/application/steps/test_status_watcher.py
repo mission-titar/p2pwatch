@@ -47,6 +47,7 @@ _DOWN = make_unreachable()
 _NODE_ID = NodeId("titar-node-1")
 _AMULED = ClientName("amuled")
 _CHANNELS = (Channel("ed2k"), Channel("kad"))
+_A_MINUTE = timedelta(minutes=1)
 
 
 class _Observability:
@@ -94,6 +95,7 @@ def _status_watcher(
     observability: _Observability,
     status_reading_writer: StatusReadingWriter | None = None,
     channels: Sequence[Channel] = _CHANNELS,
+    status_interval: timedelta = _A_MINUTE,
 ) -> StatusWatcher:
     return StatusWatcher(
         client_name=client_name,
@@ -103,11 +105,19 @@ def _status_watcher(
         observability_dispatcher=observability.dispatcher,
         status_reading_writer=status_reading_writer or FakeStatusReadingStore((client_name,)),
         node_health=observability.node_health,
-        client_dependency=client_dependency(client_name, node_id=_NODE_ID),
+        client_dependency=client_dependency(
+            client_name, status_interval=status_interval, node_id=_NODE_ID
+        ),
         channel_dependencies={
-            channel: channel_dependency(client_name=client_name, channel=channel, node_id=_NODE_ID)
+            channel: channel_dependency(
+                client_name=client_name,
+                channel=channel,
+                status_interval=status_interval,
+                node_id=_NODE_ID,
+            )
             for channel in channels
         },
+        status_interval=status_interval,
     )
 
 
@@ -121,6 +131,7 @@ async def _run(
     *readings: _Reading,
     client: ClientName = _AMULED,
     channels: Sequence[Channel] = _CHANNELS,
+    status_interval: timedelta = _A_MINUTE,
 ) -> _Observability:
     fake_time = FakeTime()
     observability = _Observability(fake_time)
@@ -130,6 +141,7 @@ async def _run(
         fake_time=fake_time,
         observability=observability,
         channels=channels,
+        status_interval=status_interval,
     )
     await _take_turns(watcher, turns=len(readings))
     return observability
@@ -236,6 +248,14 @@ async def test_unreachable_alerts_at_two_minutes_and_ends_at_the_third_answer() 
     assert unreachable_lines == [
         LoggedLine(level="warning", message="client amuled, unreachable: healthy to failing"),
         LoggedLine(level="info", message="client amuled, unreachable: failing to healthy"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_status_interval_of_2_s_reads_every_2_s_and_alerts_unreachable_for_4_s() -> None:
+    observability = await _run(_DOWN, _DOWN, _DOWN, status_interval=timedelta(seconds=2))
+    assert observability.notifications == [
+        (4.0, _warning("amuled unreachable for 4 s", detail=_NO_SEARCH_NO_DOWNLOAD))
     ]
 
 
@@ -444,8 +464,9 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
         observability_dispatcher=observability.dispatcher,
         status_reading_writer=FakeStatusReadingStore((_AMULED,)),
         node_health=observability.node_health,
-        client_dependency=client_dependency(_AMULED, node_id=_NODE_ID),
+        client_dependency=client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=_NODE_ID),
         channel_dependencies={},
+        status_interval=_A_MINUTE,
     )
     run_state, logger = FakeRunStateStore(), FakeLogger()
     virtual_loop.call_later(4 * 60.0 + 1.0, run_state.set_shutdown_requested)

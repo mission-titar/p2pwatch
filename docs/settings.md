@@ -126,19 +126,60 @@ Une valeur nulle, négative, infinie, `.nan` ou supérieure à un jour (`86400`)
 démarrage, avec un message qui nomme la clé ([Les bornes des durées](#les-bornes-des-durées)). La valeur est lue au démarrage : relancez le crawler
 après l'avoir changée.
 
+## La fréquence de lecture du statut d'aMule
+
+`health.client_status_interval_seconds` (`60` par défaut, soit une minute) règle tous les combien le
+crawler lit le statut d'amuled : s'il répond, et si chacun de ses canaux est sur son réseau.
+L'intervalle sépare la fin d'une lecture du début de la suivante.
+
+Les alertes de ces lectures se comptent en lectures : amuled injoignable alerte à sa troisième
+lecture sans réponse, deux intervalles après la première (2 minutes par défaut), un canal hors de son
+réseau à sa sixième, cinq intervalles après (5 minutes). Une durée de moins d'une minute, ou qui ne
+tombe pas sur une minute entière, s'écrit en secondes : `amuled unreachable for 4 s` à `2`. Le même
+intervalle rythme le regard qui cherche
+[une fonction sans progrès](#le-délai-de-lalerte-sans-progrès), et le catalogue web tient une
+lecture pour à jour pendant deux intervalles. Plus court, une panne d'amuled alerte plus tôt, mais le
+crawler interroge amuleapi d'autant plus souvent.
+
+Une valeur nulle, négative, infinie, `.nan` ou supérieure à un jour (`86400`) est refusée au
+démarrage, avec un message qui nomme la clé ([Les bornes des durées](#les-bornes-des-durées)). La
+valeur est lue au démarrage : relancez le crawler après l'avoir changée.
+
+## Le délai de l'alerte sans progrès
+
+`health.no_progress_alert_after_seconds` (`900` par défaut, soit 15 minutes) règle au bout de combien
+de secondes sans progrès les recherches d'un canal, ou les téléchargements d'un client, alertent :
+`search stalled on amuled kad for 15 min`.
+
+Le délai doit valoir au moins deux fois l'attente la plus longue du backoff des recherches,
+`search.backoff.cap_seconds` x (1 + `search.backoff.jitter_ratio`) : `780` avec le `crawler.yml`
+livré (2 x 300 x 1,3). En dessous, un canal dont le réseau refuse deux recherches de suite
+attendrait entre elles plus longtemps que le délai, et alerterait sans panne : le crawler refuse
+alors de démarrer, en nommant la clé. Pour un délai plus court, baissez d'abord
+`search.backoff.cap_seconds`. De même, `download.poll_interval_seconds` doit rester sous le tiers du
+délai (sous `300` par défaut), pour qu'un tour de téléchargement sain ne passe jamais pour un arrêt.
+
+Une valeur nulle, négative, infinie, `.nan` ou supérieure à un jour (`86400`) est refusée au
+démarrage, avec un message qui nomme la clé ([Les bornes des durées](#les-bornes-des-durées)). La
+valeur est lue au démarrage : relancez le crawler après l'avoir changée.
+
 ## Les bornes des durées
 
 Chaque durée de `crawler.yml` est un nombre de secondes strictement positif et fini, et borné : un
-jour pour un délai, 30 jours pour une absence. Au-delà, le crawler refuse de démarrer, avec un
-message qui nomme la clé et sa borne.
+jour pour un délai, 30 jours pour une absence, 25 secondes pour l'arrêt propre (au-delà, le
+`stop_grace_period` de 30 secondes de `compose.yml` tue le crawler avant la fin de sa fermeture).
+Deux durées sont en plus bornées par une autre clé. Au-delà, le crawler refuse de démarrer, avec un
+message qui nomme la clé et sa borne, chaque clé fautive listée d'un coup.
 
 | Clé | Borne |
 |---|---|
-| `shutdown_deadline_seconds` | 1 jour (`86400`) |
+| `shutdown_deadline_seconds` | 25 secondes (`25`) |
 | `search.backoff.base_seconds`, `search.backoff.cap_seconds` | 1 jour (`86400`) |
 | `observability.notification_timeout_seconds` | 1 jour (`86400`) |
-| `download.poll_interval_seconds` | 1 jour (`86400`) |
+| `download.poll_interval_seconds` | sous le tiers de `health.no_progress_alert_after_seconds` (`300` par défaut) |
 | `download.sources_interval_seconds` | 1 jour (`86400`) |
 | `webui.source_period_gap_seconds` | 1 jour (`86400`) |
+| `health.client_status_interval_seconds` | 1 jour (`86400`) |
+| `health.no_progress_alert_after_seconds` | 1 jour (`86400`), et au moins 2 x `search.backoff.cap_seconds` x (1 + `search.backoff.jitter_ratio`) |
 | `download.lost_after_seconds` | 30 jours (`2592000`) |
 | `download.reappeared_after_seconds` | 30 jours (`2592000`) |

@@ -44,7 +44,9 @@ class _AmuleHealth:
         self.observability = ObservabilityOverFakes()
         self.open_alerts = InMemoryOpenAlertStore()
         self.time = FakeTime()
-        self.amule = client_dependency(ClientName("amuled"), node_id=_NODE_ID)
+        self.amule = client_dependency(
+            ClientName("amuled"), status_interval=timedelta(minutes=1), node_id=_NODE_ID
+        )
         self.node_health = NodeHealth(
             logger=self.logger,
             observability_dispatcher=self.observability.dispatcher,

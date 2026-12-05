@@ -21,7 +21,6 @@ from p2pwatch.domain.status_reading import (
     CLIENT_UNREACHABLE,
     PASSWORD_REFUSED,
     SEARCHES_FAILED,
-    STATUS_PERIOD,
     ChannelStatus,
     ClientStatus,
     channel_dependency,
@@ -33,6 +32,8 @@ from tests.support.domain.value_bounds import NOT_WELL_FORMED_TEXTS, WELL_FORMED
 _AMULED = ClientName("amuled")
 _KAD = Channel("kad")
 _NODE_ID = NodeId("titar-node-1")
+_A_MINUTE = timedelta(minutes=1)
+_TWO_SECONDS = timedelta(seconds=2)
 
 
 def _alert_of(dependency: ExternalDependency, *, rule: HealthRule) -> HealthAlert:
@@ -42,13 +43,14 @@ def _alert_of(dependency: ExternalDependency, *, rule: HealthRule) -> HealthAler
     return failing.alert
 
 
-def test_a_reading_stays_fresh_for_two_status_periods() -> None:
-    assert is_reading_fresh(timedelta(0))
-    assert is_reading_fresh(2 * STATUS_PERIOD)
+def test_a_reading_stays_fresh_for_two_status_intervals() -> None:
+    assert is_reading_fresh(timedelta(0), status_interval=_TWO_SECONDS)
+    assert is_reading_fresh(timedelta(seconds=4), status_interval=_TWO_SECONDS)
 
 
-def test_a_reading_older_than_two_status_periods_is_not_fresh() -> None:
-    assert not is_reading_fresh(2 * STATUS_PERIOD + timedelta(microseconds=1))
+def test_a_reading_older_than_two_status_intervals_is_not_fresh() -> None:
+    age = timedelta(seconds=4, microseconds=1)
+    assert not is_reading_fresh(age, status_interval=_TWO_SECONDS)
 
 
 def test_a_client_status_is_frozen_and_holds_its_channels() -> None:
@@ -74,14 +76,14 @@ def test_a_client_status_holds_a_valid_non_ascii_version_or_none(version: str | 
 
 
 def test_the_client_s_dependency_is_named_after_it_and_fails_at_3_unanswered_readings() -> None:
-    client = client_dependency(_AMULED, node_id=_NODE_ID)
+    client = client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=_NODE_ID)
     assert (client.name, client.client_name, client.channel) == ("client amuled", "amuled", None)
     transitions = [client.record(rule=CLIENT_UNREACHABLE, detected=True) for _ in range(3)]
     assert [t and t.current for t in transitions] == [None, None, HealthState.FAILING]
 
 
 def test_the_client_fails_at_one_refused_password_and_heals_at_the_first_answer() -> None:
-    client = client_dependency(_AMULED, node_id=_NODE_ID)
+    client = client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=_NODE_ID)
 
     refused = client.record(rule=PASSWORD_REFUSED, detected=True)
     answered = client.record(rule=PASSWORD_REFUSED, detected=False)
@@ -93,14 +95,18 @@ def test_the_client_fails_at_one_refused_password_and_heals_at_the_first_answer(
 
 
 def test_a_channel_s_dependency_is_named_after_it_and_holds_the_not_connected_rule() -> None:
-    kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
+    kad = channel_dependency(
+        client_name=_AMULED, channel=_KAD, status_interval=_A_MINUTE, node_id=_NODE_ID
+    )
     assert (kad.name, kad.client_name, kad.channel) == ("channel amuled kad", "amuled", "kad")
     # A rule the dependency lacks would raise at its first record.
     assert kad.record(rule=CHANNEL_NOT_CONNECTED, detected=True) is None
 
 
 def test_a_channel_s_searches_fail_at_3_refused_in_a_row_and_heal_at_3_that_ran() -> None:
-    kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
+    kad = channel_dependency(
+        client_name=_AMULED, channel=_KAD, status_interval=_A_MINUTE, node_id=_NODE_ID
+    )
 
     refused = [kad.record(rule=SEARCHES_FAILED, detected=True) for _ in range(3)]
     ran = [kad.record(rule=SEARCHES_FAILED, detected=False) for _ in range(3)]
@@ -109,29 +115,31 @@ def test_a_channel_s_searches_fail_at_3_refused_in_a_row_and_heal_at_3_that_ran(
     assert [t and t.current for t in ran] == [None, None, HealthState.HEALTHY]
 
 
-def test_the_client_unreachable_alerts_at_2_min_and_ends_once_reachable_again() -> None:
-    client = client_dependency(_AMULED, node_id=_NODE_ID)
+def test_the_client_unreachable_alerts_two_intervals_after_its_first_unanswered_reading() -> None:
+    client = client_dependency(_AMULED, status_interval=_TWO_SECONDS, node_id=_NODE_ID)
     assert _alert_of(client, rule=CLIENT_UNREACHABLE) == HealthAlert(
         when_failing=ClientUnreachableAlert(
-            client_name=_AMULED, unreachable_for_seconds=120.0, node_id=_NODE_ID
+            client_name=_AMULED, unreachable_for_seconds=4.0, node_id=_NODE_ID
         ),
         when_healthy_again=ClientUnreachableAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
     )
 
 
 def test_a_refused_password_alerts_at_once_and_ends_once_accepted_again() -> None:
-    client = client_dependency(_AMULED, node_id=_NODE_ID)
+    client = client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=_NODE_ID)
     assert _alert_of(client, rule=PASSWORD_REFUSED) == HealthAlert(
         when_failing=ClientPasswordRefusedAlert(client_name=_AMULED, node_id=_NODE_ID),
         when_healthy_again=ClientPasswordRefusedAlertEnded(client_name=_AMULED, node_id=_NODE_ID),
     )
 
 
-def test_a_channel_off_its_network_alerts_at_5_min_and_ends_once_back_on_it() -> None:
-    kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
+def test_a_channel_off_its_network_alerts_five_intervals_after_its_first_reading_off_it() -> None:
+    kad = channel_dependency(
+        client_name=_AMULED, channel=_KAD, status_interval=_TWO_SECONDS, node_id=_NODE_ID
+    )
     assert _alert_of(kad, rule=CHANNEL_NOT_CONNECTED) == HealthAlert(
         when_failing=ChannelNotConnectedAlert(
-            client_name=_AMULED, channel=_KAD, degraded_for_seconds=300.0, node_id=_NODE_ID
+            client_name=_AMULED, channel=_KAD, degraded_for_seconds=10.0, node_id=_NODE_ID
         ),
         when_healthy_again=ChannelNotConnectedAlertEnded(
             client_name=_AMULED, channel=_KAD, node_id=_NODE_ID
@@ -140,7 +148,9 @@ def test_a_channel_off_its_network_alerts_at_5_min_and_ends_once_back_on_it() ->
 
 
 def test_a_channel_s_searches_refused_alert_at_the_third_and_end_once_accepted_again() -> None:
-    kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
+    kad = channel_dependency(
+        client_name=_AMULED, channel=_KAD, status_interval=_A_MINUTE, node_id=_NODE_ID
+    )
     assert _alert_of(kad, rule=SEARCHES_FAILED) == HealthAlert(
         when_failing=ChannelSearchesFailedAlert(
             client_name=_AMULED, channel=_KAD, node_id=_NODE_ID

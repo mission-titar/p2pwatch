@@ -1,4 +1,4 @@
-"""A client's status, read every period: a reading stays fresh for two periods."""
+"""A client's status, read every interval: a reading stays fresh for two intervals."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -19,19 +19,11 @@ from p2pwatch.domain.observability.events import (
 )
 from p2pwatch.domain.value_bounds import require_well_formed_text
 
-STATUS_PERIOD = timedelta(minutes=1)
-READING_FRESH_FOR = 2 * STATUS_PERIOD
-
-
 _UNANSWERED_IN_A_ROW = 3
 CLIENT_UNREACHABLE = HealthRule(name="unreachable", in_a_row=_UNANSWERED_IN_A_ROW)
-# The readings come a minute apart, so the third unanswered one comes 2 minutes after the first.
-UNREACHABLE_ALERT_AFTER = (_UNANSWERED_IN_A_ROW - 1) * STATUS_PERIOD
 
 _CHANNEL_DETECTED_IN_A_ROW = 6
 CHANNEL_NOT_CONNECTED = HealthRule(name="not connected", in_a_row=_CHANNEL_DETECTED_IN_A_ROW)
-# A channel's sixth reading in a row comes 5 minutes after the first.
-CHANNEL_ALERT_AFTER = (_CHANNEL_DETECTED_IN_A_ROW - 1) * STATUS_PERIOD
 
 # No wait repairs a password: one refusal tells it, one answered reading ends it.
 PASSWORD_REFUSED = HealthRule(name="password refused", in_a_row=1)
@@ -40,10 +32,14 @@ PASSWORD_REFUSED = HealthRule(name="password refused", in_a_row=1)
 SEARCHES_FAILED = HealthRule(name="searches failed", in_a_row=3)
 
 
-def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDependency:
+def client_dependency(
+    client_name: ClientName, *, status_interval: timedelta, node_id: NodeId
+) -> ExternalDependency:
     """The client, judged by whether its API answers and accepts our password: "client
-    amuled"."""
+    amuled", unreachable for 2 min at a reading a minute."""
     name = f"client {client_name}"
+    # The third unanswered reading comes two intervals after the first.
+    unreachable_for = (_UNANSWERED_IN_A_ROW - 1) * status_interval
     return ExternalDependency(
         name=name,
         client_name=client_name,
@@ -51,7 +47,7 @@ def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDe
             CLIENT_UNREACHABLE: HealthAlert(
                 when_failing=ClientUnreachableAlert(
                     client_name=client_name,
-                    unreachable_for_seconds=UNREACHABLE_ALERT_AFTER.total_seconds(),
+                    unreachable_for_seconds=unreachable_for.total_seconds(),
                     node_id=node_id,
                 ),
                 when_healthy_again=ClientUnreachableAlertEnded(
@@ -69,11 +65,13 @@ def client_dependency(client_name: ClientName, *, node_id: NodeId) -> ExternalDe
 
 
 def channel_dependency(
-    *, client_name: ClientName, channel: Channel, node_id: NodeId
+    *, client_name: ClientName, channel: Channel, status_interval: timedelta, node_id: NodeId
 ) -> ExternalDependency:
     """One of the client's channels, judged by whether it is connected and whether the network
-    refuses its searches: "channel amuled kad"."""
+    refuses its searches: "channel amuled kad", off its network for 5 min at a reading a minute."""
     name = f"channel {client_name} {channel}"
+    # Its sixth reading in a row comes five intervals after the first.
+    off_for = (_CHANNEL_DETECTED_IN_A_ROW - 1) * status_interval
     return ExternalDependency(
         name=name,
         client_name=client_name,
@@ -83,7 +81,7 @@ def channel_dependency(
                 when_failing=ChannelNotConnectedAlert(
                     client_name=client_name,
                     channel=channel,
-                    degraded_for_seconds=CHANNEL_ALERT_AFTER.total_seconds(),
+                    degraded_for_seconds=off_for.total_seconds(),
                     node_id=node_id,
                 ),
                 when_healthy_again=ChannelNotConnectedAlertEnded(
@@ -102,9 +100,10 @@ def channel_dependency(
     )
 
 
-def is_reading_fresh(age: timedelta) -> bool:
-    """Whether a reading this old still shows the client's status; its age is monotonic."""
-    return age <= READING_FRESH_FOR
+def is_reading_fresh(age: timedelta, *, status_interval: timedelta) -> bool:
+    """Whether a reading this old still shows the client's status, for two intervals; its age is
+    monotonic."""
+    return age <= 2 * status_interval
 
 
 @dataclass(kw_only=True, frozen=True)
