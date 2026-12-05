@@ -1,4 +1,4 @@
-"""Alerts open as the tests set them: an outage's, and an object's left unrepaired."""
+"""Alerts open as the tests set them: an outage's, and a work's bugs."""
 
 from datetime import UTC, datetime
 
@@ -8,8 +8,8 @@ from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.observability.events import (
     ClientUnreachableAlert,
     ClientUnreachableAlertEnded,
-    WorksHealthyAgain,
-    WorksStillFailing,
+    WorkBugsAlert,
+    WorkBugsAlertEnded,
 )
 
 _NODE_ID = NodeId("n1")
@@ -24,12 +24,12 @@ UNREACHABLE = OpenAlert(
     ),
     opened_at=datetime(2026, 6, 12, 14, 2, tzinfo=UTC),
 )
-UNREPAIRED = OpenAlert(
+WORK_BUGS = OpenAlert(
     alert=HealthAlert(
-        when_failing=WorksStillFailing(
-            object_name="client amuled", works=("status reading",), rebuilds=3, node_id=_NODE_ID
+        when_failing=WorkBugsAlert(work_name="status reading amuled", in_a_row=3, node_id=_NODE_ID),
+        when_healthy_again=WorkBugsAlertEnded(
+            work_name="status reading amuled", in_a_row=3, node_id=_NODE_ID
         ),
-        when_healthy_again=WorksHealthyAgain(object_name="client amuled", node_id=_NODE_ID),
     ),
     opened_at=datetime(2026, 6, 12, 14, 17, 30, tzinfo=UTC),
 )

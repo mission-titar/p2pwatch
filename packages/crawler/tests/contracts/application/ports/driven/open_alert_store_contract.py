@@ -7,7 +7,7 @@ import pytest
 
 from p2pwatch.application.ports.driven.open_alert_reader import OpenAlertReader
 from p2pwatch.application.ports.driven.open_alert_writer import OpenAlertWriter
-from tests.support.domain.health_alerts import UNREACHABLE, UNREPAIRED
+from tests.support.domain.health_alerts import UNREACHABLE, WORK_BUGS
 
 
 class OpenAlertStoreContract(ABC):
@@ -27,15 +27,15 @@ class OpenAlertStoreContract(ABC):
     def test_the_alerts_set_are_read_in_their_order(
         self, *, writer: OpenAlertWriter, reader: OpenAlertReader
     ) -> None:
-        writer.set_open_alerts((UNREACHABLE, UNREPAIRED))
-        assert reader.read_open_alerts() == (UNREACHABLE, UNREPAIRED)
+        writer.set_open_alerts((UNREACHABLE, WORK_BUGS))
+        assert reader.read_open_alerts() == (UNREACHABLE, WORK_BUGS)
 
     def test_a_set_replaces_the_alerts_set_before(
         self, *, writer: OpenAlertWriter, reader: OpenAlertReader
     ) -> None:
-        writer.set_open_alerts((UNREACHABLE, UNREPAIRED))
-        writer.set_open_alerts((UNREPAIRED,))
-        assert reader.read_open_alerts() == (UNREPAIRED,)
+        writer.set_open_alerts((UNREACHABLE, WORK_BUGS))
+        writer.set_open_alerts((WORK_BUGS,))
+        assert reader.read_open_alerts() == (WORK_BUGS,)
 
     def test_the_alerts_set_are_read_from_another_thread(
         self, *, writer: OpenAlertWriter, reader: OpenAlertReader

@@ -4,8 +4,8 @@ whoever asks for it; the shutdown's bound is armed before the works are cancelle
 A turn that raises fails alone: an expected error is one warning line, any other exception is a
 bug, logged with its trace, and its work's next turn comes at least 60 s later. A turn still
 running at its work's time limit is cut, and counts as a bug of its work, three in a row
-opening its alert, which three turns in a row without a bug end, and rebuilding its object, a
-work of its list never rebuilt. The timed tests share one simulated time, on the virtual-time loop.
+opening its alert, which three turns in a row without a bug end, every other work going on. The
+timed tests share one simulated time, on the virtual-time loop.
 """
 
 import asyncio
@@ -37,7 +37,6 @@ from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonoto
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
-from tests.fakes.composition.fake_restartable_builder import FakeRestartableBuilder
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, VirtualLoop
 
@@ -197,31 +196,23 @@ def _supervised(*works: Work, time_limit: timedelta = _DAY) -> list[SupervisedWo
     return [SupervisedWork(work=work, time_limit=time_limit) for work in works]
 
 
-def _supervisor(run_state: FakeRunStateStore) -> Supervisor:
-    """A supervisor for the tests where no turn meets a bug or its time limit: its clock's sleep
-    never ends."""
-    return Supervisor(
-        works=(),
+async def _supervise(
+    run_state: FakeRunStateStore,
+    /,
+    *works: SupervisedWork,
+    arm_shutdown_bound: ShutdownBoundArmer = lambda: None,
+) -> None:
+    """Takes the turns of ``works`` until the shutdown is requested through ``run_state``, in the
+    tests where no turn meets a bug or its time limit: the clock's sleep never ends."""
+    supervisor = Supervisor(
+        works=works,
         run_state_reader=run_state,
         monotonic_clock=FakeBlockingMonotonicClock(),
         node_health=build_node_health(),
         node_id=NodeId("n1"),
         logger=FakeLogger(),
     )
-
-
-async def _supervise(
-    supervisor: Supervisor,
-    /,
-    *works: SupervisedWork,
-    arm_shutdown_bound: ShutdownBoundArmer = lambda: None,
-) -> FakeRestartableBuilder:
-    """Takes the turns of ``works``, those of one object ``supervisor`` built first, until the
-    shutdown is requested; returns that object's builder."""
-    builder = FakeRestartableBuilder(works_over=lambda _state: works)
-    await supervisor.build_first(builder)
     await supervisor.supervise(arm_shutdown_bound=arm_shutdown_bound)
-    return builder
 
 
 def _supervise_until(
@@ -230,34 +221,33 @@ def _supervise_until(
     seconds: float,
     logger: FakeLogger | None = None,
     time_limit: timedelta = _DAY,
-) -> FakeRestartableBuilder:
-    """Takes the turns of ``works`` on ``loop``, each a work alone with ``time_limit``, the works
-    of one object, until the shutdown requested at ``seconds``; returns that object's builder."""
+    node_health: NodeHealth | None = None,
+) -> None:
+    """Takes the turns of ``works`` on ``loop``, each a work alone with ``time_limit``, until the
+    shutdown requested at ``seconds``, their alerts opened through ``node_health``."""
     run_state = FakeRunStateStore()
     loop.call_later(seconds, run_state.set_shutdown_requested)
     supervisor = Supervisor(
-        works=(),
+        works=[
+            work
+            if isinstance(work, SupervisedWork)
+            else _supervised(work, time_limit=time_limit)[0]
+            for work in works
+        ],
         run_state_reader=run_state,
         monotonic_clock=FakeLoopMonotonicClock(loop),
-        node_health=build_node_health(),
+        node_health=node_health or build_node_health(),
         node_id=NodeId("n1"),
         logger=logger or FakeLogger(),
     )
-    supervised = [
-        work if isinstance(work, SupervisedWork) else _supervised(work, time_limit=time_limit)[0]
-        for work in works
-    ]
-    return loop.run_until_complete(_supervise(supervisor, *supervised))
+    loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
 
 
 @pytest.mark.asyncio
 async def test_each_turn_comes_after_its_wait_the_first_included() -> None:
     work = _CountedWork(turns=2)
 
-    await asyncio.wait_for(
-        _supervise(_supervisor(work.run_state), *_supervised(work)),
-        1.0,
-    )
+    await asyncio.wait_for(_supervise(work.run_state, *_supervised(work)), 1.0)
 
     # Its last wait, which never suspends, ends before the supervision cancels it: no turn after.
     assert work.calls == ["wait", "turn", "wait", "turn", "wait"]
@@ -266,7 +256,7 @@ async def test_each_turn_comes_after_its_wait_the_first_included() -> None:
 @pytest.mark.asyncio
 async def test_a_turn_that_never_suspends_still_lets_other_tasks_run_after_it() -> None:
     work = _CountedWork(turns=3)
-    supervision = asyncio.create_task(_supervise(_supervisor(work.run_state), *_supervised(work)))
+    supervision = asyncio.create_task(_supervise(work.run_state, *_supervised(work)))
 
     await asyncio.sleep(0)  # noqa: TID251  # the supervisor starts the work's task
     await asyncio.sleep(0)  # noqa: TID251  # the work takes its first turn, then lets this test run
@@ -275,33 +265,12 @@ async def test_a_turn_that_never_suspends_still_lets_other_tasks_run_after_it() 
     await asyncio.wait_for(supervision, 1.0)
 
 
-def test_it_takes_the_turns_of_the_works_of_its_list_and_of_each_object_it_built_first(
-    virtual_loop: VirtualLoop,
-) -> None:
+def test_it_takes_the_turns_of_each_work_of_its_list(virtual_loop: VirtualLoop) -> None:
     watch = _TimedWork("webui thread watch", wait_seconds=10.0)
     search = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
     sending = _TimedWork("notification sending discord community", wait_seconds=10.0)
-    builders = [
-        FakeRestartableBuilder("client amuled", works_over=lambda _state: _supervised(search)),
-        FakeRestartableBuilder("notifier", works_over=lambda _state: _supervised(sending)),
-    ]
-    run_state = FakeRunStateStore()
-    virtual_loop.call_later(35.0, run_state.set_shutdown_requested)
-    supervisor = Supervisor(
-        works=_supervised(watch),
-        run_state_reader=run_state,
-        monotonic_clock=FakeLoopMonotonicClock(virtual_loop),
-        node_health=build_node_health(),
-        node_id=NodeId("n1"),
-        logger=FakeLogger(),
-    )
 
-    async def build_each_then_supervise() -> None:
-        for builder in builders:
-            await supervisor.build_first(builder)
-        await supervisor.supervise(arm_shutdown_bound=lambda: None)
-
-    virtual_loop.run_until_complete(build_each_then_supervise())
+    _supervise_until(virtual_loop, watch, search, sending, seconds=35.0)
 
     assert watch.turns == search.turns == sending.turns == [10.0, 20.0, 30.0]
 
@@ -359,7 +328,6 @@ def test_two_turns_of_a_work_meeting_a_bug_at_once_are_never_closer_than_60_s(
 
     _supervise_until(virtual_loop, broken, seconds=2.0 + 2 * _AFTER_A_BUG)
 
-    # Its third bug in a row rebuilds its object, whose works take their first turn afresh.
     assert broken.turns[:3] == [1.0, 1.0 + _AFTER_A_BUG, 1.0 + 2 * _AFTER_A_BUG]
 
 
@@ -390,37 +358,6 @@ def test_a_turn_still_running_at_its_time_limit_is_cut_as_a_bug_and_its_work_goe
     assert hung.cut_at == [30.0, 30.0 + _AFTER_A_BUG + 30.0, stop_at]
     cut_line = LoggedLine(level="error", message="hung work: past its time limit of 30 s")
     assert logger.lines == [cut_line, cut_line]
-
-
-def _supervise_apart_until(
-    loop: VirtualLoop,
-    *works: Work,
-    seconds: float,
-    node_health: NodeHealth,
-    logger: FakeLogger | None = None,
-) -> None:
-    """Takes the turns of ``works`` on ``loop`` until the shutdown requested at ``seconds``, each
-    over an object of its own, which no other work's bugs rebuild, its alerts opened through
-    ``node_health``."""
-    run_state = FakeRunStateStore()
-    loop.call_later(seconds, run_state.set_shutdown_requested)
-    supervisor = Supervisor(
-        works=(),
-        run_state_reader=run_state,
-        monotonic_clock=FakeLoopMonotonicClock(loop),
-        node_health=node_health,
-        node_id=NodeId("n1"),
-        logger=logger or FakeLogger(),
-    )
-
-    async def build_each_then_supervise() -> None:
-        for work in works:
-            own = _supervised(work)
-            builder = FakeRestartableBuilder(str(work), works_over=lambda _state, own=own: own)
-            await supervisor.build_first(builder)
-        await supervisor.supervise(arm_shutdown_bound=lambda: None)
-
-    loop.run_until_complete(build_each_then_supervise())
 
 
 def _bugs_alert(work_name: str) -> HealthAlert:
@@ -454,17 +391,41 @@ def test_a_work_meeting_a_bug_at_three_turns_in_a_row_opens_its_alert_the_others
     broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
 
-    _supervise_apart_until(
+    _supervise_until(
         virtual_loop,
         broken,
         searching,
-        seconds=135.0,
+        seconds=185.0,
         node_health=_health_keeping(open_alerts, loop=virtual_loop),
     )
 
+    # Its third bug, at 130 s, stops no work: the other's turns go on every 10 s.
     assert broken.turns == [10.0, 70.0, 130.0]
-    assert searching.turns == [10.0 * turn for turn in range(1, 14)]
+    assert searching.turns == [10.0 * turn for turn in range(1, 19)]
     assert _opened(open_alerts) == [(_bugs_alert("search 'keroro' amuled ed2k"), 130.0)]
+
+
+def test_a_work_meeting_a_bug_at_every_turn_for_an_hour_keeps_its_one_alert_open_all_along(
+    virtual_loop: VirtualLoop,
+) -> None:
+    open_alerts = InMemoryOpenAlertStore()
+    bug = KeyError("results")
+    broken = _TimedWork(
+        "search 'keroro' amuled ed2k", wait_seconds=10.0, errors=itertools.repeat(bug)
+    )
+    searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
+
+    _supervise_until(
+        virtual_loop,
+        broken,
+        searching,
+        seconds=3605.0,
+        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+    )
+
+    assert _opened(open_alerts) == [(_bugs_alert("search 'keroro' amuled ed2k"), 130.0)]
+    assert broken.turns == [10.0 + 60.0 * turn for turn in range(60)]
+    assert searching.turns == [10.0 * turn for turn in range(1, 361)]
 
 
 def _open_at(
@@ -486,42 +447,18 @@ def test_the_alert_of_a_work_s_bugs_ends_at_its_third_turn_in_a_row_without_a_bu
 ) -> None:
     open_alerts = InMemoryOpenAlertStore()
     broken = _TimedWork("status reading amuled", wait_seconds=10.0, errors=[KeyError("ed2k")] * 3)
-    held = _open_at(virtual_loop, 215.0, 225.0, open_alerts=open_alerts)
+    held = _open_at(virtual_loop, 205.0, 215.0, open_alerts=open_alerts)
 
-    _supervise_apart_until(
+    _supervise_until(
         virtual_loop,
         broken,
-        seconds=230.0,
+        seconds=225.0,
         node_health=_health_keeping(open_alerts, loop=virtual_loop),
     )
 
-    # Its third bug, at 130 s, rebuilds its object a minute later: its next turns at 200 s on.
-    assert broken.turns == [10.0, 70.0, 130.0, 200.0, 210.0, 220.0]
+    # Its third bug, at 130 s, opens its alert; its turns at 190, 200 and 210 s, each without one.
+    assert broken.turns == [10.0, 70.0, 130.0, 190.0, 200.0, 210.0, 220.0]
     assert held == [[_bugs_alert("status reading amuled")], []]
-
-
-def test_a_work_of_its_list_alerts_on_its_bugs_then_ends_its_alert_never_rebuilt(
-    virtual_loop: VirtualLoop,
-) -> None:
-    open_alerts = InMemoryOpenAlertStore()
-    broken = _TimedWork("webui thread watch", wait_seconds=10.0, errors=[KeyError("webui")] * 3)
-    held = _open_at(virtual_loop, 135.0, 215.0, open_alerts=open_alerts)
-    run_state = FakeRunStateStore()
-    virtual_loop.call_later(220.0, run_state.set_shutdown_requested)
-    supervisor = Supervisor(
-        works=_supervised(broken),
-        run_state_reader=run_state,
-        monotonic_clock=FakeLoopMonotonicClock(virtual_loop),
-        node_health=_health_keeping(open_alerts, loop=virtual_loop),
-        node_id=NodeId("n1"),
-        logger=FakeLogger(),
-    )
-
-    virtual_loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
-
-    # Its third bug, at 130 s, opens its alert; its next turn waits the 60 s after a bug alone.
-    assert broken.turns == [10.0, 70.0, 130.0, 190.0, 200.0, 210.0]
-    assert held == [[_bugs_alert("webui thread watch")], []]
 
 
 def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
@@ -545,7 +482,7 @@ def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
     broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
 
-    _supervise_apart_until(
+    _supervise_until(
         virtual_loop,
         broken,
         searching,
@@ -582,50 +519,66 @@ def test_after_a_turn_that_worked_the_work_waits_its_own_wait_alone_again(
     [(), itertools.repeat(SearchFailedError("amuled refused the search"))],
     ids=["turns that worked", "turns that met an expected error"],
 )
-def test_turns_without_a_bug_rebuild_nothing(
+def test_turns_without_a_bug_open_no_alert(
     virtual_loop: VirtualLoop, *, errors: Iterable[Exception]
 ) -> None:
+    open_alerts = InMemoryOpenAlertStore()
     search = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0, errors=errors)
 
-    client = _supervise_until(virtual_loop, search, seconds=35.0)
+    _supervise_until(
+        virtual_loop,
+        search,
+        seconds=35.0,
+        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+    )
 
     assert search.turns == [10.0, 20.0, 30.0]
-    assert client.rebuilds() == 0
+    assert _opened(open_alerts) == []
 
 
-def test_turns_cut_at_their_time_limit_count_as_bugs_three_in_a_row_rebuilding_their_object(
+def test_turns_cut_at_their_time_limit_count_as_bugs_three_in_a_row_opening_their_alert(
     virtual_loop: VirtualLoop,
 ) -> None:
+    open_alerts = InMemoryOpenAlertStore()
     hung = _HungWork()
     third_cut = 3 * 30.0 + 2 * _AFTER_A_BUG
 
-    client = _supervise_until(
-        virtual_loop, hung, seconds=third_cut + 61.0, time_limit=timedelta(seconds=30)
+    _supervise_until(
+        virtual_loop,
+        hung,
+        seconds=third_cut + 1.0,
+        time_limit=timedelta(seconds=30),
+        node_health=_health_keeping(open_alerts, loop=virtual_loop),
     )
 
-    assert hung.cut_at[:3] == [30.0, 30.0 + _AFTER_A_BUG + 30.0, third_cut]
-    assert client.built_at == [0.0, third_cut + 60.0]  # a minute after the third
+    assert hung.cut_at == [30.0, 30.0 + _AFTER_A_BUG + 30.0, third_cut]
+    assert _opened(open_alerts) == [(_bugs_alert("hung work"), third_cut)]
 
 
-def test_two_works_cut_at_every_turn_between_the_healthy_turns_of_two_others_rebuild_their_object(
+def test_two_works_cut_at_every_turn_between_the_healthy_turns_of_two_others_open_their_alerts(
     virtual_loop: VirtualLoop,
 ) -> None:
+    open_alerts = InMemoryOpenAlertStore()
     status = _TimedWork("status reading amuled", wait_seconds=60.0)
     kad = _TimedWork("search 'keroro' amuled kad", wait_seconds=300.0)
     ed2k = [_HungWork(f"search '{keyword}' amuled ed2k") for keyword in ("keroro", "titar")]
     third_cut = 3 * 2400.0 + 2 * _AFTER_A_BUG
 
-    client = _supervise_until(
+    _supervise_until(
         virtual_loop,
         status,
         kad,
         *_supervised(*ed2k, time_limit=timedelta(seconds=2400)),
-        seconds=third_cut + 61.0,
+        seconds=third_cut + 1.0,
+        node_health=_health_keeping(open_alerts, loop=virtual_loop),
     )
 
     # Each work judged on its own turns: the healthy ones, every minute, hide none of the cuts.
-    assert [search.cut_at[:3] for search in ed2k] == [[2400.0, 4860.0, third_cut]] * 2
-    assert client.built_at == [0.0, third_cut + 60.0]
+    assert [search.cut_at for search in ed2k] == [[2400.0, 4860.0, third_cut]] * 2
+    assert set(_opened(open_alerts)) == {
+        (_bugs_alert(f"search '{keyword}' amuled ed2k"), third_cut)
+        for keyword in ("keroro", "titar")
+    }
 
 
 @pytest.mark.asyncio
@@ -635,7 +588,7 @@ async def test_a_stop_without_a_signal_arms_the_bound_before_cancelling_every_wo
     search, status = _BlockedWork("search", events=events), _BlockedWork("status", events=events)
     supervision = asyncio.create_task(
         _supervise(
-            _supervisor(run_state),
+            run_state,
             *_supervised(search, status),
             arm_shutdown_bound=lambda: events.append("armed"),
         )
@@ -656,7 +609,7 @@ async def test_a_wait_that_raises_escapes_as_an_exception_group_without_arming_t
     status = _BlockedWork("status", events=events)
 
     supervision = _supervise(
-        _supervisor(FakeRunStateStore()),
+        FakeRunStateStore(),
         *_supervised(status, _WorkWhoseWaitRaises()),
         arm_shutdown_bound=lambda: events.append("armed"),
     )
@@ -673,7 +626,7 @@ async def test_a_shutdown_requested_before_the_start_starts_no_turn() -> None:
     run_state.set_shutdown_requested()
     status = _BlockedWork("status", events=[])
 
-    await asyncio.wait_for(_supervise(_supervisor(run_state), *_supervised(status)), 1)
+    await asyncio.wait_for(_supervise(run_state, *_supervised(status)), 1)
 
     assert not status.started.is_set()
 
@@ -682,6 +635,6 @@ async def test_a_shutdown_requested_before_the_start_starts_no_turn() -> None:
 async def test_a_shutdown_requested_during_a_turn_lets_that_work_take_no_further_turn() -> None:
     work = _WorkStoppingTheNode()
 
-    await asyncio.wait_for(_supervise(_supervisor(work.run_state), *_supervised(work)), 1)
+    await asyncio.wait_for(_supervise(work.run_state, *_supervised(work)), 1)
 
     assert work.turns == 1

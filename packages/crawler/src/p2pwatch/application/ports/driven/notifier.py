@@ -12,7 +12,7 @@ class Notifier(ABC):
     @abstractmethod
     def services(self) -> tuple[NotificationService, ...]:
         """Its services, in the order configured: equal from a notifier built anew on the same
-        configuration, so a rebuilt notifier sends to the services the node judges."""
+        configuration, so the shutdown's own notifier sends to the services the node judges."""
 
     @abstractmethod
     async def notify(self, service: NotificationService, *, notification: Notification) -> None:

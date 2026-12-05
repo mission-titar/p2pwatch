@@ -9,8 +9,8 @@ from p2pwatch.domain.watched_function import WatchedFunction
 
 
 class FunctionProgress:
-    """Each watched function's latest progress on the monotonic clock, built once per client so
-    that a client built anew counts on from where the old one left."""
+    """Each watched function's latest progress on the monotonic clock, one per client: its
+    searches and downloads record it, its stall watch reads it."""
 
     def __init__(self, *, monotonic_clock: MonotonicClock) -> None:
         self._monotonic_clock = monotonic_clock
@@ -19,7 +19,7 @@ class FunctionProgress:
 
     def start_watching(self) -> None:
         """Counts the time without progress from now, at the stall watch's first look: the start
-        before it, a reevaluation included, is no stall. A watch built anew keeps the first."""
+        before it, a reevaluation included, is no stall. Each later look keeps the first."""
         if self._watched_since is None:
             self._watched_since = self._monotonic_clock.now()
 

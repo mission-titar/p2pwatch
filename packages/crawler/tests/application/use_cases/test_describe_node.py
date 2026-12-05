@@ -13,7 +13,7 @@ from p2pwatch.domain.node_state import NodeState
 from tests.fakes.adapters.driven.fake_node_state_reader import FakeNodeStateReader
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.domain.health_alerts import UNREACHABLE, UNREPAIRED
+from tests.support.domain.health_alerts import UNREACHABLE, WORK_BUGS
 
 _NODE_STATE = NodeState(
     node_id=NodeId("node-1"),
@@ -40,7 +40,7 @@ async def test_describing_the_node_returns_the_alerts_its_health_keeps_open_sinc
     node_health = build_node_health(open_alert_writer=open_alert_store, wall_clock=fake_time.wall)
     await node_health.open_alert(UNREACHABLE.alert)
     fake_time.advance(timedelta(minutes=15))
-    await node_health.open_alert(UNREPAIRED.alert)
+    await node_health.open_alert(WORK_BUGS.alert)
 
     description = DescribeNode(
         node_state_reader=FakeNodeStateReader(_NODE_STATE), open_alert_reader=open_alert_store
@@ -49,5 +49,5 @@ async def test_describing_the_node_returns_the_alerts_its_health_keeps_open_sinc
     opened_at = datetime(2026, 6, 12, tzinfo=UTC)
     assert description.open_alerts == (
         OpenAlert(alert=UNREACHABLE.alert, opened_at=opened_at),
-        OpenAlert(alert=UNREPAIRED.alert, opened_at=opened_at + timedelta(minutes=15)),
+        OpenAlert(alert=WORK_BUGS.alert, opened_at=opened_at + timedelta(minutes=15)),
     )

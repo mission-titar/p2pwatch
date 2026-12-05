@@ -53,8 +53,6 @@ from p2pwatch.domain.observability.events import (
     TargetTitle,
     WorkBugsAlert,
     WorkBugsAlertEnded,
-    WorksHealthyAgain,
-    WorksStillFailing,
 )
 from p2pwatch.domain.observability.node_metric import (
     ChannelLabels,
@@ -465,22 +463,6 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 message=f"{event.service} takes our notifications again",
                 node_id=event.node_id,
                 skipped_service=event.service,
-            )
-        case WorksStillFailing():
-            own = "its" if len(event.works) == 1 else "their"
-            return _relayed(
-                Severity.WARNING,
-                message=f"{event.object_name}: {', '.join(event.works)} still failing after "
-                f"{event.rebuilds} rebuilds",
-                detail=f"cause: a bug of {own} own, "
-                "or a shared state a crawler restart would renew",
-                node_id=event.node_id,
-            )
-        case WorksHealthyAgain():
-            return _relayed(
-                Severity.INFO,
-                message=f"{event.object_name}: every work healthy again",
-                node_id=event.node_id,
             )
         case WorkBugsAlert():
             return _relayed(

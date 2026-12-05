@@ -1,5 +1,5 @@
-"""The works over the node's aMule client, built anew over each client the node opens, such as
-its status reading and its searches, over parts built once, such as the health of each channel."""
+"""The works over the node's aMule client, such as its status reading and its searches, over its
+parts, such as the health of each channel."""
 
 import sqlite3
 from collections.abc import Sequence
@@ -58,7 +58,7 @@ def works_in_start_order[W](
 
 class DownloadSteps:
     """The download steps that hold no client, such as the tracker and when it would call each
-    download lost: built once, a client built anew finds them as the old one left them."""
+    download lost."""
 
     def __init__(
         self,
@@ -178,7 +178,7 @@ class DownloadSteps:
 
 class AmuleClientWorks:
     """Builds every work over one aMule client, such as its status reading and its searches, on
-    parts built once: a client built anew finds each part's health as the old one left it."""
+    its parts, which the status reading and the searches of one channel share."""
 
     def __init__(
         self,
