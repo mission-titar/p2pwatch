@@ -27,9 +27,11 @@ import asyncio
 import ctypes
 import faulthandler
 import logging
+import sqlite3
 import sys
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from dataclasses import dataclass
 from datetime import timedelta
 from importlib.metadata import version
 from pathlib import Path, PurePath
@@ -62,6 +64,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_scan_reader impo
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_coverage_reader import SqliteCoverageReader
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+    ShutdownCheck,
     SqliteDatabaseOpener,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import SqliteDecisionStore
@@ -94,6 +97,7 @@ from p2pwatch.adapters.driving.webui.app import build_app as build_webui_app
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
+from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.ports.driving.crawler_runner import CrawlerRunner
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
@@ -105,7 +109,10 @@ from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
 from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
+from p2pwatch.application.steps.observability_dispatcher import (
+    EventDispatch,
+    ObservabilityDispatcher,
+)
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS
 from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
 from p2pwatch.application.steps.webui_thread_watch import WebuiThreadWatch
@@ -126,11 +133,13 @@ from p2pwatch.composition.notification_sending import notification_sending
 from p2pwatch.composition.served_webui import serve_webui
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.console_query import ConsoleDatabase
-from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig
-from p2pwatch.domain.identifiers import ClientName, Keyword
+from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig, ObservabilityConfig
+from p2pwatch.domain.health.external_dependency import ExternalDependency
+from p2pwatch.domain.identifiers import ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.matching_read import MatchingExplainer
 from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
+from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 
 _logger = logging.getLogger(__name__)
@@ -210,6 +219,42 @@ def _backoff_policy(config: CrawlerConfig) -> BackoffPolicy:
         factor=backoff.factor,
         jitter_ratio=backoff.jitter_ratio,
     )
+
+
+@dataclass(kw_only=True, frozen=True)
+class _Databases:
+    """``catalog.db`` and ``local.db``, opened and migrated, and their opener, which opens the
+    webui's read connections."""
+
+    opener: SqliteDatabaseOpener
+    catalog: sqlite3.Connection
+    local: sqlite3.Connection
+
+
+@dataclass(kw_only=True, frozen=True)
+class _Observability:
+    """The node's id and what tells how it runs: its events' dispatch, its health, the notifier of
+    its services, and what the webui reads in memory, such as the open alerts."""
+
+    node_id: NodeId
+    dispatch: EventDispatch
+    node_health: NodeHealth
+    outbox: NotificationOutbox
+    notifier: AppriseNotifier
+    service_parts: Mapping[NotificationService, ExternalDependency]
+    node_metric_store: InMemoryNodeMetricStore
+    open_alert_store: InMemoryOpenAlertStore
+    status_reading_store: InMemoryStatusReadingStore
+
+
+@dataclass(kw_only=True, frozen=True)
+class _SupervisedWorks:
+    """Every work the supervisor runs, and what the lifecycle shares with them: the backoff, whose
+    waits it resumes, and the file judge, which judges the catalog again."""
+
+    works: Sequence[SupervisedWork]
+    backoff: BackoffRegistry
+    file_judge: FileJudge
 
 
 class CrawlerComposition(CrawlerRunner):
@@ -381,256 +426,377 @@ class CrawlerComposition(CrawlerRunner):
             PosixProcess(shutdown_requester) as process,
             resource_stack(close_timeout_seconds=CLOSE_TIMEOUT_SECONDS) as stack,
         ):
-            ticker = ThreadingTicker(monotonic_clock)
-            database_opener = SqliteDatabaseOpener(
-                SqlitePreMigrationCopier(
-                    wall_clock,
-                    ticker=ticker,
-                    free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
-                ),
-                ticker=ticker,
-                free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
-                # None: the process's own symbols, the C library's included.
-                memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
-                is_shutdown_requested=process.is_signalled,
-            )
             try:
-                catalog_connection = database_opener.open_catalog(
-                    Path(crawler_config.catalog_db_path)
+                databases = _open_databases(
+                    crawler_config,
+                    stack=stack,
+                    is_shutdown_requested=process.is_signalled,
+                    wall_clock=wall_clock,
+                    monotonic_clock=monotonic_clock,
                 )
-                stack.callback(catalog_connection.close)
-                local_connection = database_opener.open_local(Path(crawler_config.local_db_path))
-                stack.callback(local_connection.close)
             except OpeningInterruptedError as interruption:
                 _print_progress(f"Shutdown requested during the start: {interruption}; exiting.")
                 return
-
-            node_id_store = SqliteNodeIdStore(local_connection)
-            node_id = NodeIdResolver(
-                node_id_reader=node_id_store,
-                node_id_writer=node_id_store,
-                node_id_generator=Uuid4NodeIdGenerator(),
-                wall_clock=wall_clock,
-            ).resolve()
-            observability = crawler_config.observability
-            node_metric_store = InMemoryNodeMetricStore()
-
-            def build_notifier() -> AppriseNotifier:
-                return AppriseNotifier(
-                    tuple((t.url, t.audience, t.node_prefix) for t in observability.notifications),
-                    apprise_factory=apprise.Apprise,
-                )
-
-            notifier = build_notifier()
-            service_parts = notification_service_dependencies(notifier.services(), node_id=node_id)
-            outbox = NotificationOutbox(waker=waker)
-            dispatch = ObservabilityDispatcher(
-                logger=StdlibLogger(ObservabilityDispatcher.__module__),
-                node_metric_writer=node_metric_store,
-                leave_notification=outbox.leave,
-                services=tuple(service_parts),
-            ).dispatch
-            open_alert_store = InMemoryOpenAlertStore()
-            node_health = NodeHealth(
-                logger=StdlibLogger(NodeHealth.__module__),
-                dispatch=dispatch,
-                open_alert_writer=open_alert_store,
-                wall_clock=wall_clock,
+            observability = _observability(
+                databases, crawler_config=crawler_config, waker=waker, wall_clock=wall_clock
             )
-
-            def notification_senders_over(built: AppriseNotifier) -> list[NotificationSender]:
-                return [
-                    NotificationSender(
-                        service=service,
-                        outbox=outbox,
-                        notifier=built,
-                        notification_timeout_seconds=observability.notification_timeout_seconds,
-                        node_health=node_health,
-                        service_dependencies=service_parts,
-                        logger=StdlibLogger(NotificationSender.__module__),
-                    )
-                    for service in service_parts
-                ]
-
-            # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
-            download_config = crawler_config.download
-            observation_store = SqliteObservationStore(catalog_connection)
-            catalog_scan_reader = SqliteCatalogScanReader(catalog_connection)
-            decision_store = SqliteDecisionStore(catalog_connection)
-            backoff_state_store = SqliteBackoffStateStore(local_connection)
             engine = MatchingEngine(
                 config.matcher_config,
                 targets=config.targets,
                 max_filename_length=_MAX_FILENAME_LENGTH,
             )
-            status_reading_store = InMemoryStatusReadingStore((_AMULE_CLIENT_NAME,))
-            # In-process webui (spec §5): own thread + loop, started EARLY (before the daemon client
-            # + startup re-evaluation) so it is up promptly and stays isolated from the crawler's
-            # synchronous work. A thread that ends is relaunched by its watch.
+            webui_watch = await self._serve_webui(
+                observability,
+                config=config,
+                databases=databases,
+                engine=engine,
+                shutdown_requester=shutdown_requester,
+                stack=stack,
+                wall_clock=wall_clock,
+                monotonic_clock=monotonic_clock,
+            )
+            supervised = await self._supervised_works(
+                webui_watch,
+                config=config,
+                databases=databases,
+                observability=observability,
+                engine=engine,
+                stack=stack,
+                waker=waker,
+                wall_clock=wall_clock,
+                monotonic_clock=monotonic_clock,
+            )
+            lifecycle = _lifecycle(
+                supervised,
+                crawler_config=crawler_config,
+                databases=databases,
+                observability=observability,
+                run_state_store=run_state_store,
+                monotonic_clock=monotonic_clock,
+            )
+            await _run_then_close(
+                lifecycle, stack=stack, deadline_seconds=crawler_config.shutdown_deadline_seconds
+            )
 
-            def build_webui_thread() -> UvicornServerThread:
-                return self._webui_thread(
-                    config=config,
-                    status_reading_store=status_reading_store,
-                    node_metric_store=node_metric_store,
-                    open_alert_store=open_alert_store,
-                    shutdown_requester=shutdown_requester,
-                    engine=engine,
+    async def _serve_webui(
+        self,
+        observability: _Observability,
+        *,
+        config: LoadedConfig,
+        databases: _Databases,
+        engine: MatchingEngine,
+        shutdown_requester: RequestShutdown,
+        stack: AsyncExitStack,
+        wall_clock: WallClock,
+        monotonic_clock: MonotonicClock,
+    ) -> SupervisedWork:
+        """Serves the webui on a thread of its own until ``stack`` closes; the work that relaunches
+        that thread once it finds it ended."""
+
+        def build_webui_thread() -> UvicornServerThread:
+            return self._webui_thread(
+                config=config,
+                status_reading_store=observability.status_reading_store,
+                node_metric_store=observability.node_metric_store,
+                open_alert_store=observability.open_alert_store,
+                shutdown_requester=shutdown_requester,
+                engine=engine,
+                wall_clock=wall_clock,
+                monotonic_clock=monotonic_clock,
+                database_opener=databases.opener,
+            )
+
+        webui = await stack.enter_async_context(serve_webui(build_webui_thread))
+        webui_watch = WebuiThreadWatch(
+            thread_alive=webui.is_alive,
+            relaunch=webui.relaunch,
+            monotonic_clock=monotonic_clock,
+        )
+        # A relaunch: the latest thread's join, then a new one's start.
+        relaunch_bound = timedelta(
+            seconds=_WEBUI_JOIN_TIMEOUT_SECONDS + _WEBUI_START_TIMEOUT_SECONDS
+        )
+        return SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN)
+
+    async def _supervised_works(
+        self,
+        webui_watch: SupervisedWork,
+        *,
+        config: LoadedConfig,
+        databases: _Databases,
+        observability: _Observability,
+        engine: MatchingEngine,
+        stack: AsyncExitStack,
+        waker: Waker,
+        wall_clock: WallClock,
+        monotonic_clock: MonotonicClock,
+    ) -> _SupervisedWorks:
+        """``webui_watch``, then the works over the aMule client, which logs in here and out once
+        ``stack`` closes, then a work per notification service."""
+        crawler_config = config.crawler_config
+        # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
+        download_config = crawler_config.download
+        observation_store = SqliteObservationStore(databases.catalog)
+        decision_store = SqliteDecisionStore(databases.catalog)
+        backoff_state_store = SqliteBackoffStateStore(databases.local)
+        backoff = BackoffRegistry(
+            _backoff_policy(crawler_config),
+            wall_clock=wall_clock,
+            monotonic_clock=monotonic_clock,
+            jitter_generator=RandomJitterGenerator(
+                jitter_seed=None
+            ),  # seeded by the system's entropy
+            backoff_state_reader=backoff_state_store,
+        )
+        file_judge = FileJudge(
+            observation_reader=observation_store,
+            decision_writer=decision_store,
+            decision_reader=decision_store,
+            engine=engine,
+            waker=waker,
+            dispatch=observability.dispatch,
+            wall_clock=wall_clock,
+            node_id=observability.node_id,
+        )
+        cataloguer = Cataloguer(
+            observation_writer=observation_store,
+            file_judge=file_judge,
+            dispatch=observability.dispatch,
+            wall_clock=wall_clock,
+            node_id=observability.node_id,
+            logger=StdlibLogger(Cataloguer.__module__),
+        )
+        search_start_store = SqliteSearchStartStore(databases.local)
+        client_works = AmuleClientWorks(
+            client_name=_AMULE_CLIENT_NAME,
+            channels=CHANNELS,
+            keywords=crawler_config.search.keywords,
+            download_steps=(
+                None
+                if download_config is None
+                else DownloadSteps(
+                    download_config,
+                    client_name=_AMULE_CLIENT_NAME,
+                    targets=config.targets,
+                    local_connection=databases.local,
+                    catalog_connection=databases.catalog,
+                    observation_store=observation_store,
+                    decision_store=decision_store,
+                    waker=waker,
                     wall_clock=wall_clock,
                     monotonic_clock=monotonic_clock,
-                    database_opener=database_opener,
+                    dispatch=observability.dispatch,
+                    node_health=observability.node_health,
+                    node_id=observability.node_id,
                 )
-
-            # Its latest thread stopped at the unwind, before the database connections.
-            webui = await stack.enter_async_context(serve_webui(build_webui_thread))
-            webui_watch = WebuiThreadWatch(
-                thread_alive=webui.is_alive,
-                relaunch=webui.relaunch,
-                monotonic_clock=monotonic_clock,
-            )
-            # A relaunch: the latest thread's join, then a new one's start.
-            relaunch_bound = timedelta(
-                seconds=_WEBUI_JOIN_TIMEOUT_SECONDS + _WEBUI_START_TIMEOUT_SECONDS
-            )
-            # SHARED backoff registry: built ONCE, resumes its waits at the lifecycle's start
-            # (backoff survives restart, spec §3/§7), injected into ALL workers + the saver the
-            # searches share. Single writer on the event loop.
-            backoff = BackoffRegistry(
-                _backoff_policy(crawler_config),
-                wall_clock=wall_clock,
-                monotonic_clock=monotonic_clock,
-                jitter_generator=RandomJitterGenerator(
-                    jitter_seed=None
-                ),  # seeded by the system's entropy
-                backoff_state_reader=backoff_state_store,
-            )
-            file_judge = FileJudge(
-                observation_reader=observation_store,
-                decision_writer=decision_store,
-                decision_reader=decision_store,
-                engine=engine,
-                waker=waker,
-                dispatch=dispatch,
-                wall_clock=wall_clock,
-                node_id=node_id,
-            )
-            cataloguer = Cataloguer(
-                observation_writer=observation_store,
-                file_judge=file_judge,
-                dispatch=dispatch,
-                wall_clock=wall_clock,
-                node_id=node_id,
-                logger=StdlibLogger(Cataloguer.__module__),
-            )
-            search_start_store = SqliteSearchStartStore(local_connection)
-            client_works = AmuleClientWorks(
-                client_name=_AMULE_CLIENT_NAME,
-                channels=CHANNELS,
-                keywords=crawler_config.search.keywords,
-                download_steps=(
-                    None
-                    if download_config is None
-                    else DownloadSteps(
-                        download_config,
-                        client_name=_AMULE_CLIENT_NAME,
-                        targets=config.targets,
-                        local_connection=local_connection,
-                        catalog_connection=catalog_connection,
-                        observation_store=observation_store,
-                        decision_store=decision_store,
-                        waker=waker,
-                        wall_clock=wall_clock,
-                        monotonic_clock=monotonic_clock,
-                        dispatch=dispatch,
-                        node_health=node_health,
-                        node_id=node_id,
-                    )
-                ),
+            ),
+            backoff=backoff,
+            backoff_saver=BackoffSaver(
                 backoff=backoff,
-                backoff_saver=BackoffSaver(
-                    backoff=backoff,
-                    backoff_state_writer=backoff_state_store,
-                    logger=StdlibLogger(BackoffSaver.__module__),
+                backoff_state_writer=backoff_state_store,
+                logger=StdlibLogger(BackoffSaver.__module__),
+            ),
+            cataloguer=cataloguer,
+            status_reading_writer=observability.status_reading_store,
+            node_health=observability.node_health,
+            dispatch=observability.dispatch,
+            wall_clock=wall_clock,
+            monotonic_clock=monotonic_clock,
+            time_limits=AmuleWorkTimeLimits(
+                request_bound=timedelta(seconds=_AMULE_API_REQUEST_BOUND_SECONDS),
+                search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
+                keywords=[Keyword(keyword) for keyword in crawler_config.search.keywords],
+            ),
+            health=crawler_config.health,
+            node_id=observability.node_id,
+        )
+        amule_client = self._amule_api_client(
+            crawler_config,
+            monotonic_clock=monotonic_clock,
+            wall_clock=wall_clock,
+            search_start_store=search_start_store,
+        )
+        await amule_client.open()  # tolerates amuled down and a refused password
+        stack.push_async_callback(amule_client.close)
+        timeout_seconds = crawler_config.observability.notification_timeout_seconds
+        works = [
+            webui_watch,
+            *client_works.over(amule_client),
+            *notification_sending(
+                _notification_senders(
+                    observability, notifier=observability.notifier, timeout_seconds=timeout_seconds
                 ),
-                cataloguer=cataloguer,
-                status_reading_writer=status_reading_store,
-                node_health=node_health,
-                dispatch=dispatch,
-                wall_clock=wall_clock,
-                monotonic_clock=monotonic_clock,
-                time_limits=AmuleWorkTimeLimits(
-                    request_bound=timedelta(seconds=_AMULE_API_REQUEST_BOUND_SECONDS),
-                    search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
-                    keywords=[Keyword(keyword) for keyword in crawler_config.search.keywords],
-                ),
-                health=crawler_config.health,
-                node_id=node_id,
-            )
-            amule_client = self._amule_api_client(
-                crawler_config,
-                monotonic_clock=monotonic_clock,
-                wall_clock=wall_clock,
-                search_start_store=search_start_store,
-            )
-            await amule_client.open()  # tolerates amuled down and a refused password
-            # Logged out at the unwind, once every work has stopped, before the webui stops.
-            stack.push_async_callback(amule_client.close)
-            works = [
-                SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN),
-                *client_works.over(amule_client),
-                *notification_sending(
-                    notification_senders_over(notifier),
-                    notification_timeout_seconds=observability.notification_timeout_seconds,
-                ),
-            ]
-            for supervised in works:
-                seconds = supervised.time_limit.total_seconds()
-                _logger.debug("%s: time limit %g s", supervised.work, seconds)
-            supervisor = Supervisor(
-                works=works,
-                run_state_reader=run_state_store,
-                monotonic_clock=monotonic_clock,
-                node_health=node_health,
-                node_id=node_id,
-                logger=StdlibLogger(Supervisor.__module__),
-            )
-            crawler_lifecycle = CrawlerLifecycle(
-                node_id=node_id,
-                dispatch=dispatch,
-                catalog_reevaluator=CatalogReevaluator(
-                    file_judge=file_judge,
-                    catalog_scan_reader=catalog_scan_reader,
-                    progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
-                    run_state_reader=run_state_store,
-                    monotonic_clock=monotonic_clock,
-                    dispatch=dispatch,
-                    node_id=node_id,
-                    logger=StdlibLogger(CatalogReevaluator.__module__),
-                ),
-                backoff=backoff,
-                download_enabled=download_config is not None,
-                supervisor=supervisor,
-                # A notifier of its own, for the sends left once every work has stopped.
-                notification_senders=notification_senders_over(build_notifier()),
-                # Armed by the run alone, so after the copy and the migrations, which hold the loop.
-                loop_watchdog=FaulthandlerLoopWatchdog(
-                    dump_traceback_later=faulthandler.dump_traceback_later,
-                    cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
-                    timeout=_LOOP_WATCHDOG_TIMEOUT,
-                    beat=_LOOP_WATCHDOG_BEAT,
-                ),
-                logger=StdlibLogger(CrawlerLifecycle.__module__),
-            )
+                notification_timeout_seconds=timeout_seconds,
+            ),
+        ]
+        for supervised in works:
+            seconds = supervised.time_limit.total_seconds()
+            _logger.debug("%s: time limit %g s", supervised.work, seconds)
+        return _SupervisedWorks(works=works, backoff=backoff, file_judge=file_judge)
 
-            async def close() -> None:
-                _print_progress("Workers stopped.")
-                _print_progress("amuled session closing…")
-                await stack.aclose()
-                _print_progress("Databases closed: exiting.")
 
-            # Entered disarmed: the steady state is unbounded, and the run arms it as soon as the
-            # shutdown is requested, so the unwind and the close are bounded.
-            async with shutdown_bound(
-                deadline_seconds=crawler_config.shutdown_deadline_seconds, close=close
-            ) as arm_shutdown_bound:
-                await crawler_lifecycle.run(arm_shutdown_bound=arm_shutdown_bound)
+def _open_databases(
+    crawler_config: CrawlerConfig,
+    *,
+    stack: AsyncExitStack,
+    is_shutdown_requested: ShutdownCheck,
+    wall_clock: WallClock,
+    monotonic_clock: MonotonicClock,
+) -> _Databases:
+    """Both databases opened and migrated, each closed by ``stack``; a shutdown requested during
+    their copy or their migrations raises ``OpeningInterruptedError``."""
+    ticker = ThreadingTicker(monotonic_clock)
+    opener = SqliteDatabaseOpener(
+        SqlitePreMigrationCopier(
+            wall_clock,
+            ticker=ticker,
+            free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
+        ),
+        ticker=ticker,
+        free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
+        # None: the process's own symbols, the C library's included.
+        memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
+        is_shutdown_requested=is_shutdown_requested,
+    )
+    catalog = opener.open_catalog(Path(crawler_config.catalog_db_path))
+    stack.callback(catalog.close)
+    local = opener.open_local(Path(crawler_config.local_db_path))
+    stack.callback(local.close)
+    return _Databases(opener=opener, catalog=catalog, local=local)
+
+
+def _observability(
+    databases: _Databases, *, crawler_config: CrawlerConfig, waker: Waker, wall_clock: WallClock
+) -> _Observability:
+    """The node's id, read from ``local.db`` or written there at its first start, and what tells
+    how the node runs."""
+    node_id_store = SqliteNodeIdStore(databases.local)
+    node_id = NodeIdResolver(
+        node_id_reader=node_id_store,
+        node_id_writer=node_id_store,
+        node_id_generator=Uuid4NodeIdGenerator(),
+        wall_clock=wall_clock,
+    ).resolve()
+    node_metric_store = InMemoryNodeMetricStore()
+    notifier = _notifier(crawler_config.observability)
+    service_parts = notification_service_dependencies(notifier.services(), node_id=node_id)
+    outbox = NotificationOutbox(waker=waker)
+    dispatch = ObservabilityDispatcher(
+        logger=StdlibLogger(ObservabilityDispatcher.__module__),
+        node_metric_writer=node_metric_store,
+        leave_notification=outbox.leave,
+        services=tuple(service_parts),
+    ).dispatch
+    open_alert_store = InMemoryOpenAlertStore()
+    node_health = NodeHealth(
+        logger=StdlibLogger(NodeHealth.__module__),
+        dispatch=dispatch,
+        open_alert_writer=open_alert_store,
+        wall_clock=wall_clock,
+    )
+    return _Observability(
+        node_id=node_id,
+        dispatch=dispatch,
+        node_health=node_health,
+        outbox=outbox,
+        notifier=notifier,
+        service_parts=service_parts,
+        node_metric_store=node_metric_store,
+        open_alert_store=open_alert_store,
+        status_reading_store=InMemoryStatusReadingStore((_AMULE_CLIENT_NAME,)),
+    )
+
+
+def _notifier(observability_config: ObservabilityConfig) -> AppriseNotifier:
+    """A notifier sending to each service ``crawler.yml`` lists, such as a Discord webhook."""
+    return AppriseNotifier(
+        tuple((t.url, t.audience, t.node_prefix) for t in observability_config.notifications),
+        apprise_factory=apprise.Apprise,
+    )
+
+
+def _notification_senders(
+    observability: _Observability, *, notifier: AppriseNotifier, timeout_seconds: float
+) -> list[NotificationSender]:
+    """One per service, sending the outbox's notifications left for it through ``notifier``."""
+    return [
+        NotificationSender(
+            service=service,
+            outbox=observability.outbox,
+            notifier=notifier,
+            notification_timeout_seconds=timeout_seconds,
+            node_health=observability.node_health,
+            service_dependencies=observability.service_parts,
+            logger=StdlibLogger(NotificationSender.__module__),
+        )
+        for service in observability.service_parts
+    ]
+
+
+def _lifecycle(
+    supervised: _SupervisedWorks,
+    *,
+    crawler_config: CrawlerConfig,
+    databases: _Databases,
+    observability: _Observability,
+    run_state_store: AsyncioRunStateStore,
+    monotonic_clock: MonotonicClock,
+) -> CrawlerLifecycle:
+    """The crawler from its start to its stop, the supervisor running ``supervised``'s works, its
+    last sends through a notifier of its own."""
+    supervisor = Supervisor(
+        works=supervised.works,
+        run_state_reader=run_state_store,
+        monotonic_clock=monotonic_clock,
+        node_health=observability.node_health,
+        node_id=observability.node_id,
+        logger=StdlibLogger(Supervisor.__module__),
+    )
+    return CrawlerLifecycle(
+        node_id=observability.node_id,
+        dispatch=observability.dispatch,
+        catalog_reevaluator=CatalogReevaluator(
+            file_judge=supervised.file_judge,
+            catalog_scan_reader=SqliteCatalogScanReader(databases.catalog),
+            progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
+            run_state_reader=run_state_store,
+            monotonic_clock=monotonic_clock,
+            dispatch=observability.dispatch,
+            node_id=observability.node_id,
+            logger=StdlibLogger(CatalogReevaluator.__module__),
+        ),
+        backoff=supervised.backoff,
+        download_enabled=crawler_config.download is not None,
+        supervisor=supervisor,
+        # A notifier of its own, for the sends left once every work has stopped.
+        notification_senders=_notification_senders(
+            observability,
+            notifier=_notifier(crawler_config.observability),
+            timeout_seconds=crawler_config.observability.notification_timeout_seconds,
+        ),
+        # Armed by the run alone, so after the copy and the migrations, which hold the loop.
+        loop_watchdog=FaulthandlerLoopWatchdog(
+            dump_traceback_later=faulthandler.dump_traceback_later,
+            cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
+            timeout=_LOOP_WATCHDOG_TIMEOUT,
+            beat=_LOOP_WATCHDOG_BEAT,
+        ),
+        logger=StdlibLogger(CrawlerLifecycle.__module__),
+    )
+
+
+async def _run_then_close(
+    lifecycle: CrawlerLifecycle, *, stack: AsyncExitStack, deadline_seconds: float
+) -> None:
+    """Runs ``lifecycle`` until the shutdown, then closes ``stack``, both cut ``deadline_seconds``
+    after the shutdown is requested."""
+
+    async def close() -> None:
+        _print_progress("Workers stopped.")
+        _print_progress("amuled session closing…")
+        await stack.aclose()
+        _print_progress("Databases closed: exiting.")
+
+    # Entered disarmed, the steady state unbounded: the run arms it once the shutdown is requested.
+    async with shutdown_bound(deadline_seconds=deadline_seconds, close=close) as arm_shutdown_bound:
+        await lifecycle.run(arm_shutdown_bound=arm_shutdown_bound)
