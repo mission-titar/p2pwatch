@@ -1,6 +1,7 @@
 """Every package's contracts: each implementation of a contracted port runs its contract."""
 
 import ast
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from tests.support.port_implementations import (
@@ -52,6 +53,11 @@ _EXEMPTIONS: dict[str, str] = {
     "::FakeHangingNotifier": "never ends a send, by design",
     "crawler/tests/fakes/adapters/driven/fake_held_notifier.py"
     "::FakeHeldNotifier": "holds each send until it is cancelled, by design",
+    "crawler/tests/fakes/adapters/driven/fake_timed_search_client.py"
+    "::FakeTimedSearchClient": "meets a bug searching its broken keywords or channels, by design",
+    "crawler/tests/fakes/adapters/driven/fake_never_suspending_search_client.py"
+    "::FakeNeverSuspendingSearchClient": "fails the test on a search no other task ran before,"
+    " by design",
 }
 
 
@@ -194,6 +200,26 @@ def test_each_subclass_of_a_contract_sits_in_its_implementation_s_own_test_modul
         for subclass, pattern in own_test_file_pattern_by_subclass.items()
         if not subclass.file.relative_to(PACKAGES_DIR).full_match(pattern)
     } == {}
+
+
+def test_no_two_contracts_of_one_subclass_share_a_test_or_fixture_name() -> None:
+    """Their subclass would run one of the two alone."""
+    suites_by_subclass: defaultdict[ClassDefinition, list[ClassDefinition]] = defaultdict(list)
+    for suite in _suites():
+        for subclass in _subclasses(suite):
+            suites_by_subclass[subclass].append(suite)
+    shared_names_by_subclass = {
+        shown(subclass): sorted(
+            name
+            for name, count in Counter(
+                name for suite in suites for name in _method_names(suite, abstract=False)
+            ).items()
+            if count > 1
+        )
+        for subclass, suites in suites_by_subclass.items()
+    }
+    assert any(len(suites) > 1 for suites in suites_by_subclass.values())
+    assert {subclass: names for subclass, names in shared_names_by_subclass.items() if names} == {}
 
 
 def test_each_exemption_names_an_implementation_of_a_contracted_port() -> None:
