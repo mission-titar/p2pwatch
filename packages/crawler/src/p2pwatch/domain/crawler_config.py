@@ -146,8 +146,8 @@ def _cross_value_problems(config: CrawlerConfig) -> Iterator[tuple[str, str]]:
     backoff = config.search.backoff
     if backoff.cap_seconds < backoff.base_seconds:
         yield "search.backoff.cap_seconds", "should be at least base_seconds"
-    stall_after = config.health.no_progress_alert_after
-    if stall_after < 2 * backoff.longest_wait:
+    no_progress_alert_after = config.health.no_progress_alert_after
+    if no_progress_alert_after < 2 * backoff.longest_wait:
         yield (
             "health.no_progress_alert_after_seconds",
             "should be at least twice search.backoff.cap_seconds x (1 + jitter_ratio): "
@@ -155,7 +155,7 @@ def _cross_value_problems(config: CrawlerConfig) -> Iterator[tuple[str, str]]:
         )
     download = config.download
     poll_interval = None if download is None else timedelta(seconds=download.poll_interval_seconds)
-    if poll_interval is not None and 3 * poll_interval >= stall_after:
+    if poll_interval is not None and 3 * poll_interval >= no_progress_alert_after:
         yield (
             "download.poll_interval_seconds",
             "should be under a third of health.no_progress_alert_after_seconds: "

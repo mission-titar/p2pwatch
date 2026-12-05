@@ -167,7 +167,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ev.ChannelNotConnectedAlert(
             client_name=ClientName("amuled"),
             channel=Channel("ed2k"),
-            degraded_for_seconds=300.0,
+            not_connected_for_seconds=300.0,
             node_id=_NODE_ID,
         ),
         _relayed(
@@ -263,7 +263,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="amuled download disk above its floor again"),
     ),
     (
-        ev.SendsFailedAlert(service=_DISCORD, node_id=_NODE_ID),
+        ev.SendsFailedAlert(notification_service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
             message="discord community does not take our notifications",
@@ -272,7 +272,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.SendsFailedAlertEnded(service=_DISCORD, node_id=_NODE_ID),
+        ev.SendsFailedAlertEnded(notification_service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.INFO,
             message="discord community takes our notifications again",
@@ -428,7 +428,10 @@ def test_an_alert_s_duration_is_in_whole_minutes_or_else_in_seconds(
         client_name=amuled, unreachable_for_seconds=seconds, node_id=_NODE_ID
     )
     off = ev.ChannelNotConnectedAlert(
-        client_name=amuled, channel=Channel("kad"), degraded_for_seconds=seconds, node_id=_NODE_ID
+        client_name=amuled,
+        channel=Channel("kad"),
+        not_connected_for_seconds=seconds,
+        node_id=_NODE_ID,
     )
     stalled = ev.ProgressStalledAlert(
         function=_AMULED_KAD_CRAWL, stalled_for_seconds=seconds, node_id=_NODE_ID

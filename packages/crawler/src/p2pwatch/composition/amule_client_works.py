@@ -263,7 +263,7 @@ class AmuleClientWorks:
             monotonic_clock=self._monotonic_clock,
             node_id=self._node_id,
             look_interval=self._health.client_status_interval,
-            stall_after=self._health.no_progress_alert_after,
+            no_progress_alert_after=self._health.no_progress_alert_after,
         )
         works = works_in_start_order(
             status_watcher=SupervisedWork(

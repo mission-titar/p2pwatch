@@ -43,7 +43,7 @@ class _Watch:
         self,
         *,
         look_interval: timedelta = timedelta(minutes=1),
-        stall_after: timedelta = timedelta(minutes=15),
+        no_progress_alert_after: timedelta = timedelta(minutes=15),
     ) -> None:
         self.time = FakeTime()
         self._progress = FunctionProgress(monotonic_clock=self.time.monotonic)
@@ -56,7 +56,7 @@ class _Watch:
             monotonic_clock=self.time.monotonic,
             node_id=_NODE_ID,
             look_interval=look_interval,
-            stall_after=stall_after,
+            no_progress_alert_after=no_progress_alert_after,
         )
 
     async def alerts_over(
@@ -99,7 +99,7 @@ async def test_the_downloads_and_kad_stalling_together_each_alert_and_end_on_the
 
 
 async def test_a_stall_delay_of_2_min_alerts_kad_at_2_min_looked_at_every_2_s() -> None:
-    watch = _Watch(look_interval=timedelta(seconds=2), stall_after=timedelta(minutes=2))
+    watch = _Watch(look_interval=timedelta(seconds=2), no_progress_alert_after=timedelta(minutes=2))
 
     alerts = await watch.alerts_over(minutes=3, moving_from={_ED2K: 0, _KAD: 3, _DOWNLOADS: 0})
 

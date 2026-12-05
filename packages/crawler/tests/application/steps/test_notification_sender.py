@@ -308,7 +308,7 @@ async def test_emptying_the_outbox_sends_what_a_send_left_for_a_service_already_
     await empty_the_outbox(senders)
 
     # The third community send refused opens its alert, once the operations' had none.
-    refusal = SendsFailedAlert(service=_COMMUNITY, node_id=_NODE_ID)
+    refusal = SendsFailedAlert(notification_service=_COMMUNITY, node_id=_NODE_ID)
     assert notifier.calls == [(Audience.OPERATIONS, plan_observability(refusal).notification)]
 
 
@@ -353,8 +353,8 @@ async def test_a_community_service_refusing_is_alerted_then_ended() -> None:
         await sender.send_what_is_left()
 
     assert dispatch.events == [
-        SendsFailedAlert(service=_COMMUNITY, node_id=_NODE_ID),
-        SendsFailedAlertEnded(service=_COMMUNITY, node_id=_NODE_ID),
+        SendsFailedAlert(notification_service=_COMMUNITY, node_id=_NODE_ID),
+        SendsFailedAlertEnded(notification_service=_COMMUNITY, node_id=_NODE_ID),
     ]
 
 
@@ -375,7 +375,7 @@ async def test_two_operations_services_one_refusing_its_alert_names_it() -> None
     for _ in range(3):
         await sender.run_once()
 
-    assert dispatch.events == [SendsFailedAlert(service=refused, node_id=_NODE_ID)]
+    assert dispatch.events == [SendsFailedAlert(notification_service=refused, node_id=_NODE_ID)]
 
 
 async def test_the_one_operations_service_refusing_every_send_turns_its_part_failing() -> None:
@@ -397,5 +397,5 @@ async def test_the_one_operations_service_refusing_every_send_turns_its_part_fai
             level="warning", message="notifier fake operations, sends failed: healthy to failing"
         ),
     ]
-    assert dispatch.events == [SendsFailedAlert(service=_OPERATIONS, node_id=_NODE_ID)]
+    assert dispatch.events == [SendsFailedAlert(notification_service=_OPERATIONS, node_id=_NODE_ID)]
     assert outbox.oldest(_OPERATIONS) is None

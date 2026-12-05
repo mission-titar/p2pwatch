@@ -139,7 +139,7 @@ def test_a_channel_off_its_network_alerts_five_intervals_after_its_first_reading
     )
     assert _alert_of(kad, rule=CHANNEL_NOT_CONNECTED) == HealthAlert(
         when_failing=ChannelNotConnectedAlert(
-            client_name=_AMULED, channel=_KAD, degraded_for_seconds=10.0, node_id=_NODE_ID
+            client_name=_AMULED, channel=_KAD, not_connected_for_seconds=10.0, node_id=_NODE_ID
         ),
         when_healthy_again=ChannelNotConnectedAlertEnded(
             client_name=_AMULED, channel=_KAD, node_id=_NODE_ID

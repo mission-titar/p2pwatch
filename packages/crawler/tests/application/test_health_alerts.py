@@ -124,7 +124,7 @@ async def _disk_alerts(*free_readings: int) -> list[tuple[int, Event]]:
 
 def _off_its_network(channel: Channel) -> ChannelNotConnectedAlert:
     return ChannelNotConnectedAlert(
-        client_name=_AMULED, channel=channel, degraded_for_seconds=300.0, node_id=NODE_ID
+        client_name=_AMULED, channel=channel, not_connected_for_seconds=300.0, node_id=NODE_ID
     )
 
 
