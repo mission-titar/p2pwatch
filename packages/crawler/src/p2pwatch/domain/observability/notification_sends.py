@@ -1,6 +1,6 @@
 """The sends of the notifications: the services the notifier sends to, a notification left to send
-to one or saved unreadable, the error a refused send raises, each service's part, judged on its
-sends that failed, and the local database's, judged on the saves of the notifications left."""
+to one, the error a refused send raises, and each service's part, judged on its sends that
+failed."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -10,8 +10,6 @@ from p2pwatch.domain.health.external_dependency import ExternalDependency, Healt
 from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import (
-    NotificationsNotSaved,
-    NotificationsSavedAgain,
     SendsFailedAlert,
     SendsFailedAlertEnded,
 )
@@ -32,30 +30,8 @@ class PendingNotification:
     service: NotificationService
 
 
-@dataclass(kw_only=True, frozen=True)
-class UnreadableNotification:
-    """An entry saved last that this version cannot read back, such as one an earlier version
-    left without a field added since: dropped at the start."""
-
-    reason: str  # "a stored value cannot be read: ..."
-
-
 # A send refused or past the notification timeout is detected; a bug of the notifier is not.
 SENDS_FAILED = HealthRule(name="sends failed", in_a_row=3)
-
-
-# A save of the notifications left that the local database refused, such as on a full disk.
-SAVES_FAILED = HealthRule(name="saves failed", in_a_row=3)
-
-
-def local_database_dependency(*, node_id: NodeId) -> ExternalDependency:
-    """The local database, judged on the saves of the notifications left: "local database"."""
-    name = "local database"
-    alert = HealthAlert(
-        when_failing=NotificationsNotSaved(node_id=node_id),
-        when_healthy_again=NotificationsSavedAgain(node_id=node_id),
-    )
-    return ExternalDependency(name=name, client_name=None, rules={SAVES_FAILED: alert})
 
 
 def notification_service_dependencies(

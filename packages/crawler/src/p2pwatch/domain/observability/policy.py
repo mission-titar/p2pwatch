@@ -38,8 +38,6 @@ from p2pwatch.domain.observability.events import (
     DownloadRejected,
     Event,
     FreeSpaceSampled,
-    NotificationsNotSaved,
-    NotificationsSavedAgain,
     ObservationRecorded,
     ProgressStalledAlert,
     ProgressStalledAlertEnded,
@@ -437,17 +435,6 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 Severity.INFO,
                 message=f"{event.client_name} download disk above its floor again",
                 node_id=event.node_id,
-            )
-        case NotificationsNotSaved():
-            return _relayed(
-                Severity.WARNING,
-                message="notifications not saved in local.db",
-                detail="impact: lost at the next restart",
-                node_id=event.node_id,
-            )
-        case NotificationsSavedAgain():
-            return _relayed(
-                Severity.INFO, message="notifications saved again", node_id=event.node_id
             )
         case SendsFailedAlert():
             return _relayed(

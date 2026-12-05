@@ -12,7 +12,6 @@ from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.observability.notification_sends import (
-    SAVES_FAILED,
     SENDS_FAILED,
     NotificationRefusedError,
     PendingNotification,
@@ -36,7 +35,6 @@ class NotificationSender(Work):
         notification_timeout_seconds: float,
         node_health: NodeHealth,
         service_dependencies: Mapping[NotificationService, ExternalDependency],
-        local_database: ExternalDependency,
         logger: Logger,
     ) -> None:
         self._service = service
@@ -45,7 +43,6 @@ class NotificationSender(Work):
         self._notification_timeout_seconds = notification_timeout_seconds
         self._node_health = node_health
         self._service_dependency = service_dependencies[service]
-        self._local_database = local_database
         self._logger = logger
 
     def __str__(self) -> str:
@@ -57,16 +54,12 @@ class NotificationSender(Work):
 
     async def run_once(self) -> None:
         """Sends its service's oldest notification within the notification timeout, then removes
-        it: a failed save recorded on the local database, a refusal on its service, a bug raised."""
+        it: a refusal recorded on its service, a bug raised."""
         entry = self._outbox.oldest(self._service)
         if entry is None:
             return
         end = await self._end_of_send(entry)  # a cancellation keeps the entry for the next turn
         self._outbox.remove(entry)
-        saves_failed = self._outbox.latest_save_failed
-        await self._node_health.record(
-            on=self._local_database, rule=SAVES_FAILED, detected=saves_failed
-        )
         if isinstance(end, Exception):
             raise end
         detected = end == "failed"
@@ -116,7 +109,7 @@ class NotificationSender(Work):
 
 async def empty_the_outbox(senders: Sequence[NotificationSender]) -> None:
     """Has each of ``senders`` send what is left for its service, all at once, again while a send
-    left another, such as the local database's alert: at the shutdown, once every work stopped."""
+    left another, such as a service's refusals alert: at the shutdown, once every work stopped."""
     took_a_turn = True
     while took_a_turn:
         async with asyncio.TaskGroup() as each_service:

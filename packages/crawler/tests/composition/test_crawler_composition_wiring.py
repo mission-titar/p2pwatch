@@ -26,9 +26,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
     SqliteDatabaseOpener,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_notification_outbox_store import (
-    SqliteNotificationOutboxStore,
-)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_search_start_store import (
     SqliteSearchStartStore,
 )
@@ -42,10 +39,6 @@ from p2pwatch.composition.crawler_composition import CrawlerComposition
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.notification import RelayedLogLine
-from p2pwatch.domain.observability.notification_sends import PendingNotification
-from p2pwatch.domain.observability.notification_service import Audience, NotificationService
-from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.search.latest_search_start import LatestSearchStart
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
@@ -53,7 +46,10 @@ from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
 from tests.fakes.fake_notification_sink import FakeNotificationSink
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
+    open_catalog_at,
+    open_local_at,
+)
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
     open_catalog,
     open_local,
@@ -526,7 +522,7 @@ async def test_the_nodes_notifications_carry_its_id_in_their_username_and_title(
 
 
 @pytest.mark.asyncio
-async def test_a_notification_a_stop_left_unsent_is_sent_once_the_node_starts_again(
+async def test_a_notification_a_stop_left_unsent_is_lost_once_the_node_starts_again(
     tmp_path: Path,
 ) -> None:
     sink = ThreadingHTTPServer(("127.0.0.1", 0), FakeNotificationSink)
@@ -534,19 +530,18 @@ async def test_a_notification_a_stop_left_unsent_is_sent_once_the_node_starts_ag
     threading.Thread(target=sink.serve_forever, daemon=True).start()
     notification = {"url": f"json://127.0.0.1:{sink.server_port}/", "audience": "operations"}
     observability = {"log_level": "INFO", "notifications": [notification]}
-    left_unsent = RelayedLogLine(
-        message="amuled unreachable for 2 min",
-        severity=Severity.WARNING,
-        node_id=NodeId("an-earlier-run"),
-    )
-    with closing(open_local(tmp_path / "local.db")) as local:
-        SqliteNotificationOutboxStore(local).set_pending_notifications(
-            [
-                PendingNotification(
-                    notification=left_unsent,
-                    service=NotificationService(scheme="json", audience=Audience.OPERATIONS),
-                )
-            ]
+    left_unsent = {
+        "message": "amuled unreachable for 2 min",
+        "detail": None,
+        "severity": "WARNING",
+        "node_id": "an-earlier-run",
+    }
+    # Left by a node of local.db's version 18, the last to keep its outbox there.
+    with closing(open_local_at(tmp_path / "local.db", version=18)) as local:
+        local.execute(
+            "INSERT INTO pending_notifications"
+            " VALUES (1, 'json', 'operations', 1, 'relayed_log_line', ?)",
+            (json.dumps(left_unsent),),
         )
     config_path = _write(
         tmp_path / "crawler.yml", config=_config(tmp_path, observability=observability)
@@ -563,9 +558,9 @@ async def test_a_notification_a_stop_left_unsent_is_sent_once_the_node_starts_ag
     sink.shutdown()
     sink.server_close()
 
-    assert ("p2pwatch - an-earlier-run", "[an-earlier-run]") in FakeNotificationSink.received
-    with closing(open_local(tmp_path / "local.db")) as local:
-        assert SqliteNotificationOutboxStore(local).read_pending_notifications() == ()
+    # The run's own notifications went out, the earlier run's never.
+    assert FakeNotificationSink.received
+    assert ("p2pwatch - an-earlier-run", "[an-earlier-run]") not in FakeNotificationSink.received
 
 
 @pytest.mark.asyncio
