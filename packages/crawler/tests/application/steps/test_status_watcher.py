@@ -1,7 +1,6 @@
 """The status watcher: a reading every minute feeds the channel gauges and the health of the
 client and of each channel, whose rules send today's alerts, boot included."""
 
-import asyncio
 import contextlib
 from collections.abc import Sequence
 from datetime import timedelta
@@ -13,7 +12,7 @@ from p2pwatch.application.ports.driven.status_reading_writer import StatusReadin
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.supervisor import Supervisor
-from p2pwatch.application.steps.work import SupervisedWork, Work
+from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.domain.client_errors import ClientAuthError, ClientError, ReadRejectedError
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.notification import Notification, RelayedLogLine
@@ -37,7 +36,6 @@ from tests.fakes.adapters.driven.fake_search_client import make_unreachable
 from tests.fakes.adapters.driven.fake_status_client import FakeStatusClient
 from tests.fakes.adapters.driven.fake_status_reading_store import FakeStatusReadingStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.composition.fake_restartable_builder import FakeRestartableBuilder
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import VirtualLoop
 
@@ -49,7 +47,6 @@ _DOWN = make_unreachable()
 _NODE_ID = NodeId("titar-node-1")
 _AMULED = ClientName("amuled")
 _CHANNELS = (Channel("ed2k"), Channel("kad"))
-_HOUR = timedelta(hours=1)
 
 
 class _Observability:
@@ -453,135 +450,22 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     run_state, logger = FakeRunStateStore(), FakeLogger()
     virtual_loop.call_later(4 * 60.0 + 1.0, run_state.set_shutdown_requested)
     supervisor = Supervisor(
-        works=(),
+        works=[SupervisedWork(work=watcher, time_limit=timedelta(hours=1))],
         run_state_reader=run_state,
         monotonic_clock=monotonic_clock,
         node_health=observability.node_health,
         node_id=_NODE_ID,
         logger=logger,
     )
-    reading = SupervisedWork(work=watcher, time_limit=timedelta(hours=1))
-    amule_client = FakeRestartableBuilder(works_over=lambda _state: [reading])
-
-    async def supervise() -> None:
-        await supervisor.build_first(amule_client)
-        await supervisor.supervise(arm_shutdown_bound=lambda: None)
 
     # Returns at the shutdown, with no exception: the node ran on.
-    virtual_loop.run_until_complete(supervise())
+    virtual_loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
 
+    # A refused password is an expected error: no turn met a bug.
     message = "status reading amuled: amuleapi refused the admin password"
     assert logger.lines == [LoggedLine(level="warning", message=message)] * 5
-    # A refused password is an expected error: no turn met a bug, and nothing was rebuilt.
-    assert amule_client.rebuilds() == 0
     assert [notification for _, notification in observability.notifications] == [_PASSWORD_REFUSED]
 
 
 def test_the_status_reading_is_named_after_its_client() -> None:
     assert str(_watcher_over(FakeTime())) == "status reading amuled"
-
-
-class _BugAt(Work):
-    """A work over the client meeting a bug at ``seconds``, then at each turn after."""
-
-    def __init__(self, *, seconds: float) -> None:
-        self._seconds = seconds
-
-    def __str__(self) -> str:
-        return "search 'keroro' amuled kad"
-
-    async def wait_for_next_turn(self) -> None:
-        await asyncio.sleep(self._seconds)  # noqa: TID251
-
-    async def run_once(self) -> None:
-        raise KeyError("results")
-
-
-class _RebuiltNode:
-    """The status reading under the supervisor, the work of the aMule client, beside three works
-    meeting a bug at ``three_bugs_at`` if given, which rebuild the client; a rebuild hands back
-    the status reading alone, over the same parts."""
-
-    def __init__(
-        self, loop: VirtualLoop, *readings: _Reading, three_bugs_at: float | None = None
-    ) -> None:
-        self._loop = loop
-        self._client = FakeStatusClient(list(readings))
-        self._monotonic_clock = FakeLoopMonotonicClock(loop)
-        self.client_part = client_dependency(_AMULED, node_id=_NODE_ID)
-        self._channel_parts = {
-            channel: channel_dependency(client_name=_AMULED, channel=channel, node_id=_NODE_ID)
-            for channel in _CHANNELS
-        }
-        self.observability = _Observability(FakeTime())
-        self.amule_client = FakeRestartableBuilder(works_over=self._works_over)
-        self._works = [self._status_reading()]
-        if three_bugs_at is not None:
-            bug = SupervisedWork(work=_BugAt(seconds=three_bugs_at), time_limit=_HOUR)
-            self._works.extend([bug] * 3)
-        self._run_state = FakeRunStateStore()
-        self._supervisor = Supervisor(
-            works=(),
-            run_state_reader=self._run_state,
-            monotonic_clock=self._monotonic_clock,
-            node_health=self.observability.node_health,
-            node_id=_NODE_ID,
-            logger=FakeLogger(),
-        )
-
-    def _works_over(self, _state: object, /) -> Sequence[SupervisedWork]:
-        """The first works at the first build, the status reading alone at each rebuild."""
-        return [self._status_reading()] if self.amule_client.built else self._works
-
-    def _status_reading(self) -> SupervisedWork:
-        watcher = StatusWatcher(
-            client_name=_AMULED,
-            client=self._client,
-            wall_clock=FakeLoopWallClock(self._loop),
-            monotonic_clock=self._monotonic_clock,
-            observability_dispatcher=self.observability.dispatcher,
-            status_reading_writer=FakeStatusReadingStore((_AMULED,)),
-            node_health=self.observability.node_health,
-            client_dependency=self.client_part,
-            channel_dependencies=self._channel_parts,
-        )
-        return SupervisedWork(work=watcher, time_limit=_HOUR)
-
-    def run_for(self, seconds: float) -> None:
-        self._loop.call_later(seconds, self._run_state.set_shutdown_requested)
-        self._loop.run_until_complete(self._run())
-
-    async def _run(self) -> None:
-        await self._supervisor.build_first(self.amule_client)
-        await self._supervisor.supervise(arm_shutdown_bound=lambda: None)
-
-
-def test_amule_unreachable_fails_the_client_s_rule_and_rebuilds_nothing(
-    virtual_loop: VirtualLoop,
-) -> None:
-    node = _RebuiltNode(virtual_loop, *[_DOWN] * 20)
-
-    node.run_for(19 * 60.0 + 1.0)
-
-    assert node.amule_client.rebuilds() == 0
-    health = [line.message for line in node.observability.health_logger.lines]
-    assert "client amuled, unreachable: healthy to failing" in health
-
-
-def test_a_rebuild_of_the_client_under_an_open_alert_neither_sends_it_again_nor_ends_it(
-    virtual_loop: VirtualLoop,
-) -> None:
-    kad_off = _status(kad=(False, None))
-    # The alert opens at the sixth reading, 300 s; three bugs in a row at 590 s open their work's
-    # alert and rebuild the client a minute later.
-    node = _RebuiltNode(virtual_loop, *[kad_off] * 30, three_bugs_at=590.0)
-
-    node.run_for(650.0 + 7 * 60.0 + 1.0)  # eight readings after the rebuild, all off
-
-    assert node.amule_client.built_at == [0.0, 650.0]
-    notifications = node.observability.notifications
-    bugs = _warning(
-        "search 'keroro' amuled kad: a bug at each of its last 3 turns",
-        detail="cause: a bug in p2pwatch, its trace in the log",
-    )
-    assert [notification for _, notification in notifications] == [_KAD_OFF, bugs]

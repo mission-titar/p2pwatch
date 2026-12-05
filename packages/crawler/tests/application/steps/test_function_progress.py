@@ -39,7 +39,7 @@ def test_a_watch_started_again_keeps_the_first_start() -> None:
     progress = FunctionProgress(monotonic_clock=fake_time.monotonic)
     progress.start_watching()
     fake_time.advance(timedelta(minutes=5))
-    progress.start_watching()  # a stall watch built anew with its client
+    progress.start_watching()  # the stall watch's next look
     fake_time.advance(timedelta(minutes=10))
 
     assert progress.time_without_progress(_KAD) == timedelta(minutes=15)

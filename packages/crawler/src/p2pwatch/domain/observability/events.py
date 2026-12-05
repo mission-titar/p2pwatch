@@ -199,22 +199,6 @@ class SendsFailedAlertEnded:
 
 
 @dataclass(kw_only=True, frozen=True)
-class WorksStillFailing:
-    # An object, such as the aMule client, left unrepaired, ``works`` failing after ``rebuilds``.
-    object_name: str
-    works: tuple[str, ...]  # as the log names them: "search 'keroro' amuled ed2k"
-    rebuilds: int
-    node_id: NodeId
-
-
-@dataclass(kw_only=True, frozen=True)
-class WorksHealthyAgain:
-    # An unrepaired object's works all healthy again: its count reset, it is rebuilt again.
-    object_name: str
-    node_id: NodeId
-
-
-@dataclass(kw_only=True, frozen=True)
 class WorkBugsAlert:
     # A work meeting a bug at each of its latest ``in_a_row`` turns, such as a search's.
     work_name: str  # as the log names it: "search 'keroro' amuled ed2k"
@@ -312,8 +296,6 @@ type Event = (
     | NotificationsSavedAgain
     | SendsFailedAlert
     | SendsFailedAlertEnded
-    | WorksStillFailing
-    | WorksHealthyAgain
     | WorkBugsAlert
     | WorkBugsAlertEnded
     | ProgressStalledAlert

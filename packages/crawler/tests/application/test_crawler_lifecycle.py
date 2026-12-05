@@ -47,7 +47,6 @@ from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
-from tests.fakes.composition.fake_restartable_builder import FakeRestartableBuilder
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
 
@@ -117,7 +116,8 @@ class _WorkWhoseWaitRaises(Work):
 
 class _Crawl:
     """A ``CrawlerLifecycle`` over its real steps, the stores real, the rest fakes: two works
-    record their start, then wait for the stop."""
+    record their start, then wait for the stop, unless ``a_wait_raises`` makes them one work
+    whose wait raises."""
 
     def __init__(
         self,
@@ -128,6 +128,7 @@ class _Crawl:
         engine: MatchingEngine,
         download_enabled: bool = False,
         search_leaves_a_completion: bool = False,
+        a_wait_raises: bool = False,
     ) -> None:
         self.steps: list[str] = []
         self.backoff_states_seen_by_works: list[dict[BackoffKey, BackoffState]] = []
@@ -147,9 +148,10 @@ class _Crawl:
         )
         self._works_started = 0
         self._both_works_started = asyncio.Event()
-        self._works = [
-            SupervisedWork(work=work, time_limit=timedelta(days=1))
-            for work in (
+        works: tuple[Work, ...] = (
+            (_WorkWhoseWaitRaises(),)
+            if a_wait_raises
+            else (
                 _WorkLeavingACompletion(
                     "search", on_start=self._work_started, dispatcher=self.observability.dispatcher
                 )
@@ -157,11 +159,11 @@ class _Crawl:
                 else _WorkWaitingForTheStop("search", on_start=self._work_started),
                 _WorkWaitingForTheStop("status", on_start=self._work_started),
             )
-        ]
+        )
         node_health = build_node_health(observability_dispatcher=self.observability.dispatcher)
         local_database = local_database_dependency(node_id=_NODE_ID)
-        self._supervisor = Supervisor(
-            works=(),
+        supervisor = Supervisor(
+            works=[SupervisedWork(work=work, time_limit=timedelta(days=1)) for work in works],
             run_state_reader=self.run_state,
             # Its sleeps never end: with instant ones, every time limit would expire at once.
             monotonic_clock=FakeBlockingMonotonicClock(),
@@ -194,7 +196,7 @@ class _Crawl:
             ),
             backoff=self.backoff,
             download_enabled=download_enabled,
-            supervisor=self._supervisor,
+            supervisor=supervisor,
             notification_senders=[
                 NotificationSender(
                     service=service,
@@ -224,18 +226,14 @@ class _Crawl:
         if self._works_started == 2:
             self._both_works_started.set()
 
-    async def run_a_client_whose_wait_raises(self) -> None:
-        """Builds a client whose one work's wait raises, then runs the crawler."""
-        works = [SupervisedWork(work=_WorkWhoseWaitRaises(), time_limit=timedelta(days=1))]
-        await self._supervisor.build_first(FakeRestartableBuilder(works_over=lambda _: works))
+    async def run_until_a_wait_raises(self) -> None:
+        """Runs the crawler, its one work's wait raising."""
         await self.crawler_lifecycle.run(
             arm_shutdown_bound=lambda: self.steps.append("bound armed")
         )
 
     async def run_until_both_works_start_then_stop(self) -> None:
-        """Builds the one object the two works are over, runs the crawler until both have started,
-        then stops it."""
-        await self._supervisor.build_first(FakeRestartableBuilder(works_over=lambda _: self._works))
+        """Runs the crawler until both works have started, then stops it."""
         run = asyncio.create_task(
             self.crawler_lifecycle.run(arm_shutdown_bound=lambda: self.steps.append("bound armed"))
         )
@@ -443,10 +441,11 @@ async def test_a_raise_leaving_the_run_disarms_the_watchdog(
         decision_store=decision_store,
         catalog_scan_reader=catalog_scan_reader,
         engine=engine,
+        a_wait_raises=True,
     )
 
     with pytest.RaisesGroup(pytest.RaisesExc(KeyError, match="backoff")):
-        await asyncio.wait_for(crawl.run_a_client_whose_wait_raises(), 1.0)
+        await asyncio.wait_for(crawl.run_until_a_wait_raises(), 1.0)
 
     # The node online out, then the wait's raise leaving the run, no bound armed.
     assert crawl.steps == ["watchdog armed, 0 event(s) out", "watchdog disarmed, 1 event(s) out"]

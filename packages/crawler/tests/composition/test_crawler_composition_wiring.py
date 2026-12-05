@@ -593,6 +593,23 @@ async def test_a_node_whose_password_amuled_refuses_runs_alerts_and_logs_in_once
 
 
 @pytest.mark.asyncio
+async def test_a_node_logs_in_to_amuled_once_then_out_at_its_stop(tmp_path: Path) -> None:
+    config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
+    api = FakeAmuleApi()
+    default_sigterm = signal.getsignal(signal.SIGTERM)
+
+    with FakeAmuleApiServer(api) as server:
+        run = _crawl(server, config_path=config_path)
+        assert await asyncio.to_thread(
+            server.wait_for, lambda seen: _searches_read(seen) >= 1, timeout_seconds=_WAIT_SECONDS
+        )
+        _send_sigterm(default_sigterm)
+        await asyncio.wait_for(run, _WAIT_SECONDS)
+
+    assert (api.logins, api.logouts) == (1, 1)
+
+
+@pytest.mark.asyncio
 async def test_observer_mode_crawls_its_config_files_with_one_ed2k_search_until_a_sigterm(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

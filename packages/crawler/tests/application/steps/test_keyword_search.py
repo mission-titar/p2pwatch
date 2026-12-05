@@ -51,7 +51,6 @@ from tests.fakes.adapters.driven.fake_search_client import make_unreachable
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_timed_search_client import FakeTimedSearchClient
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
-from tests.fakes.composition.fake_restartable_builder import FakeRestartableBuilder
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
@@ -178,18 +177,16 @@ class _Searches:
         keywords: list[str],
         time_limit_of: SearchTimeLimitOf = lambda _keyword, *, channel: _DAY,
     ) -> None:
-        """Runs every search the node would list for ``keywords`` under the supervisor, the works
-        of one client, until the shutdown is requested."""
+        """Runs every search the node would list for ``keywords`` under the supervisor until the
+        shutdown is requested."""
         supervisor = Supervisor(
-            works=(),
+            works=self.works(client, keywords=keywords, time_limit_of=time_limit_of),
             run_state_reader=self.run_state,
             monotonic_clock=self.monotonic_clock,
             node_health=build_node_health(),
             node_id=_NODE_ID,
             logger=self.supervisor_logger,
         )
-        works = self.works(client, keywords=keywords, time_limit_of=time_limit_of)
-        await supervisor.build_first(FakeRestartableBuilder(works_over=lambda _state: works))
         await supervisor.supervise(arm_shutdown_bound=lambda: None)
 
     def run_for(
@@ -286,15 +283,10 @@ def test_a_bug_on_every_kad_search_logs_no_line_of_bugs_on_kad(searches: _Search
     # Each Kad search meets its bug at 30 s, 120 s and 210 s.
     searches.run_for(215.0, client=client, keywords=["keroro", "titar"])
 
-    # A bug is our code's, never Kad's: a search's third rebuilds the object, the client.
+    # A bug is our code's, never Kad's: each line names its search alone.
     lines = [*searches.health_logger.lines, *searches.supervisor_logger.lines]
     keroro, titar = "bug in search 'keroro' amuled kad", "bug in search 'titar' amuled kad"
-    assert [line.message for line in lines if "bug" in line.message] == [
-        *[keroro, titar] * 2,
-        keroro,
-        "restarting client amuled: bugs in its works",
-        titar,
-    ]
+    assert [line.message for line in lines if "bug" in line.message] == [keroro, titar] * 3
 
 
 def _searches_failed_lines(searches: _Searches) -> list[LoggedLine]:

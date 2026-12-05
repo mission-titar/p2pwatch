@@ -10,4 +10,4 @@ class OpenAlertWriter(ABC):
 
     @abstractmethod
     def set_open_alerts(self, open_alerts: tuple[OpenAlert, ...]) -> None:
-        """Replaces the alerts open, such as "client amuled" left unrepaired."""
+        """Replaces the alerts open, such as "amuled unreachable for 2 min"."""
