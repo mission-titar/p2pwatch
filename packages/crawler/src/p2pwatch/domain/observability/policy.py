@@ -21,7 +21,6 @@ from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import DecisionRecord
 from p2pwatch.domain.observability.events import (
     ChannelDegraded,
-    ChannelField,
     ChannelRecovered,
     ChannelStatusSampled,
     ClientPasswordAcceptedAgain,
@@ -145,16 +144,6 @@ def _label(decision: FileTargetDecision | None) -> str:
     return decision.tier
 
 
-_DEGRADED_PHRASE_BY_FIELD: dict[ChannelField, str] = {
-    "connected": "off its network",
-    "connectable": "not connectable",
-}
-_RECOVERED_PHRASE_BY_FIELD: dict[ChannelField, str] = {
-    "connected": "back on its network",
-    "connectable": "connectable again",
-}
-
-
 def _yes_no(flag: bool | None) -> str:
     return "unknown" if flag is None else "yes" if flag else "no"
 
@@ -218,16 +207,6 @@ def _channel_alert(
         detail=detail,
         node_id=event.node_id,
     )
-
-
-def _degraded_impact(event: ChannelDegraded) -> str:
-    match event.field:
-        case "connected":
-            return f"impact: no search on {event.channel}, fewer sources for our downloads"
-        case "connectable":
-            return "impact: fewer sources can reach our downloads"
-        case _:  # pragma: no cover
-            assert_never(event.field)
 
 
 def _watched(function: WatchedFunction) -> tuple[str, str]:
@@ -408,14 +387,11 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _channel_alert(
                 Severity.WARNING,
                 event=event,
-                state_phrase=f"{_DEGRADED_PHRASE_BY_FIELD[event.field]} "
-                f"for {event.degraded_for_seconds / 60:.0f} min",
-                detail=_degraded_impact(event),
+                state_phrase=f"off its network for {event.degraded_for_seconds / 60:.0f} min",
+                detail=f"impact: no search on {event.channel}, fewer sources for our downloads",
             )
         case ChannelRecovered():
-            return _channel_alert(
-                Severity.INFO, event=event, state_phrase=_RECOVERED_PHRASE_BY_FIELD[event.field]
-            )
+            return _channel_alert(Severity.INFO, event=event, state_phrase="back on its network")
         case SearchesRefused():
             return _relayed(
                 Severity.WARNING,

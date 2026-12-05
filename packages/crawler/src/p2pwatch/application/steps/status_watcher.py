@@ -21,7 +21,6 @@ from p2pwatch.domain.identifiers import Channel, ClientName
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.events import ChannelStatusSampled, ClientUnreachable
 from p2pwatch.domain.status_reading import (
-    CHANNEL_NOT_CONNECTABLE,
     CHANNEL_NOT_CONNECTED,
     CLIENT_UNREACHABLE,
     PASSWORD_REFUSED,
@@ -129,8 +128,4 @@ class StatusWatcher(Work):
         if connected is not None:
             await self._node_health.record(
                 on=on, rule=CHANNEL_NOT_CONNECTED, detected=not connected
-            )
-        if connectable is not None:
-            await self._node_health.record(
-                on=on, rule=CHANNEL_NOT_CONNECTABLE, detected=not connectable
             )

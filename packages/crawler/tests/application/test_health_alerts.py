@@ -84,10 +84,8 @@ def _status(*, ed2k: tuple[bool, bool | None], kad: tuple[bool, bool | None]) ->
     )
 
 
-_FEWER_SOURCES = "impact: fewer sources can reach our downloads"
 _UP = (True, True)
 _OFF = (False, None)  # off its network, so aMule cannot tell whether it is connectable
-_LOW_ID = (True, False)
 _ALL_UP = _status(ed2k=_UP, kad=_UP)
 
 
@@ -199,22 +197,6 @@ async def _disk_alerts(*free_readings: int) -> list[_Alert]:
                 _info("amuled kad: back on its network", at=12),
             ],
             id="kad off its network",
-        ),
-        pytest.param(
-            [_status(ed2k=_LOW_ID, kad=_UP)] * 6 + [_ALL_UP] * 6,
-            [
-                _warning("amuled ed2k: not connectable for 5 min", detail=_FEWER_SOURCES, at=6),
-                _info("amuled ed2k: connectable again", at=12),
-            ],
-            id="ed2k not connectable",
-        ),
-        pytest.param(
-            [_status(ed2k=_UP, kad=_LOW_ID)] * 6 + [_ALL_UP] * 6,
-            [
-                _warning("amuled kad: not connectable for 5 min", detail=_FEWER_SOURCES, at=6),
-                _info("amuled kad: connectable again", at=12),
-            ],
-            id="kad not connectable",
         ),
         pytest.param([_ALL_UP] * 15, [], id="healthy from the first reading"),
     ],

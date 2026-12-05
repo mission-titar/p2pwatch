@@ -164,9 +164,7 @@ def _info(message: str) -> RelayedLogLine:
     return RelayedLogLine(message=message, severity=Severity.INFO, node_id=_NODE_ID)
 
 
-_FEWER_SOURCES = "impact: fewer sources can reach our downloads"
 _NO_SEARCH_NO_DOWNLOAD = "impact: no search, no download"
-_KAD_NOT_CONNECTABLE = _warning("amuled kad: not connectable for 5 min", detail=_FEWER_SOURCES)
 _KAD_OFF = _warning(
     "amuled kad: off its network for 5 min",
     detail="impact: no search on kad, fewer sources for our downloads",
@@ -175,20 +173,16 @@ _UNREACHABLE = _warning("amuled unreachable for 2 min", detail=_NO_SEARCH_NO_DOW
 
 
 @pytest.mark.asyncio
-async def test_not_connectable_from_the_first_reading_alerts_at_five_minutes_once() -> None:
-    observability = await _run(*[_status(kad=_LOW_ID)] * 10)
-    assert observability.notifications == [(300.0, _KAD_NOT_CONNECTABLE)]
-    assert (
-        LoggedLine(
-            level="warning", message="channel amuled kad, not connectable: healthy to failing"
-        )
-        in observability.health_logger.lines
-    )
+async def test_a_node_in_low_id_for_ten_minutes_alerts_nothing() -> None:
+    # Low-ID is the default state, not an outage: the dashboard and the metrics show it.
+    observability = await _run(*[_status(ed2k=_LOW_ID, kad=_LOW_ID)] * 11)
+    assert observability.notifications == []
+    assert observability.health_logger.lines == []
 
 
 @pytest.mark.asyncio
 async def test_a_channel_failing_for_four_minutes_never_alerts() -> None:
-    alerts = await _alerts(*[_status(ed2k=_LOW_ID)] * 5, _status(ed2k=_UP))
+    alerts = await _alerts(*[_status(ed2k=(False, None))] * 5, _status(ed2k=_UP))
     assert alerts == []
 
 
@@ -224,35 +218,6 @@ async def test_an_unreachable_reading_between_two_runs_off_the_network_ends_noth
     off = _status(kad=(False, None))
     alerts = await _alerts(*[off] * 6, _DOWN, *[off] * 6)
     assert alerts == [(300.0, _KAD_OFF)]
-
-
-@pytest.mark.asyncio
-async def test_not_connectable_ends_at_the_sixth_connectable_reading() -> None:
-    alerts = await _alerts(*[_status(kad=_LOW_ID)] * 6, *[_status(kad=_UP)] * 6)
-    assert alerts == [
-        (300.0, _KAD_NOT_CONNECTABLE),
-        (660.0, _info("amuled kad: connectable again")),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_an_unknown_connectable_field_between_two_runs_not_connectable_records_nothing() -> (
-    None
-):
-    # aMule could not tell: the sixth reading not connectable is the seventh reading.
-    unknown = _status(kad=(True, None))
-    alerts = await _alerts(*[_status(kad=_LOW_ID)] * 3, unknown, *[_status(kad=_LOW_ID)] * 3)
-    assert alerts == [(360.0, _KAD_NOT_CONNECTABLE)]
-
-
-@pytest.mark.asyncio
-async def test_an_unknown_connectable_field_after_an_alert_ends_nothing() -> None:
-    unknown = _status(kad=(True, None))
-    alerts = await _alerts(*[_status(kad=_LOW_ID)] * 6, unknown, *[_status(kad=_UP)] * 6)
-    assert alerts == [
-        (300.0, _KAD_NOT_CONNECTABLE),
-        (720.0, _info("amuled kad: connectable again")),
-    ]
 
 
 @pytest.mark.asyncio
@@ -359,11 +324,15 @@ async def test_unreachable_for_one_minute_never_alerts() -> None:
 @pytest.mark.asyncio
 async def test_while_unreachable_the_channels_keep_their_latest_readings() -> None:
     # The two readings after the outage complete the channel's six; the third ends the client's.
-    low = _status(ed2k=_LOW_ID)
-    alerts = await _alerts(*[low] * 4, *[_DOWN] * 5, *[low] * 6)
+    off = _status(ed2k=(False, None))
+    alerts = await _alerts(*[off] * 4, *[_DOWN] * 5, *[off] * 6)
+    ed2k_off = _warning(
+        "amuled ed2k: off its network for 5 min",
+        detail="impact: no search on ed2k, fewer sources for our downloads",
+    )
     assert alerts == [
         (360.0, _UNREACHABLE),
-        (600.0, _warning("amuled ed2k: not connectable for 5 min", detail=_FEWER_SOURCES)),
+        (600.0, ed2k_off),
         (660.0, _info("amuled reachable again")),
     ]
 

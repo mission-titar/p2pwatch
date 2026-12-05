@@ -8,7 +8,6 @@ from p2pwatch.domain.health.health_rule import HealthRule, HealthState
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.events import (
     ChannelDegraded,
-    ChannelField,
     ChannelRecovered,
     ClientPasswordAcceptedAgain,
     ClientPasswordRefused,
@@ -18,7 +17,6 @@ from p2pwatch.domain.observability.events import (
     SearchesRefused,
 )
 from p2pwatch.domain.status_reading import (
-    CHANNEL_NOT_CONNECTABLE,
     CHANNEL_NOT_CONNECTED,
     CLIENT_UNREACHABLE,
     PASSWORD_REFUSED,
@@ -94,12 +92,11 @@ def test_the_client_fails_at_one_refused_password_and_heals_at_the_first_answer(
     ]
 
 
-def test_a_channel_s_dependency_is_named_after_it_and_holds_both_channel_rules() -> None:
+def test_a_channel_s_dependency_is_named_after_it_and_holds_the_not_connected_rule() -> None:
     kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
     assert (kad.name, kad.client_name, kad.channel) == ("channel amuled kad", "amuled", "kad")
     # A rule the dependency lacks would raise at its first record.
     assert kad.record(rule=CHANNEL_NOT_CONNECTED, detected=True) is None
-    assert kad.record(rule=CHANNEL_NOT_CONNECTABLE, detected=True) is None
 
 
 def test_a_channel_s_searches_fail_at_3_refused_in_a_row_and_heal_at_3_that_ran() -> None:
@@ -132,29 +129,14 @@ def test_a_refused_password_alerts_at_once_and_ends_once_accepted_again() -> Non
     )
 
 
-@pytest.mark.parametrize(
-    ("rule", "field", "about"),
-    [
-        (CHANNEL_NOT_CONNECTED, "connected", "channel amuled kad, not connected"),
-        (CHANNEL_NOT_CONNECTABLE, "connectable", "channel amuled kad, not connectable"),
-    ],
-)
-def test_a_channel_alerts_at_5_min_on_each_rule_of_its_readings_and_ends_once_healthy(
-    *, rule: HealthRule, field: ChannelField, about: str
-) -> None:
+def test_a_channel_off_its_network_alerts_at_5_min_and_ends_once_back_on_it() -> None:
     kad = channel_dependency(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID)
-    assert _alert_of(kad, rule=rule) == HealthAlert(
-        about=about,
+    assert _alert_of(kad, rule=CHANNEL_NOT_CONNECTED) == HealthAlert(
+        about="channel amuled kad, not connected",
         when_failing=ChannelDegraded(
-            client_name=_AMULED,
-            channel=_KAD,
-            field=field,
-            degraded_for_seconds=300.0,
-            node_id=_NODE_ID,
+            client_name=_AMULED, channel=_KAD, degraded_for_seconds=300.0, node_id=_NODE_ID
         ),
-        when_healthy_again=ChannelRecovered(
-            client_name=_AMULED, channel=_KAD, field=field, node_id=_NODE_ID
-        ),
+        when_healthy_again=ChannelRecovered(client_name=_AMULED, channel=_KAD, node_id=_NODE_ID),
     )
 
 

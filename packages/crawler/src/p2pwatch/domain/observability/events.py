@@ -6,7 +6,6 @@ DOMAIN ring (pure). One FROZEN dataclass per salient observable fact; tagged uni
 """
 
 from dataclasses import dataclass
-from typing import Literal
 
 from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.file_key import FileKey
@@ -89,9 +88,6 @@ class DownloadRejected:
     node_id: NodeId
 
 
-type ChannelField = Literal["connected", "connectable"]
-
-
 @dataclass(kw_only=True, frozen=True)
 class ChannelStatusSampled:
     # One status reading of a channel; None is unknown (the client's API did not answer).
@@ -103,10 +99,9 @@ class ChannelStatusSampled:
 
 @dataclass(kw_only=True, frozen=True)
 class ChannelDegraded:
-    # A channel's field has read False for ``degraded_for_seconds``: emitted once until it recovers.
+    # A channel off its network for ``degraded_for_seconds``: emitted once until it is back on it.
     client_name: ClientName
     channel: Channel
-    field: ChannelField
     degraded_for_seconds: float
     node_id: NodeId
 
@@ -115,7 +110,6 @@ class ChannelDegraded:
 class ChannelRecovered:
     client_name: ClientName
     channel: Channel
-    field: ChannelField
     node_id: NodeId
 
 
