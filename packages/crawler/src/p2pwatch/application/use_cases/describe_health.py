@@ -1,9 +1,7 @@
-"""Describes the node's health from the alerts open: an object left unrepaired is the one state a
-crawler restart may repair."""
+"""Describes the node's health from the alerts open, each failing it."""
 
 from p2pwatch.application.ports.driven.open_alert_reader import OpenAlertReader
 from p2pwatch.application.ports.driving.health_describer import HealthDescriber, HealthDescription
-from p2pwatch.domain.observability.events import WorksStillFailing
 
 
 class DescribeHealth(HealthDescriber):
@@ -11,10 +9,4 @@ class DescribeHealth(HealthDescriber):
         self._open_alert_reader = open_alert_reader
 
     def describe_health(self) -> HealthDescription:
-        return HealthDescription(
-            unrepaired_objects=tuple(
-                open_alert.alert.when_failing.object_name
-                for open_alert in self._open_alert_reader.read_open_alerts()
-                if isinstance(open_alert.alert.when_failing, WorksStillFailing)
-            )
-        )
+        return HealthDescription(open_alerts=self._open_alert_reader.read_open_alerts())

@@ -47,7 +47,8 @@ services:
     mem_limit: 2g
     environment:
       AMULE_API_PASSWORD: ${AMULE_API_PASSWORD:?}
-    # deploy/compose.yml's healthcheck, checked every 5 s.
+    # deploy/compose.yml's healthcheck, checked every 5 s: unhealthy once the eD2k channel's alert
+    # opens, minutes in, since no server answers here.
     healthcheck:
       test: ["CMD", "python", "-m", "p2pwatch", "health"]
       interval: 5s
