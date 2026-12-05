@@ -5,7 +5,7 @@ from pathlib import PurePath
 
 
 class CrawlerRunner(ABC):
-    """Crawls with the three config files, until a signal, the webui or a restart stops it."""
+    """Crawls with the three config files, until a signal or the webui stops it."""
 
     @abstractmethod
     async def run_crawler(
@@ -14,5 +14,4 @@ class CrawlerRunner(ABC):
         """Raises ``InvalidConfigError`` on a refused config, ``OutOfSpaceError`` short of disk
         space for a database's opening, ``HeldDatabaseError`` for a database another process
         holds, ``RefusedDatabaseError`` for one it cannot open or migrate,
-        ``ShutdownDeadlineError`` once the shutdown deadline fired, ``CrawlerRestartError`` once it
-        stopped for a restart, such as the crawl lost, every search failing."""
+        ``ShutdownDeadlineError`` once the shutdown deadline fired."""

@@ -41,7 +41,6 @@ from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import DownloadConfig
-from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.download.disk_space import download_disk_dependency
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.models import TargetSegment
@@ -172,12 +171,8 @@ class DownloadSteps:
             logger=StdlibLogger(SourceWatcher.__module__),
         )
         return (
-            SupervisedWork(
-                work=download_cycle, time_limit=time_limit, function=CrawlerFunction.DOWNLOADS
-            ),
-            SupervisedWork(
-                work=source_watcher, time_limit=time_limit, function=CrawlerFunction.DOWNLOADS
-            ),
+            SupervisedWork(work=download_cycle, time_limit=time_limit),
+            SupervisedWork(work=source_watcher, time_limit=time_limit),
         )
 
 
@@ -260,9 +255,7 @@ class AmuleClientWorks:
         )
         works = works_in_start_order(
             status_watcher=SupervisedWork(
-                work=status_watcher,
-                time_limit=self._time_limits.of_status_reading(),
-                function=None,
+                work=status_watcher, time_limit=self._time_limits.of_status_reading()
             ),
             tracking=(
                 ()
@@ -287,5 +280,5 @@ class AmuleClientWorks:
         # Its turn awaits nothing: the margin alone.
         return [
             *works,
-            SupervisedWork(work=stall_watch, time_limit=TIME_LIMIT_MARGIN, function=None),
+            SupervisedWork(work=stall_watch, time_limit=TIME_LIMIT_MARGIN),
         ]

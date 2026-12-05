@@ -14,16 +14,13 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
     SqliteObservationStore,
 )
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
-from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
-from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
+from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork, Work
-from p2pwatch.domain.crawler_function import CrawlerFunction
-from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
@@ -43,10 +40,8 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
 from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlockingMonotonicClock
-from tests.fakes.adapters.driven.fake_held_notifier import FakeHeldNotifier
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
-from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
 from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
@@ -55,7 +50,6 @@ from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.composition.fake_restartable_builder import FakeRestartableBuilder
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.application.steps.observability_dispatcher import ObservabilityOverFakes
-from tests.support.virtual_time import VirtualLoop
 
 _NODE_ID = NodeId("titar-node")
 _KAD = BackoffKey(client_name=ClientName("amuled"), channel=Channel("kad"))
@@ -108,23 +102,22 @@ class _WorkLeavingACompletion(_WorkWaitingForTheStop):
         await asyncio.Event().wait()
 
 
-class _WorkRaising(Work):
-    """Waits a second before each turn, the first included, then raises a bug."""
+class _WorkWhoseWaitRaises(Work):
+    """A work whose wait raises, outside any turn's boundary."""
 
     def __str__(self) -> str:
         return "search 'keroro' amuled kad"
 
     async def wait_for_next_turn(self) -> None:
-        await asyncio.sleep(1.0)  # noqa: TID251
+        raise KeyError("backoff")
 
     async def run_once(self) -> None:
-        raise KeyError("results")
+        """Never reached: its wait raises."""
 
 
 class _Crawl:
     """A ``CrawlerLifecycle`` over its real steps, the stores real, the rest fakes: two works
-    record their start, then wait for the stop; the supervisor sleeps on ``supervisor_clock``,
-    by default never waking."""
+    record their start, then wait for the stop."""
 
     def __init__(
         self,
@@ -135,13 +128,11 @@ class _Crawl:
         engine: MatchingEngine,
         download_enabled: bool = False,
         search_leaves_a_completion: bool = False,
-        supervisor_clock: MonotonicClock | None = None,
-        notifier: FakeNotifier | None = None,
     ) -> None:
         self.steps: list[str] = []
         self.backoff_states_seen_by_works: list[dict[BackoffKey, BackoffState]] = []
         self.observability = ObservabilityOverFakes()
-        self.notifier = notifier or FakeNotifier()
+        self.notifier = FakeNotifier()
         self.logger = FakeLogger()
         self.reevaluation = ObservabilityOverFakes()
         self.run_state = FakeRunStateStore()
@@ -157,7 +148,7 @@ class _Crawl:
         self._works_started = 0
         self._both_works_started = asyncio.Event()
         self._works = [
-            SupervisedWork(work=work, time_limit=timedelta(days=1), function=None)
+            SupervisedWork(work=work, time_limit=timedelta(days=1))
             for work in (
                 _WorkLeavingACompletion(
                     "search", on_start=self._work_started, dispatcher=self.observability.dispatcher
@@ -172,7 +163,7 @@ class _Crawl:
         self._supervisor = Supervisor(
             run_state_reader=self.run_state,
             # Its sleeps never end: with instant ones, every time limit would expire at once.
-            monotonic_clock=supervisor_clock or FakeBlockingMonotonicClock(),
+            monotonic_clock=FakeBlockingMonotonicClock(),
             node_health=node_health,
             node_id=_NODE_ID,
             logger=FakeLogger(),
@@ -232,19 +223,13 @@ class _Crawl:
         if self._works_started == 2:
             self._both_works_started.set()
 
-    async def run_a_client_buggy_at_every_turn(
-        self, *, arm_shutdown_bound: ShutdownBoundArmer = lambda: None
-    ) -> None:
-        """Builds a client whose one work raises at every turn, then runs the crawler, a graceful
-        shutdown requested at 2000 s."""
-        asyncio.get_running_loop().call_later(2000.0, self.run_state.set_shutdown_requested)
-        works = [
-            SupervisedWork(
-                work=_WorkRaising(), time_limit=timedelta(days=1), function=CrawlerFunction.CRAWL
-            )
-        ]
+    async def run_a_client_whose_wait_raises(self) -> None:
+        """Builds a client whose one work's wait raises, then runs the crawler."""
+        works = [SupervisedWork(work=_WorkWhoseWaitRaises(), time_limit=timedelta(days=1))]
         await self._supervisor.build_first(FakeRestartableBuilder(works_over=lambda _: works))
-        await self.crawler_lifecycle.run(arm_shutdown_bound=arm_shutdown_bound)
+        await self.crawler_lifecycle.run(
+            arm_shutdown_bound=lambda: self.steps.append("bound armed")
+        )
 
     async def run_until_both_works_start_then_stop(self) -> None:
         """Builds the one object the two works are over, runs the crawler until both have started,
@@ -444,8 +429,8 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
     assert crawl.observability.outbox_store.read_pending_notifications() == ()
 
 
-def test_a_function_lost_has_its_alert_sent_local_db_refusing_then_raises_its_error(
-    virtual_loop: VirtualLoop,
+@pytest.mark.asyncio
+async def test_a_raise_leaving_the_run_disarms_the_watchdog(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -457,90 +442,10 @@ def test_a_function_lost_has_its_alert_sent_local_db_refusing_then_raises_its_er
         decision_store=decision_store,
         catalog_scan_reader=catalog_scan_reader,
         engine=engine,
-        supervisor_clock=FakeLoopMonotonicClock(virtual_loop),
-    )
-    crawl.observability.outbox_store.writes_fail = True
-
-    with pytest.raises(CrawlerRestartError, match="^the crawl lost after 3 rebuilds$"):
-        virtual_loop.run_until_complete(crawl.run_a_client_buggy_at_every_turn())
-
-    online = ("🟢 node online (download off)", None)
-    bugs = (
-        "search 'keroro' amuled kad: a bug at each of its last 3 turns",
-        "cause: a bug in p2pwatch, its trace in the log",
-    )
-    unrepaired = (
-        "client amuled: search 'keroro' amuled kad still failing after 3 rebuilds",
-        "cause: a bug of its own, or a shared state a crawler restart would renew",
-    )
-    lost = ("the crawl lost: every search failing after 3 rebuilds", "impact: the crawler restarts")
-    not_saved = ("notifications not saved in local.db", "impact: lost at the next restart")
-    # Sent before the exit from memory, no save of the outbox ever having gone through: the
-    # third send records the third save refused.
-    assert crawl.notifier.calls == [
-        (
-            Audience.OPERATIONS,
-            RelayedLogLine(message=message, detail=detail, severity=s, node_id=_NODE_ID),
-        )
-        for (message, detail), s in [
-            (online, Severity.INFO),
-            (bugs, Severity.WARNING),
-            (unrepaired, Severity.WARNING),
-            (lost, Severity.WARNING),
-            (not_saved, Severity.WARNING),
-        ]
-    ]
-    assert crawl.observability.outbox_store.read_pending_notifications() == ()
-
-
-def test_a_function_lost_disarms_the_watchdog_as_its_error_leaves_the_run(
-    virtual_loop: VirtualLoop,
-    *,
-    observation_store: SqliteObservationStore,
-    decision_store: SqliteDecisionStore,
-    catalog_scan_reader: SqliteCatalogScanReader,
-    engine: MatchingEngine,
-) -> None:
-    crawl = _Crawl(
-        observation_store,
-        decision_store=decision_store,
-        catalog_scan_reader=catalog_scan_reader,
-        engine=engine,
-        supervisor_clock=FakeLoopMonotonicClock(virtual_loop),
     )
 
-    with pytest.raises(CrawlerRestartError):
-        virtual_loop.run_until_complete(crawl.run_a_client_buggy_at_every_turn())
+    with pytest.RaisesGroup(pytest.RaisesExc(KeyError, match="backoff")):
+        await asyncio.wait_for(crawl.run_a_client_whose_wait_raises(), 1.0)
 
-    # The node online, the work's bugs, the object left unrepaired, the function lost.
-    assert crawl.steps == ["watchdog armed, 0 event(s) out", "watchdog disarmed, 4 event(s) out"]
-
-
-def test_a_deadline_cutting_the_drain_of_a_function_lost_keeps_its_error(
-    virtual_loop: VirtualLoop,
-    *,
-    observation_store: SqliteObservationStore,
-    decision_store: SqliteDecisionStore,
-    catalog_scan_reader: SqliteCatalogScanReader,
-    engine: MatchingEngine,
-) -> None:
-    crawl = _Crawl(
-        observation_store,
-        decision_store=decision_store,
-        catalog_scan_reader=catalog_scan_reader,
-        engine=engine,
-        supervisor_clock=FakeLoopMonotonicClock(virtual_loop),
-        notifier=FakeHeldNotifier(),
-    )
-
-    async def run_within_a_bound() -> None:
-        # As the composition's: armed when the supervision ends, it cuts the held send 1 s later.
-        async with asyncio.timeout(None) as bound:
-            await crawl.run_a_client_buggy_at_every_turn(
-                arm_shutdown_bound=lambda: bound.reschedule(virtual_loop.time() + 1.0)
-            )
-
-    with pytest.raises((CrawlerRestartError, TimeoutError)) as raised:
-        virtual_loop.run_until_complete(run_within_a_bound())
-
-    assert str(raised.value) == "the crawl lost after 3 rebuilds"
+    # The node online out, then the wait's raise leaving the run, no bound armed.
+    assert crawl.steps == ["watchdog armed, 0 event(s) out", "watchdog disarmed, 1 event(s) out"]

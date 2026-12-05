@@ -7,7 +7,6 @@ DOMAIN ring (pure). One FROZEN dataclass per salient observable fact; tagged uni
 
 from dataclasses import dataclass
 
-from p2pwatch.domain.crawler_function import CrawlerFunction
 from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.file_target_decision import FileTargetDecision
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
@@ -200,14 +199,6 @@ class SendsFailedAlertEnded:
 
 
 @dataclass(kw_only=True, frozen=True)
-class CrawlerFunctionLost:
-    # A function, such as the crawl, lost after ``rebuilds`` rebuilds in vain: the crawler restarts.
-    function: CrawlerFunction
-    rebuilds: int
-    node_id: NodeId
-
-
-@dataclass(kw_only=True, frozen=True)
 class WorksStillFailing:
     # An object, such as the aMule client, left unrepaired, ``works`` failing after ``rebuilds``.
     object_name: str
@@ -321,7 +312,6 @@ type Event = (
     | NotificationsSavedAgain
     | SendsFailedAlert
     | SendsFailedAlertEnded
-    | CrawlerFunctionLost
     | WorksStillFailing
     | WorksHealthyAgain
     | WorkBugsAlert

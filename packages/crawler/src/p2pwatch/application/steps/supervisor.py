@@ -2,9 +2,7 @@
 built, until the shutdown is requested, then cancels them all; a turn that raises or outlasts its
 time limit fails alone, the others go on. It judges each work on its own turns, opens the alert of
 one that keeps meeting bugs, and rebuilds its object, such as the aMule client, waiting longer
-each time; its third rebuild in vain leaves it unrepaired, with an alert, and a function of the
-crawler wholly lost, such as the crawl, every search failing, ends the supervision with a
-``CrawlerRestartError``."""
+each time; its third rebuild in vain leaves it unrepaired, with an alert."""
 
 import asyncio
 from collections.abc import Sequence
@@ -19,8 +17,6 @@ from p2pwatch.application.ports.driven.restartable_builder import RestartableBui
 from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.work import SupervisedWork, Work
-from p2pwatch.domain.crawler_function import CrawlerFunction
-from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.health.health_rule import HealthRule, HealthState
@@ -39,7 +35,7 @@ WAIT_AFTER_A_BUG = timedelta(seconds=60)
 BUGS = HealthRule(name="bugs", in_a_row=3)
 
 # Past three, nothing tells a work's own bug from a shared state but a crawler restart: the object
-# is left unrepaired, and the crawler restarts only once a function is wholly lost.
+# is left unrepaired.
 REBUILDS_IN_VAIN_AT_MOST = 3
 
 # Doubled after each rebuild in vain, 1, 2, then 4 min, as Kubernetes' CrashLoopBackOff waits.
@@ -62,8 +58,7 @@ class _WorkTurns:
     """Whether each latest turn of one work met a bug, such as a search's, kept across its
     object's rebuilds, and its turns since the latest."""
 
-    def __init__(self, function: CrawlerFunction | None) -> None:
-        self.function = function
+    def __init__(self) -> None:
         self.bugs = HealthState.HEALTHY
         self._latest_met_a_bug: tuple[bool, ...] = ()
         self._since_build: tuple[bool, ...] = ()
@@ -114,16 +109,6 @@ class _SupervisedObject:
         """Whether its third rebuild in vain left it so: rebuilt no more until every work of it that
         turned failing is healthy again."""
         return self._in_vain >= REBUILDS_IN_VAIN_AT_MOST
-
-    def states_of(self, function: CrawlerFunction) -> list[HealthState]:
-        """The bugs' state of each of its works serving ``function``, each failing while it holds no
-        work, its third rebuild having raised."""
-        lost = self.unrepaired and self._works_stopped
-        return [
-            HealthState.FAILING if lost else turns.bugs
-            for turns in self._works.values()
-            if turns.function is function
-        ]
 
     def turns_of(self, supervised: SupervisedWork) -> _WorkTurns:
         """The turns of one of its works, kept across its rebuilds."""
@@ -187,7 +172,7 @@ class _SupervisedObject:
 
     def _hold(self, works: Sequence[SupervisedWork]) -> None:
         for supervised in works:
-            self._works.setdefault(str(supervised.work), _WorkTurns(supervised.function))
+            self._works.setdefault(str(supervised.work), _WorkTurns())
 
 
 class Supervisor:
@@ -215,8 +200,6 @@ class Supervisor:
         self._objects: dict[RestartableBuilder[SupervisedWork], _SupervisedObject] = {}
         # Each unrepaired object's alert as it opened, its works failing then, to end that one.
         self._unrepaired_alerts: dict[_SupervisedObject, HealthAlert] = {}
-        # A function of the crawler wholly lost, which ends the supervision.
-        self._restarts_decided: asyncio.Queue[CrawlerRestartError] = asyncio.Queue()
 
     async def build_first(
         self, builder: RestartableBuilder[SupervisedWork]
@@ -236,25 +219,21 @@ class Supervisor:
 
     async def supervise(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
         """Takes the turns of each object's works and runs each rebuild until the shutdown is
-        requested or a function is wholly lost, arms the bound, cancels them, then raises the
-        latter's ``CrawlerRestartError``; a wait's exception escapes in a group."""
+        requested, arms the bound, then cancels them; a wait's exception escapes in a group."""
         async with asyncio.TaskGroup() as group:
             for supervised in self._objects.values():
                 for work in supervised.latest.works():
                     self._add(work, over=supervised, group=group)
             rebuilds = group.create_task(self._rebuild_each_decided(group))
-            restart = group.create_task(self._restarts_decided.get())
             requested = group.create_task(self._run_state_reader.wait_until_shutdown_requested())
-            await asyncio.wait((restart, requested), return_when=asyncio.FIRST_COMPLETED)
+            # Through asyncio.wait: the works see the shutdown a few loop turns before it.
+            await asyncio.wait((requested,))
             arm_shutdown_bound()
-            for task in (rebuilds, restart, requested):
-                task.cancel()
+            rebuilds.cancel()
             # Every work, not only the searches: one asleep in its wait would hold the unwind
             # until the bound fires, and turn a clean stop into a forced one.
             for task in tuple(self._running):
                 task.cancel()
-        if not restart.cancelled():
-            raise restart.result()
 
     def _add(
         self, supervised: SupervisedWork, *, over: _SupervisedObject, group: asyncio.TaskGroup
@@ -281,7 +260,6 @@ class Supervisor:
             supervised.count_in_vain()
             if supervised.unrepaired:
                 await self._alert_unrepaired(supervised)
-                self._restart_if_a_function_is_lost()
                 return
 
     async def _alert_unrepaired(self, supervised: _SupervisedObject) -> None:
@@ -296,21 +274,6 @@ class Supervisor:
         alert = HealthAlert(when_failing=still_failing, when_healthy_again=healthy_again)
         self._unrepaired_alerts[supervised] = alert
         await self._node_health.open_alert(alert)
-
-    def _restart_if_a_function_is_lost(self) -> None:
-        """Ends the supervision once a function is wholly lost: every object serving it
-        unrepaired, every one of its works failing, one that never turned not failing."""
-        for function in CrawlerFunction:
-            states = {
-                supervised: supervised.states_of(function) for supervised in self._objects.values()
-            }
-            serving = [supervised for supervised, of_function in states.items() if of_function]
-            works = {state for of_function in states.values() for state in of_function}
-            lost = works == {HealthState.FAILING}
-            if lost and all(supervised.unrepaired for supervised in serving):
-                restart = CrawlerRestartError(function, rebuilds=REBUILDS_IN_VAIN_AT_MOST)
-                self._restarts_decided.put_nowait(restart)
-                return
 
     async def _stop_works_over(self, supervised: _SupervisedObject) -> None:
         stopping = [task for task, over in self._running.items() if over is supervised]
@@ -359,8 +322,6 @@ class Supervisor:
                     await self._node_health.end_alert(self._unrepaired_alerts.pop(over))
                 case _:  # nothing decided
                     pass
-            if over.unrepaired:
-                self._restart_if_a_function_is_lost()
 
     async def _alert_on_bugs(
         self, work: Work, *, previous: HealthState, current: HealthState

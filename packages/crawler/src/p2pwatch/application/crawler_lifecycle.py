@@ -1,6 +1,5 @@
 """``CrawlerLifecycle``: the root of the crawler's graph, which the composition runs once built."""
 
-import asyncio
 from collections.abc import Sequence
 
 from p2pwatch.application.ports.driven.logger import Logger
@@ -10,15 +9,14 @@ from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.notification_sender import NotificationSender, empty_the_outbox
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
-from p2pwatch.domain.crawler_restart_error import CrawlerRestartError
 from p2pwatch.domain.identifiers import NodeId
-from p2pwatch.domain.observability.events import CrawlerFunctionLost, CrawlerStarted
+from p2pwatch.domain.observability.events import CrawlerStarted
 
 
 class CrawlerLifecycle:
     """Under its loop's watchdog, resumes the saved backoffs, announces the node online,
     re-evaluates the catalog, has the supervisor run the works of the objects it built, then
-    sends the notifications left, a function lost's alert among them."""
+    sends the notifications left."""
 
     def __init__(
         self,
@@ -45,7 +43,7 @@ class CrawlerLifecycle:
 
     async def run(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
         """Runs until the shutdown is requested, then sends what the outbox holds within the bound
-        it arms; a function lost raises its ``CrawlerRestartError``, its alert sent or cut."""
+        it arms."""
         with self._loop_watchdog.exit_if_the_loop_freezes():
             await self._run(arm_shutdown_bound=arm_shutdown_bound)
 
@@ -60,19 +58,5 @@ class CrawlerLifecycle:
         # Before the works, so the first search's tier actions (download wake, notify) see the
         # current policy.
         await self._catalog_reevaluator.reevaluate()
-        try:
-            await self._supervisor.supervise(arm_shutdown_bound=arm_shutdown_bound)
-        except CrawlerRestartError as restart:
-            await self._observability_dispatcher.dispatch(
-                CrawlerFunctionLost(
-                    function=restart.function,
-                    rebuilds=restart.rebuilds,
-                    node_id=self._node_id,
-                )
-            )
-            try:
-                await empty_the_outbox(self._notification_senders)
-            except asyncio.CancelledError as cut:  # by the shutdown deadline: a restart still
-                raise restart from cut
-            raise
+        await self._supervisor.supervise(arm_shutdown_bound=arm_shutdown_bound)
         await empty_the_outbox(self._notification_senders)
