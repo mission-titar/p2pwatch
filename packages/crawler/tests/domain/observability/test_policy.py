@@ -263,18 +263,6 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="amuled download disk above its floor again"),
     ),
     (
-        ev.NotificationsNotSaved(node_id=_NODE_ID),
-        _relayed(
-            Severity.WARNING,
-            message="notifications not saved in local.db",
-            detail="impact: lost at the next restart",
-        ),
-    ),
-    (
-        ev.NotificationsSavedAgain(node_id=_NODE_ID),
-        _relayed(Severity.INFO, message="notifications saved again"),
-    ),
-    (
         ev.SendsFailedAlert(service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,

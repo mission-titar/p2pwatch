@@ -20,7 +20,6 @@ from p2pwatch.domain.observability.notification import CompletedDownload, Relaye
 from p2pwatch.domain.observability.notification_sends import (
     NotificationRefusedError,
     PendingNotification,
-    local_database_dependency,
     notification_service_dependencies,
 )
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
@@ -28,7 +27,6 @@ from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_hanging_notifier import FakeHangingNotifier
 from tests.fakes.adapters.driven.fake_held_notifier import FakeHeldNotifier
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
-from tests.fakes.adapters.driven.fake_notification_outbox_store import FakeNotificationOutboxStore
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
@@ -70,7 +68,6 @@ def _sender(
         service_dependencies=notification_service_dependencies(
             notifier.services(), node_id=_NODE_ID
         ),
-        local_database=local_database_dependency(node_id=_NODE_ID),
         logger=logger or FakeLogger(),
     )
 
@@ -91,7 +88,6 @@ def _sender_over(
         notification_timeout_seconds=5.0,
         node_health=node_health,
         service_dependencies=service_parts,
-        local_database=local_database_dependency(node_id=_NODE_ID),
         logger=FakeLogger(),
     )
 
@@ -105,22 +101,12 @@ def _refusal_alert(service: NotificationService) -> RelayedLogLine:
     )
 
 
-def _empty_outbox(store: FakeNotificationOutboxStore | None = None) -> NotificationOutbox:
-    if store is None:
-        store = FakeNotificationOutboxStore()
-    return NotificationOutbox(
-        writer=store,
-        reader=store,
-        services=ONE_SERVICE_PER_AUDIENCE,
-        waker=FakeWaker(),
-        logger=FakeLogger(),
-    )
+def _empty_outbox() -> NotificationOutbox:
+    return NotificationOutbox(waker=FakeWaker())
 
 
-def _completed_left(
-    *, times: int = 1, store: FakeNotificationOutboxStore | None = None
-) -> NotificationOutbox:
-    outbox = _empty_outbox(store)
+def _completed_left(*, times: int = 1) -> NotificationOutbox:
+    outbox = _empty_outbox()
     for _ in range(times):
         outbox.leave(_COMPLETED, services=[_COMMUNITY])
     return outbox
@@ -179,26 +165,6 @@ async def test_sends_that_worked_record_their_service_s_sends_as_not_failed() ->
     ]
 
 
-async def test_a_turn_records_on_the_local_database_whether_the_outbox_s_latest_save_failed() -> (
-    None
-):
-    health_logger, store = FakeLogger(), FakeNotificationOutboxStore()
-    outbox = _completed_left(times=3, store=store)
-    sender = _sender(FakeNotifier(), outbox=outbox, health_logger=health_logger)
-    store.writes_fail = True
-    await sender.send_what_is_left()
-    store.writes_fail = False
-    for _ in range(3):
-        outbox.leave(_COMPLETED, services=[_COMMUNITY])
-
-    await sender.send_what_is_left()
-
-    assert health_logger.lines == [
-        LoggedLine(level="warning", message="local database, saves failed: healthy to failing"),
-        LoggedLine(level="info", message="local database, saves failed: failing to healthy"),
-    ]
-
-
 async def test_a_refused_send_is_a_failed_send_logged_in_one_line_and_removed() -> None:
     logger, health_logger, outbox = FakeLogger(), FakeLogger(), _completed_left(times=3)
     refusing = FakeRaisingNotifier(NotificationRefusedError("the service refused it (FAILURE)"))
@@ -231,28 +197,16 @@ async def test_a_send_past_its_timeout_is_a_failed_send_logged_in_one_line_and_r
 
 
 async def test_any_other_exception_of_the_notifier_is_a_bug_of_the_turn_its_entry_removed() -> None:
-    health_logger, store, bug = (
-        FakeLogger(),
-        FakeNotificationOutboxStore(),
-        RuntimeError("canal mort"),
-    )
-    outbox = _completed_left(times=3, store=store)
+    health_logger, bug = FakeLogger(), RuntimeError("canal mort")
+    outbox = _completed_left(times=3)
     sender = _sender(FakeRaisingNotifier(bug), outbox=outbox, health_logger=health_logger)
-    store.writes_fail = True
 
     for _ in range(3):
         with pytest.raises(RuntimeError) as raised:
             await sender.run_once()
 
-    # A bug tells nothing of whether the service takes the sends, but its removal's save counts.
-    saves_failed = LoggedLine(
-        level="warning", message="local database, saves failed: healthy to failing"
-    )
-    assert (raised.value, health_logger.lines, outbox.oldest(_COMMUNITY)) == (
-        bug,
-        [saves_failed],
-        None,
-    )
+    # A bug tells nothing of whether the service takes the sends.
+    assert (raised.value, health_logger.lines, outbox.oldest(_COMMUNITY)) == (bug, [], None)
 
 
 async def test_a_timeout_error_the_notifier_raises_itself_is_a_bug_not_a_timeout() -> None:
@@ -280,7 +234,7 @@ async def test_a_turn_with_nothing_left_sends_and_records_nothing() -> None:
     notifier, health_logger = FakeNotifier(), FakeLogger()
     sender = _sender(notifier, outbox=_empty_outbox(), health_logger=health_logger)
 
-    for _ in range(3):  # three records would turn the local database's rule
+    for _ in range(3):  # three records would turn its service's rule
         await sender.run_once()
 
     assert (notifier.calls, health_logger.lines) == ([], [])
@@ -330,21 +284,16 @@ async def test_emptying_the_outbox_sends_each_service_s_at_once_a_held_send_hold
 
 
 async def test_emptying_the_outbox_sends_what_a_send_left_for_a_service_already_emptied() -> None:
-    observability, notifier = ObservabilityOverFakes(), FakeNotifier()
-    observability.outbox_store.writes_fail = True
+    observability, notifier = ObservabilityOverFakes(), FakeNotifier(refusing=[_COMMUNITY])
     node_health = build_node_health(observability_dispatcher=observability.dispatcher)
-    local_database = local_database_dependency(node_id=_NODE_ID)
     parts = notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID)
     senders = [
-        NotificationSender(
-            service=service,
-            outbox=observability.outbox,
+        _sender_over(
+            observability,
             notifier=notifier,
-            notification_timeout_seconds=5.0,
+            service=service,
             node_health=node_health,
-            service_dependencies=parts,
-            local_database=local_database,
-            logger=FakeLogger(),
+            service_parts=parts,
         )
         for service in (_OPERATIONS, _COMMUNITY)
     ]
@@ -353,16 +302,8 @@ async def test_emptying_the_outbox_sends_what_a_send_left_for_a_service_already_
 
     await empty_the_outbox(senders)
 
-    # The third community send records the third save refused, once the operations' had none.
-    not_saved = RelayedLogLine(
-        message="notifications not saved in local.db",
-        detail="impact: lost at the next restart",
-        severity=Severity.WARNING,
-        node_id=_NODE_ID,
-    )
-    assert notifier.calls == [(Audience.COMMUNITY, _COMPLETED)] * 3 + [
-        (Audience.OPERATIONS, not_saved)
-    ]
+    # The third community send refused opens its alert, once the operations' had none.
+    assert notifier.calls == [(Audience.OPERATIONS, _refusal_alert(_COMMUNITY))]
 
 
 async def test_two_services_one_refusing_the_other_sent_once_the_refused_tried_once() -> None:
@@ -468,34 +409,3 @@ async def test_the_one_operations_service_refusing_every_send_is_alerted_in_the_
         LoggedLine(level="warning", message=f"{refusal.message}: {refusal.detail}")
     ]
     assert (observability.notifications, observability.outbox.oldest(_OPERATIONS)) == ([], None)
-
-
-async def test_a_local_database_refusing_every_save_still_sends_every_entry_and_its_alert() -> None:
-    observability, health_logger, notifier = ObservabilityOverFakes(), FakeLogger(), FakeNotifier()
-    observability.outbox_store.writes_fail = True
-    sender = _sender_over(
-        observability,
-        notifier=notifier,
-        service=_OPERATIONS,
-        node_health=build_node_health(
-            observability_dispatcher=observability.dispatcher, logger=health_logger
-        ),
-        service_parts=notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID),
-    )
-    for _ in range(3):
-        observability.outbox.leave(_ONLINE, services=[_OPERATIONS])
-
-    await sender.send_what_is_left()
-
-    not_saved = RelayedLogLine(
-        message="notifications not saved in local.db",
-        detail="impact: lost at the next restart",
-        severity=Severity.WARNING,
-        node_id=_NODE_ID,
-    )
-    assert notifier.calls == [(Audience.OPERATIONS, _ONLINE)] * 3 + [
-        (Audience.OPERATIONS, not_saved)
-    ]
-    assert health_logger.lines == [
-        LoggedLine(level="warning", message="local database, saves failed: healthy to failing")
-    ]

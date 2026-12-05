@@ -2,8 +2,7 @@
 
 COMPOSITION ring (the only one allowed to import adapters AND application). Builds:
 - ONE ``SqliteObservationStore`` + ``SqliteCatalogScanReader``, ``SqliteDecisionStore``,
-  ``SqliteNodeIdStore``, ``SqliteBackoffStateStore``, ``SqliteSearchStartStore`` and
-  ``SqliteNotificationOutboxStore``
+  ``SqliteNodeIdStore``, ``SqliteBackoffStateStore`` and ``SqliteSearchStartStore``
   (each built once), connections opened by the ``SqliteDatabaseOpener``
   (migrations applied at startup, a failed one stopping the start).
 - the ``MatchingEngine`` (once),
@@ -70,9 +69,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import Sql
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_state_reader import (
     SqliteNodeStateReader,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_notification_outbox_store import (
-    SqliteNotificationOutboxStore,
-)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
@@ -134,10 +130,7 @@ from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, Keyword
 from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.matching_read import MatchingExplainer
-from p2pwatch.domain.observability.notification_sends import (
-    local_database_dependency,
-    notification_service_dependencies,
-)
+from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 
 _logger = logging.getLogger(__name__)
@@ -429,15 +422,7 @@ class CrawlerComposition(CrawlerRunner):
 
             notifier = build_notifier()
             service_parts = notification_service_dependencies(notifier.services(), node_id=node_id)
-            local_database = local_database_dependency(node_id=node_id)
-            outbox_store = SqliteNotificationOutboxStore(local_connection)
-            outbox = NotificationOutbox(
-                writer=outbox_store,
-                reader=outbox_store,
-                services=tuple(service_parts),
-                waker=waker,
-                logger=StdlibLogger(NotificationOutbox.__module__),
-            )
+            outbox = NotificationOutbox(waker=waker)
             observability_dispatcher = ObservabilityDispatcher(
                 logger=StdlibLogger(ObservabilityDispatcher.__module__),
                 node_metric_writer=node_metric_store,
@@ -461,7 +446,6 @@ class CrawlerComposition(CrawlerRunner):
                         notification_timeout_seconds=observability.notification_timeout_seconds,
                         node_health=node_health,
                         service_dependencies=service_parts,
-                        local_database=local_database,
                         logger=StdlibLogger(NotificationSender.__module__),
                     )
                     for service in service_parts

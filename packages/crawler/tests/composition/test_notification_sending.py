@@ -14,16 +14,12 @@ from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.notification_sending import notification_sending
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.notification import RelayedLogLine
-from p2pwatch.domain.observability.notification_sends import (
-    local_database_dependency,
-    notification_service_dependencies,
-)
+from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_hanging_notifier import FakeHangingNotifier
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
-from tests.fakes.adapters.driven.fake_notification_outbox_store import FakeNotificationOutboxStore
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
@@ -36,15 +32,17 @@ _COMMUNITY, _OPERATIONS = ONE_SERVICE_PER_AUDIENCE
 _ONLINE = RelayedLogLine(message="🟢 node online", severity=Severity.INFO, node_id=NodeId("n1"))
 
 
-def _outbox(store: FakeNotificationOutboxStore | None = None) -> NotificationOutbox:
-    store = store or FakeNotificationOutboxStore()
-    return NotificationOutbox(
-        writer=store,
-        reader=store,
-        services=ONE_SERVICE_PER_AUDIENCE,
-        waker=FakeWaker(),
-        logger=FakeLogger(),
-    )
+def _outbox() -> NotificationOutbox:
+    return NotificationOutbox(waker=FakeWaker())
+
+
+def _left(outbox: NotificationOutbox, *, service: NotificationService) -> int:
+    """How many entries ``outbox`` holds for ``service``, taken out."""
+    left = 0
+    while (entry := outbox.oldest(service)) is not None:
+        outbox.remove(entry)
+        left += 1
+    return left
 
 
 def _sender(
@@ -59,7 +57,6 @@ def _sender(
         service_dependencies=notification_service_dependencies(
             ONE_SERVICE_PER_AUDIENCE, node_id=NodeId("n1")
         ),
-        local_database=local_database_dependency(node_id=NodeId("n1")),
         logger=FakeLogger(),
     )
 
@@ -127,15 +124,15 @@ def test_a_notifier_meeting_a_bug_at_every_send_has_each_service_send_on_a_minut
     virtual_loop: VirtualLoop,
 ) -> None:
     raising = FakeRaisingNotifier(RuntimeError("an embed apprise cannot build"))
-    store = FakeNotificationOutboxStore()
-    outbox = _outbox(store)
+    outbox = _outbox()
     for _ in range(30):
         outbox.leave(_ONLINE, services=ONE_SERVICE_PER_AUDIENCE)
 
     _supervise_until(virtual_loop, *_sending(outbox=outbox, notifier=raising), seconds=1470.0)
 
     # A send that met a bug removes its entry: 25 of each service's 30, at 0 s then a minute apart.
-    assert (raising.sends, len(store.read_pending_notifications())) == (50, 10)
+    left = [_left(outbox, service=service) for service in ONE_SERVICE_PER_AUDIENCE]
+    assert (raising.sends, left) == (50, [5, 5])
 
 
 def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_work_alone(
