@@ -165,7 +165,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.ChannelDegraded(
+        ev.ChannelNotConnectedAlert(
             client_name=ClientName("amuled"),
             channel=Channel("ed2k"),
             degraded_for_seconds=300.0,
@@ -178,13 +178,13 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.ChannelRecovered(
+        ev.ChannelNotConnectedAlertEnded(
             client_name=ClientName("amuled"), channel=Channel("ed2k"), node_id=_NODE_ID
         ),
         _relayed(Severity.INFO, message="amuled ed2k: back on its network"),
     ),
     (
-        ev.SearchesRefused(
+        ev.ChannelSearchesFailedAlert(
             client_name=ClientName("amuled"), channel=Channel("ed2k"), node_id=_NODE_ID
         ),
         _relayed(
@@ -194,13 +194,13 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.SearchesAcceptedAgain(
+        ev.ChannelSearchesFailedAlertEnded(
             client_name=ClientName("amuled"), channel=Channel("ed2k"), node_id=_NODE_ID
         ),
         _relayed(Severity.INFO, message="amuled ed2k: the network accepts our searches again"),
     ),
     (
-        ev.ClientUnreachableLasting(
+        ev.ClientUnreachableAlert(
             client_name=ClientName("amuled"), unreachable_for_seconds=120.0, node_id=_NODE_ID
         ),
         _relayed(
@@ -210,11 +210,11 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.ClientReachableAgain(client_name=ClientName("amuled"), node_id=_NODE_ID),
+        ev.ClientUnreachableAlertEnded(client_name=ClientName("amuled"), node_id=_NODE_ID),
         _relayed(Severity.INFO, message="amuled reachable again"),
     ),
     (
-        ev.ClientPasswordRefused(client_name=ClientName("amuled"), node_id=_NODE_ID),
+        ev.ClientPasswordRefusedAlert(client_name=ClientName("amuled"), node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
             message="amuled refuses the password: check the configuration",
@@ -222,7 +222,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.ClientPasswordAcceptedAgain(client_name=ClientName("amuled"), node_id=_NODE_ID),
+        ev.ClientPasswordRefusedAlertEnded(client_name=ClientName("amuled"), node_id=_NODE_ID),
         _relayed(Severity.INFO, message="amuled accepts the password again"),
     ),
     (
@@ -250,7 +250,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.DiskSpaceLow(
+        ev.DiskSpaceLowAlert(
             client_name=ClientName("amuled"), min_free_bytes=10 * 2**30, node_id=_NODE_ID
         ),
         _relayed(
@@ -260,7 +260,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.DiskSpaceSufficientAgain(client_name=ClientName("amuled"), node_id=_NODE_ID),
+        ev.DiskSpaceLowAlertEnded(client_name=ClientName("amuled"), node_id=_NODE_ID),
         _relayed(Severity.INFO, message="amuled download disk above its floor again"),
     ),
     (
@@ -276,19 +276,19 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="notifications saved again"),
     ),
     (
-        ev.NotificationServiceSendsFailing(service=_DISCORD, node_id=_NODE_ID),
+        ev.SendsFailedAlert(service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
-            message="discord community refuses our notifications",
+            message="discord community does not take our notifications",
             detail="impact: the notifications sent to it are lost",
             skipped_service=_DISCORD,
         ),
     ),
     (
-        ev.NotificationServiceSendsPassingAgain(service=_DISCORD, node_id=_NODE_ID),
+        ev.SendsFailedAlertEnded(service=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.INFO,
-            message="discord community accepts our notifications again",
+            message="discord community takes our notifications again",
             skipped_service=_DISCORD,
         ),
     ),
@@ -318,7 +318,9 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="client amuled: every work healthy again"),
     ),
     (
-        ev.FunctionStalled(function=_AMULED_KAD_CRAWL, stalled_for_seconds=900.0, node_id=_NODE_ID),
+        ev.ProgressStalledAlert(
+            function=_AMULED_KAD_CRAWL, stalled_for_seconds=900.0, node_id=_NODE_ID
+        ),
         _relayed(
             Severity.WARNING,
             message="search stalled on amuled kad for 15 min",
@@ -326,11 +328,13 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.FunctionMovingAgain(function=_AMULED_KAD_CRAWL, node_id=_NODE_ID),
+        ev.ProgressStalledAlertEnded(function=_AMULED_KAD_CRAWL, node_id=_NODE_ID),
         _relayed(Severity.INFO, message="search on amuled kad moving again"),
     ),
     (
-        ev.FunctionStalled(function=_AMULED_DOWNLOADS, stalled_for_seconds=900.0, node_id=_NODE_ID),
+        ev.ProgressStalledAlert(
+            function=_AMULED_DOWNLOADS, stalled_for_seconds=900.0, node_id=_NODE_ID
+        ),
         _relayed(
             Severity.WARNING,
             message="downloads stalled on amuled for 15 min",
@@ -338,7 +342,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.FunctionMovingAgain(function=_AMULED_DOWNLOADS, node_id=_NODE_ID),
+        ev.ProgressStalledAlertEnded(function=_AMULED_DOWNLOADS, node_id=_NODE_ID),
         _relayed(Severity.INFO, message="downloads on amuled moving again"),
     ),
     *[

@@ -10,10 +10,10 @@ from p2pwatch.domain.health.external_dependency import ExternalDependency, Healt
 from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import (
-    NotificationServiceSendsFailing,
-    NotificationServiceSendsPassingAgain,
     NotificationsNotSaved,
     NotificationsSavedAgain,
+    SendsFailedAlert,
+    SendsFailedAlertEnded,
 )
 from p2pwatch.domain.observability.notification import Notification
 from p2pwatch.domain.observability.notification_service import NotificationService
@@ -68,7 +68,7 @@ def notification_service_dependencies(
 def _service_dependency(service: NotificationService, *, node_id: NodeId) -> ExternalDependency:
     name = f"notifier {service}"
     alert = HealthAlert(
-        when_failing=NotificationServiceSendsFailing(service=service, node_id=node_id),
-        when_healthy_again=NotificationServiceSendsPassingAgain(service=service, node_id=node_id),
+        when_failing=SendsFailedAlert(service=service, node_id=node_id),
+        when_healthy_again=SendsFailedAlertEnded(service=service, node_id=node_id),
     )
     return ExternalDependency(name=name, client_name=None, rules={SENDS_FAILED: alert})

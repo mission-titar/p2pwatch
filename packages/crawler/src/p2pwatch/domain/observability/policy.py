@@ -19,37 +19,37 @@ from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import DecisionRecord
 from p2pwatch.domain.observability.events import (
-    ChannelDegraded,
-    ChannelRecovered,
+    ChannelNotConnectedAlert,
+    ChannelNotConnectedAlertEnded,
+    ChannelSearchesFailedAlert,
+    ChannelSearchesFailedAlertEnded,
     ChannelStatusSampled,
-    ClientPasswordAcceptedAgain,
-    ClientPasswordRefused,
-    ClientReachableAgain,
+    ClientPasswordRefusedAlert,
+    ClientPasswordRefusedAlertEnded,
     ClientUnreachable,
-    ClientUnreachableLasting,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
     CrawlerFunctionLost,
     CrawlerStarted,
     DecisionChange,
     DecisionsRecorded,
-    DiskSpaceLow,
-    DiskSpaceSufficientAgain,
+    DiskSpaceLowAlert,
+    DiskSpaceLowAlertEnded,
     DownloadCompleted,
     DownloadQueued,
     DownloadRejected,
     Event,
     FreeSpaceSampled,
-    FunctionMovingAgain,
-    FunctionStalled,
-    NotificationServiceSendsFailing,
-    NotificationServiceSendsPassingAgain,
     NotificationsNotSaved,
     NotificationsSavedAgain,
     ObservationRecorded,
+    ProgressStalledAlert,
+    ProgressStalledAlertEnded,
     ReevaluationReported,
-    SearchesAcceptedAgain,
-    SearchesRefused,
     SearchExecuted,
     SearchFailed,
+    SendsFailedAlert,
+    SendsFailedAlertEnded,
     SourceFirstUseful,
     SourceReappeared,
     TargetTitle,
@@ -190,7 +190,7 @@ def _relayed(
 def _channel_alert(
     severity: Severity,
     *,
-    event: ChannelDegraded | ChannelRecovered,
+    event: ChannelNotConnectedAlert | ChannelNotConnectedAlertEnded,
     state_phrase: str,
     detail: str | None = None,
 ) -> ObservabilityPlan:
@@ -376,30 +376,30 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                     ),
                 ),
             )
-        case ChannelDegraded():
+        case ChannelNotConnectedAlert():
             return _channel_alert(
                 Severity.WARNING,
                 event=event,
                 state_phrase=f"off its network for {event.degraded_for_seconds / 60:.0f} min",
                 detail=f"impact: no search on {event.channel}, fewer sources for our downloads",
             )
-        case ChannelRecovered():
+        case ChannelNotConnectedAlertEnded():
             return _channel_alert(Severity.INFO, event=event, state_phrase="back on its network")
-        case SearchesRefused():
+        case ChannelSearchesFailedAlert():
             return _relayed(
                 Severity.WARNING,
                 message=f"{event.client_name} {event.channel}: the network refuses our searches",
                 detail=f"impact: no search on {event.channel}",
                 node_id=event.node_id,
             )
-        case SearchesAcceptedAgain():
+        case ChannelSearchesFailedAlertEnded():
             return _relayed(
                 Severity.INFO,
                 message=f"{event.client_name} {event.channel}: "
                 "the network accepts our searches again",
                 node_id=event.node_id,
             )
-        case ClientUnreachableLasting():
+        case ClientUnreachableAlert():
             return _relayed(
                 Severity.WARNING,
                 message=f"{event.client_name} unreachable "
@@ -407,18 +407,18 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 detail="impact: no search, no download",
                 node_id=event.node_id,
             )
-        case ClientReachableAgain():
+        case ClientUnreachableAlertEnded():
             return _relayed(
                 Severity.INFO, message=f"{event.client_name} reachable again", node_id=event.node_id
             )
-        case ClientPasswordRefused():
+        case ClientPasswordRefusedAlert():
             return _relayed(
                 Severity.WARNING,
                 message=f"{event.client_name} refuses the password: check the configuration",
                 detail="impact: no search, no download",
                 node_id=event.node_id,
             )
-        case ClientPasswordAcceptedAgain():
+        case ClientPasswordRefusedAlertEnded():
             return _relayed(
                 Severity.INFO,
                 message=f"{event.client_name} accepts the password again",
@@ -434,7 +434,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                     ),
                 ),
             )
-        case DiskSpaceLow():
+        case DiskSpaceLowAlert():
             return _relayed(
                 Severity.WARNING,
                 message=f"{event.client_name} download disk low: "
@@ -442,7 +442,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 detail="impact: no new download",
                 node_id=event.node_id,
             )
-        case DiskSpaceSufficientAgain():
+        case DiskSpaceLowAlertEnded():
             return _relayed(
                 Severity.INFO,
                 message=f"{event.client_name} download disk above its floor again",
@@ -459,18 +459,18 @@ def plan_observability(event: Event) -> ObservabilityPlan:
             return _relayed(
                 Severity.INFO, message="notifications saved again", node_id=event.node_id
             )
-        case NotificationServiceSendsFailing():
+        case SendsFailedAlert():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.service} refuses our notifications",
+                message=f"{event.service} does not take our notifications",
                 detail="impact: the notifications sent to it are lost",
                 node_id=event.node_id,
                 skipped_service=event.service,
             )
-        case NotificationServiceSendsPassingAgain():
+        case SendsFailedAlertEnded():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.service} accepts our notifications again",
+                message=f"{event.service} takes our notifications again",
                 node_id=event.node_id,
                 skipped_service=event.service,
             )
@@ -490,7 +490,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 message=f"{event.object_name}: every work healthy again",
                 node_id=event.node_id,
             )
-        case FunctionStalled():
+        case ProgressStalledAlert():
             what, where = _watched(event.function)
             return _relayed(
                 Severity.WARNING,
@@ -498,7 +498,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 detail="cause: see the other alerts or the log",
                 node_id=event.node_id,
             )
-        case FunctionMovingAgain():
+        case ProgressStalledAlertEnded():
             what, where = _watched(event.function)
             return _relayed(
                 Severity.INFO, message=f"{what} on {where} moving again", node_id=event.node_id
