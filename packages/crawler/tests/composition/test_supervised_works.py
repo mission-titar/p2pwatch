@@ -21,7 +21,8 @@ from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.application.steps.work import SupervisedWork
-from p2pwatch.composition.amule_client_works import AmuleClientWorks, DownloadSteps
+from p2pwatch.composition.amule_client_works import DownloadSteps
+from p2pwatch.composition.supervised_works import supervised_works
 from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
 from p2pwatch.domain.expected_error import ExpectedError
@@ -149,11 +150,16 @@ class _Node:
         self.local_connection = local_connection
         self._enter = enter
 
-    def client_works(
-        self, *, downloading: bool, health: HealthConfig = _DEFAULT_HEALTH
-    ) -> AmuleClientWorks:
-        """The works over the client as the composition builds them, downloading or not."""
-        return AmuleClientWorks(
+    def works(
+        self,
+        client: AmuleApiClient,
+        *,
+        downloading: bool,
+        health: HealthConfig = _DEFAULT_HEALTH,
+    ) -> list[SupervisedWork]:
+        """The works over ``client`` as the composition builds them, downloading or not."""
+        return supervised_works(
+            amule_client=client,
             client_name=_AMULED,
             channels=CHANNELS,
             keywords=_KEYWORDS,
@@ -305,7 +311,7 @@ async def test_the_works_over_a_client_send_their_requests_to_it_the_stall_watch
     api = FakeAmuleApi()
 
     asked_the_client: list[tuple[str, bool]] = []
-    for supervised in node.client_works(downloading=True).over(await node.client(api)):
+    for supervised in node.works(await node.client(api), downloading=True):
         requests_before = len(api.requests)
         await supervised.work.run_once()
         asked_the_client.append((str(supervised.work), len(api.requests) > requests_before))
@@ -326,7 +332,7 @@ async def test_the_works_over_a_client_send_their_requests_to_it_the_stall_watch
 async def test_the_works_over_a_client_track_its_downloads_on_a_node_that_downloads_alone(
     node: _Node, *, downloading: bool
 ) -> None:
-    works = node.client_works(downloading=downloading).over(await node.client(FakeAmuleApi()))
+    works = node.works(await node.client(FakeAmuleApi()), downloading=downloading)
 
     tracking = _TRACKING if downloading else []
     assert [str(supervised.work) for supervised in works] == [
@@ -344,7 +350,7 @@ async def test_the_status_reading_records_a_channel_on_the_part_its_searches_rec
     api.overrides[("POST", "/api/v1/search")] = lambda _request: error(
         400, code="amuled_rejected", message="Kad is not running"
     )
-    works = node.client_works(downloading=False).over(await node.client(api))
+    works = node.works(await node.client(api), downloading=False)
 
     # Three searches on Kad refused, then aMule's status by default: neither channel connected.
     for keyword in ["keroro", "titar", "keroro"]:
@@ -364,7 +370,7 @@ async def test_kad_without_contact_alerts_off_its_network_its_searches_answered_
     api = FakeAmuleApi(
         status={"ec_connected": True, "ed2k": _CONNECTED, "kad": {"state": "connecting"}}
     )
-    works = node.client_works(downloading=False).over(await node.client(api))
+    works = node.works(await node.client(api), downloading=False)
 
     assert await node.alerts_minute_by_minute(works, minutes=20) == [
         (
@@ -381,7 +387,7 @@ async def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_
 ) -> None:
     api = FakeAmuleApi(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
     api.overrides[_LOGIN] = lambda _request: error(503, code="daemon_unreachable")
-    works = node.client_works(downloading=False).over(await node.client(api))
+    works = node.works(await node.client(api), downloading=False)
 
     unreachable = await node.alerts_minute_by_minute(works, minutes=16)
     del api.overrides[_LOGIN]
@@ -404,7 +410,7 @@ async def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stal
 ) -> None:
     api = FakeAmuleApi(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
     api.overrides[_LOGIN] = lambda _request: error(503, code="daemon_unreachable")
-    works = node.client_works(downloading=False, health=_SHORT_HEALTH).over(await node.client(api))
+    works = node.works(await node.client(api), downloading=False, health=_SHORT_HEALTH)
 
     alerts = await node.alerts_turn_by_turn(works, turns=61, every=timedelta(seconds=2))
 
@@ -418,9 +424,7 @@ async def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stal
 async def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
     node: _Node,
 ) -> None:
-    works = node.client_works(downloading=False, health=_SHORT_HEALTH).over(
-        await node.client(FakeAmuleApi())
-    )
+    works = node.works(await node.client(FakeAmuleApi()), downloading=False, health=_SHORT_HEALTH)
 
     for name in ("status reading amuled", "stall watch amuled"):
         await _named(works, name=name).work.run_once()
@@ -434,7 +438,7 @@ async def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_
 ) -> None:
     api = FakeAmuleApi(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
     api.overrides[_LOGIN] = lambda _request: error(503, code="daemon_unreachable")
-    works = node.client_works(downloading=True).over(await node.client(api))
+    works = node.works(await node.client(api), downloading=True)
 
     unreachable = await node.alerts_minute_by_minute(works, minutes=16)
     del api.overrides[_LOGIN]

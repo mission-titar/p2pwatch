@@ -7,7 +7,7 @@ COMPOSITION ring (the only one allowed to import adapters AND application). Buil
   (migrations applied at startup, a failed one stopping the start).
 - the ``MatchingEngine`` (once),
 - ONE ``AmuleApiClient`` on the one amuled the core drives, logged in at the start and out at the
-  unwind, whose session every work over it shares, those works built by ``AmuleClientWorks``.
+  unwind, whose session every work over it shares, those works built by ``supervised_works``.
 - ONE ``UvicornServerThread`` at a time serving the webui, which ``ServedWebui`` holds from the
   start, relaunched by its watch, and stops at the unwind.
 - ONE ``AppriseNotifier`` for the works sending the outbox's notifications through it, one per
@@ -128,9 +128,10 @@ from p2pwatch.application.use_cases.list_sources import ListSources
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.application.use_cases.run_console_query import RunConsoleQuery
 from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
-from p2pwatch.composition.amule_client_works import AmuleClientWorks, DownloadSteps
+from p2pwatch.composition.amule_client_works import DownloadSteps
 from p2pwatch.composition.notification_sending import notification_sending
 from p2pwatch.composition.served_webui import serve_webui
+from p2pwatch.composition.supervised_works import supervised_works
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.console_query import ConsoleDatabase
 from p2pwatch.domain.crawler_config import CrawlerConfig, LoadedConfig, ObservabilityConfig
@@ -573,7 +574,8 @@ class CrawlerComposition(CrawlerRunner):
             node_id=observability.node_id,
             logger=StdlibLogger(Cataloguer.__module__),
         )
-        client_works = AmuleClientWorks(
+        client_works = supervised_works(
+            amule_client=amule_client,
             client_name=_AMULE_CLIENT_NAME,
             channels=CHANNELS,
             keywords=crawler_config.search.keywords,
@@ -619,7 +621,7 @@ class CrawlerComposition(CrawlerRunner):
         timeout_seconds = crawler_config.observability.notification_timeout_seconds
         works = [
             webui_watch,
-            *client_works.over(amule_client),
+            *client_works,
             *notification_sending(
                 _notification_senders(
                     observability, notifier=observability.notifier, timeout_seconds=timeout_seconds

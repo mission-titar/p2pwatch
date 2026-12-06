@@ -26,7 +26,8 @@ from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS
 from p2pwatch.application.steps.supervisor import Supervisor
-from p2pwatch.composition.amule_client_works import AmuleClientWorks
+from p2pwatch.application.steps.work import SupervisedWork
+from p2pwatch.composition.supervised_works import supervised_works
 from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import HealthConfig
 from p2pwatch.domain.identifiers import ClientName, Keyword, NodeId
@@ -58,15 +59,16 @@ def catalog_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     connection.close()
 
 
-def _client_works(
+def _works(
     catalog_connection: sqlite3.Connection,
     *,
+    client: AmuleApiClient,
     keywords: Sequence[str],
     request_bound: timedelta,
     wall_clock: WallClock,
     monotonic_clock: MonotonicClock,
-) -> AmuleClientWorks:
-    """The works over a client named ``amuled`` as the composition builds them, downloading
+) -> list[SupervisedWork]:
+    """The works over ``client``, named ``amuled``, as the composition builds them, downloading
     nothing."""
     observation_store = SqliteObservationStore(catalog_connection)
     decision_store = SqliteDecisionStore(catalog_connection)
@@ -91,7 +93,8 @@ def _client_works(
         wall_clock=wall_clock,
         node_id=_NODE_ID,
     )
-    return AmuleClientWorks(
+    return supervised_works(
+        amule_client=client,
         client_name=_AMULED,
         channels=CHANNELS,
         keywords=keywords,
@@ -152,8 +155,9 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
         search_start_reader=search_start_store,
         transport_factory=api.transport,
     )
-    client_works = _client_works(
+    works = _works(
         catalog_connection,
+        client=client,
         keywords=keywords,
         request_bound=request_bound,
         wall_clock=wall_clock,
@@ -165,7 +169,7 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
     async def supervising_entered_client() -> None:
         async with client:
             supervisor = Supervisor(
-                works=client_works.over(client),
+                works=works,
                 run_state_reader=run_state,
                 monotonic_clock=monotonic_clock,
                 node_health=build_node_health(),
