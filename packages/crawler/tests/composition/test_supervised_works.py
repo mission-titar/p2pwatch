@@ -9,24 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from p2pwatch.adapters.driven.amule_api.amule_api_client import CHANNELS, AmuleApiClient
-from p2pwatch.adapters.driven.config.crawler_config import read_matcher_config, read_targets
-from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import SqliteDecisionStore
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
-    SqliteObservationStore,
-)
-from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
-from p2pwatch.application.steps.file_judge import FileJudge
-from p2pwatch.application.steps.notification_outbox import NotificationOutbox
+from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.application.steps.work import SupervisedWork
-from p2pwatch.composition.supervised_works import supervised_works
 from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
-from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.events import (
     ChannelNotConnectedAlert,
@@ -37,16 +26,11 @@ from p2pwatch.domain.observability.events import (
     ProgressStalledAlert,
     ProgressStalledAlertEnded,
 )
-from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.status_reading import CHANNEL_NOT_CONNECTED, SEARCHES_FAILED
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
-from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
-from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
-from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
-from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
+from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
 from tests.support.adapters.driven.amule_api.entered_clients import EnterClient
@@ -55,14 +39,15 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener imp
     open_local,
 )
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.composition.supervised_works import never_relaunched
+from tests.support.composition.supervised_works import (
+    amule_api_client,
+    build_supervised_works,
+)
 
 pytestmark = pytest.mark.asyncio
 
 _AMULED = ClientName("amuled")
 _NODE_ID = NodeId("n1")
-_MATCHER = Path(__file__).resolve().parents[4] / "deploy" / "matcher.yml"
-_TARGETS = Path(__file__).resolve().parents[1] / "fixtures" / "golden_targets.yaml"
 _KEYWORDS = ["keroro", "titar"]
 _TRACKING = ["download tracking amuled", "source tracking amuled"]
 _SEARCHES = [
@@ -136,21 +121,10 @@ class _Node:
         enter: EnterClient,
     ) -> None:
         self.time = FakeTime()
-        self.dispatch = FakeEventDispatch()
         self.alert_dispatch = FakeEventDispatch()
         self.health_logger = FakeLogger()
         self.node_health = build_node_health(
             dispatch=self.alert_dispatch, logger=self.health_logger
-        )
-        self.observation_store = SqliteObservationStore(catalog_connection)
-        self.decision_store = SqliteDecisionStore(catalog_connection)
-        self.backoff_state_store = FakeBackoffStateStore()
-        self.backoff = BackoffRegistry(
-            BackoffPolicy(base_seconds=60.0, cap_seconds=600.0, factor=2.0, jitter_ratio=0.0),
-            wall_clock=self.time.wall,
-            monotonic_clock=self.time.monotonic,
-            jitter_generator=FakeJitterGenerator(),
-            backoff_state_reader=self.backoff_state_store,
         )
         self.tmp_path = tmp_path
         self.catalog_connection = catalog_connection
@@ -165,58 +139,23 @@ class _Node:
         health: HealthConfig = _DEFAULT_HEALTH,
     ) -> list[SupervisedWork]:
         """The works over ``client`` as the composition builds them, downloading or not."""
-        return supervised_works(
-            webui_thread_alive=lambda: True,
-            relaunch_webui=never_relaunched,
-            amule_client=client,
-            client_name=_AMULED,
-            channels=CHANNELS,
-            keywords=_KEYWORDS,
-            download_config=self._download_config() if downloading else None,
-            targets=read_targets(_TARGETS),
-            catalog_connection=self.catalog_connection,
+        return build_supervised_works(
+            self.catalog_connection,
             local_connection=self.local_connection,
-            observation_store=self.observation_store,
-            decision_store=self.decision_store,
-            backoff=self.backoff,
-            backoff_state_writer=self.backoff_state_store,
-            file_judge=self._file_judge(),
-            status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
-            node_health=self.node_health,
-            dispatch=self.dispatch,
-            outbox=NotificationOutbox(waker=FakeWaker()),
-            notifier=FakeNotifier(),
-            service_dependencies=notification_service_dependencies(
-                ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID
-            ),
-            notification_timeout_seconds=5.0,
-            waker=FakeWaker(),
+            amule_client=client,
             wall_clock=self.time.wall,
             monotonic_clock=self.time.monotonic,
+            keywords=_KEYWORDS,
+            download_config=self._download_config() if downloading else None,
             time_limits=_TIME_LIMITS,
             health=health,
-            node_id=_NODE_ID,
+            node_health=self.node_health,
+            notifier=FakeNotifier(),
         )
 
     async def client(self, api: FakeAmuleApi) -> AmuleApiClient:
         """A client of the node's aMule, its requests answered by ``api``, entered."""
-        search_start_store = FakeSearchStartStore()
-        client = AmuleApiClient(
-            "amuled.test",
-            client_name=_AMULED,
-            port=4711,
-            password=api.password,
-            timeout_seconds=10.0,
-            request_bound_seconds=60.0,
-            page_size=500,
-            progress_poll_interval=timedelta(seconds=5),
-            transport_factory=api.transport,
-            monotonic_clock=api.monotonic_clock,
-            wall_clock=self.time.wall,
-            search_start_writer=search_start_store,
-            search_start_reader=search_start_store,
-        )
-        return await self._enter(client)
+        return await self._enter(amule_api_client(api, wall_clock=self.time.wall))
 
     def _download_config(self) -> DownloadConfig:
         return DownloadConfig(
@@ -226,22 +165,6 @@ class _Node:
             output_directory=str(self.tmp_path),
             reappeared_after=timedelta(hours=12),
             sources_interval=timedelta(minutes=5),
-        )
-
-    def _file_judge(self) -> FileJudge:
-        return FileJudge(
-            observation_reader=self.observation_store,
-            decision_writer=self.decision_store,
-            decision_reader=self.decision_store,
-            engine=MatchingEngine(
-                read_matcher_config(_MATCHER),
-                targets=read_targets(_TARGETS),
-                max_filename_length=4096,
-            ),
-            waker=FakeWaker(),
-            dispatch=self.dispatch,
-            wall_clock=self.time.wall,
-            node_id=_NODE_ID,
         )
 
     async def alerts_turn_by_turn(
