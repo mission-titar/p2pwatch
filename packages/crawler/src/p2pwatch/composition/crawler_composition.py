@@ -20,7 +20,7 @@ notifications' sending when a service is configured, which ``CrawlerLifecycle`` 
 ``PosixProcess`` or the webui requests the shutdown.
 OBSERVABLE & BOUNDED shutdown (spec §6): long-lived resources are closed AFTER the full unwind of
 the works (no worker can write anymore), all within ``shutdown_deadline_seconds``, what a fired
-deadline leaves within ``CLOSE_TIMEOUT_SECONDS``.
+deadline leaves within ``CLOSE_TIMEOUT_SECONDS``, past which the last resort exits the process.
 """
 
 import asyncio
@@ -46,7 +46,7 @@ from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClo
 from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
 from p2pwatch.adapters.driven.asyncio_waker import AsyncioWaker
 from p2pwatch.adapters.driven.config.crawler_config import load_config
-from p2pwatch.adapters.driven.faulthandler_loop_watchdog import FaulthandlerLoopWatchdog
+from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from p2pwatch.adapters.driven.glibc_memory_releaser import GlibcMemoryReleaser
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
@@ -161,7 +161,8 @@ _WEBUI_JOIN_TIMEOUT_SECONDS = 5.0
 _CONSOLE_BUDGET_CHECK_INSTRUCTIONS = 1000
 # A longer filename is never matched: it bounds the matching's cost on what a peer advertises.
 _MAX_FILENAME_LENGTH = 4096
-# The close left once the shutdown deadline fired: the webui's join, the logout, the databases.
+# The close left once the shutdown deadline fired, the webui's join, the logout, the databases, past
+# which the last resort exits the process: Docker's 30 s grace leaves 5 s past the longest deadline.
 CLOSE_TIMEOUT_SECONDS = 5.0
 # One INFO progress line per this many files, so a long sweep visibly advances.
 _REEVALUATION_PROGRESS_EVERY_FILES = 200
@@ -195,19 +196,30 @@ class ShutdownClose(Protocol):
 
 @asynccontextmanager
 async def shutdown_bound(
-    *, deadline_seconds: float, close: ShutdownClose
+    *,
+    deadline_seconds: float,
+    close_margin_seconds: float,
+    exit_timer: FaulthandlerExitTimer,
+    close: ShutdownClose,
 ) -> AsyncIterator[ShutdownBoundArmer]:
-    """Cut ``deadline_seconds`` after armed by ``ShutdownDeadlineError``, a body's own
-    ``TimeoutError`` passing; ``close`` runs within it once its body ended."""
+    """Cut ``deadline_seconds`` after armed by ``ShutdownDeadlineError``, and the process by
+    ``exit_timer`` ``close_margin_seconds`` later; ``close`` runs within it once its body ended."""
     loop = asyncio.get_running_loop()
+
+    def arm() -> None:
+        timeout.reschedule(loop.time() + deadline_seconds)
+        exit_timer.exit_after(timedelta(seconds=deadline_seconds + close_margin_seconds))
+
     try:
         async with asyncio.timeout(None) as timeout:
-            yield lambda: timeout.reschedule(loop.time() + deadline_seconds)
+            yield arm
             await close()
     except TimeoutError as error:
         if not timeout.expired():
             raise
         raise ShutdownDeadlineError(f"cut after {deadline_seconds:g} s") from error
+    finally:
+        exit_timer.cancel()
 
 
 def _backoff_policy(config: CrawlerConfig) -> BackoffPolicy:
@@ -421,6 +433,13 @@ class CrawlerComposition(CrawlerRunner):
         # On the crawler's OWN loop, so the webui thread changes it thread-safely.
         run_state_store = AsyncioRunStateStore(loop=asyncio.get_running_loop())
         shutdown_requester = RequestShutdown(run_state_store)
+        # The one owner of faulthandler's one timer: the frozen loop's exit, then the last resort.
+        exit_timer = FaulthandlerExitTimer(
+            dump_traceback_later=faulthandler.dump_traceback_later,
+            cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
+            timeout=_LOOP_WATCHDOG_TIMEOUT,
+            beat=_LOOP_WATCHDOG_BEAT,
+        )
         # The last context exits first: the resources close, then the signal handlers go.
         async with (
             PosixProcess(shutdown_requester) as process,
@@ -473,9 +492,13 @@ class CrawlerComposition(CrawlerRunner):
                 observability=observability,
                 run_state_store=run_state_store,
                 monotonic_clock=monotonic_clock,
+                exit_timer=exit_timer,
             )
             await _run_then_close(
-                lifecycle, stack=stack, deadline_seconds=crawler_config.shutdown_deadline_seconds
+                lifecycle,
+                stack=stack,
+                deadline_seconds=crawler_config.shutdown_deadline_seconds,
+                exit_timer=exit_timer,
             )
 
     async def _serve_webui(
@@ -740,6 +763,7 @@ def _lifecycle(
     observability: _Observability,
     run_state_store: AsyncioRunStateStore,
     monotonic_clock: MonotonicClock,
+    exit_timer: FaulthandlerExitTimer,
 ) -> CrawlerLifecycle:
     """The crawler from its start to its stop, the supervisor running ``supervised``'s works, its
     last sends through a notifier of its own."""
@@ -774,21 +798,20 @@ def _lifecycle(
             timeout_seconds=crawler_config.observability.notification_timeout_seconds,
         ),
         # Armed by the run alone, so after the copy and the migrations, which hold the loop.
-        loop_watchdog=FaulthandlerLoopWatchdog(
-            dump_traceback_later=faulthandler.dump_traceback_later,
-            cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
-            timeout=_LOOP_WATCHDOG_TIMEOUT,
-            beat=_LOOP_WATCHDOG_BEAT,
-        ),
+        loop_watchdog=exit_timer,
         logger=StdlibLogger(CrawlerLifecycle.__module__),
     )
 
 
 async def _run_then_close(
-    lifecycle: CrawlerLifecycle, *, stack: AsyncExitStack, deadline_seconds: float
+    lifecycle: CrawlerLifecycle,
+    *,
+    stack: AsyncExitStack,
+    deadline_seconds: float,
+    exit_timer: FaulthandlerExitTimer,
 ) -> None:
     """Runs ``lifecycle`` until the shutdown, then closes ``stack``, both cut ``deadline_seconds``
-    after the shutdown is requested."""
+    after the shutdown is requested, and the process ``CLOSE_TIMEOUT_SECONDS`` later."""
 
     async def close() -> None:
         _print_progress("Workers stopped.")
@@ -797,5 +820,10 @@ async def _run_then_close(
         _print_progress("Databases closed: exiting.")
 
     # Entered disarmed, the steady state unbounded: the run arms it once the shutdown is requested.
-    async with shutdown_bound(deadline_seconds=deadline_seconds, close=close) as arm_shutdown_bound:
+    async with shutdown_bound(
+        deadline_seconds=deadline_seconds,
+        close_margin_seconds=CLOSE_TIMEOUT_SECONDS,
+        exit_timer=exit_timer,
+        close=close,
+    ) as arm_shutdown_bound:
         await lifecycle.run(arm_shutdown_bound=arm_shutdown_bound)
