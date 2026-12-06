@@ -262,8 +262,9 @@ when received; their estimates a Sonnet agent's, from the files they touch at bl
   it has closed. (Corrected: the exit timer, the margin and the `finally` removed from the bound by block 85, its
   arming by block 87.)
 - Tests: the adapter's unit tests over its spies (the final arming, the beats that no longer reset it, the context exit
-  that leaves it, the cancel). In-process tests of `shutdown_bound` over a spy exit timer read its arming and its
-  cancel on every way out, `ShutdownDeadlineError` included: they hold its coverage, which pytest-cov does not measure
+  that leaves it, the cancel). In-process tests of `shutdown_bound` over a spy exit timer (Corrected: block 20, over
+  spies of `faulthandler`'s two callbacks under the real `FaulthandlerExitTimer`, the `no-protocol-base` rule refusing
+  a structural `Protocol` in `src`; block 85 removed those spies) read its arming and its cancel on every way out, `ShutdownDeadlineError` included: they hold its coverage, which pytest-cov does not measure
   in a subprocess. Subprocess tests of `shutdown_bound` with a small margin, the closes as contexts nested inside it:
   armed, then a body holding the main thread synchronously, exit 1 after the deadline plus the margin with the stack
   on stderr; armed, then a nested exit hanging after the deadline cut it, the same; armed, the deadline running out in
@@ -385,7 +386,7 @@ tests with their subject.
   again with what remains of it; the loop context's exit cancels the timer, then reads the flag again and, if an exit
   was set meanwhile, sets it again the same way. A plain signal handler interrupting a beat or the context's exit then
   cannot deadlock, and any interleaving with the webui's thread ends with the exit's timer set last (a lock would rest on an order of three classes no test
-  guards, the holistic review's pass 5 measured a plain handler blocked on one).
+  guards, pass 5 of the spec's review measured a plain handler blocked on one).
 - `cancel()` and the bound's `finally` go: the process's end cancels the timer, `asyncio`'s teardown and the
   interpreter's exit included (appendix C). The holistic review's finding on `cancel()` leaving `_exit_set` set goes
   with it.
