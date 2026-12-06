@@ -844,7 +844,7 @@ qui s'ensuit :
 | une fonction surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
 | le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
 | la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans un tour de boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
-| un arrêt qu'une fermeture retient | `FaulthandlerExitTimer`, armé avec le délai d'arrêt (§13) | 5 s après le délai d'arrêt | | la pile de chaque thread sur stderr et la sortie 1, que Docker relance quand l'arrêt venait du redémarrage de la webui ; aucune alerte |
+| un arrêt que quelque chose retient | `FaulthandlerExitTimer`, armé dès que l'arrêt est décidé (§13) | le délai d'arrêt plus 5 s après la décision | | la pile de chaque thread sur stderr et la sortie 1, que Docker relance quand l'arrêt venait du redémarrage de la webui ; aucune alerte |
 | une alerte ouverte, ou une webui qui ne répond plus | le healthcheck de Docker, sur `/health` (§13) | 3 sondes, 30 s d'écart | 1 sonde | `unhealthy` dans `docker compose ps`, rien n'est relancé |
 
 La lecture d'état et `StallWatch` passent toutes les
@@ -1040,13 +1040,16 @@ boucle des minutes, et le désarme à sa fin, une levée comprise. Sa sortie n'e
 le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, suit le redémarrage.
 
 **Un arrêt retenu sort en 1.** `faulthandler` ne garde qu'un minuteur par processus, et le même
-`FaulthandlerExitTimer` en tient le dernier recours de l'arrêt. Quand le `Supervisor` voit l'arrêt
-demandé, il arme le délai d'arrêt, qui règle le minuteur une dernière fois au délai plus 5 s
-(`exit_after`) : les battements ne le repoussent plus, et la sortie de la borne de l'arrêt l'annule
-une fois tout fermé. Une fermeture qui retient encore le processus, synchrone comprise, que le délai
-ne coupe pas, le termine alors en 1, la pile de chaque thread sur stderr ; la sortie du processus
-ferme les bases. Le délai livré, 10 s, laisse 15 s de la grâce de Docker, 30 s ; au plus long que
-la configuration accepte, 25 s, le kill de Docker peut venir le premier, sans les piles.
+`FaulthandlerExitTimer` en tient le dernier recours de l'arrêt. Dès que l'arrêt est décidé, à sa
+demande par un signal ou le redémarrage de la webui (`RequestShutdown`), ou quand le run finit sur
+une erreur, à la sortie du dernier élément de son `async with`, le minuteur est réglé une dernière
+fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, et les battements ne
+le repoussent plus. Quand le `Supervisor` voit l'arrêt demandé, il arme le délai d'arrêt, et la
+sortie de la borne de l'arrêt annule le minuteur une fois tout fermé. Ce qui retient encore le
+processus, une fermeture synchrone comprise, que le délai ne coupe pas, le termine alors en 1, la
+pile de chaque thread sur stderr ; la sortie du processus ferme les bases. Le délai livré, 10 s,
+laisse 15 s de la grâce de Docker, 30 s ; au plus long que la configuration accepte, 25 s, le kill
+de Docker peut venir le premier, sans les piles.
 
 **Un service qui sort sans que s6 l'ait demandé arrête le conteneur.** Le `finish` de chaque
 service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sortie

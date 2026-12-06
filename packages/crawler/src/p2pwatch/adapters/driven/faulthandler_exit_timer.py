@@ -7,7 +7,10 @@ from contextlib import contextmanager
 from datetime import timedelta
 from typing import Protocol
 
+from p2pwatch.application.ports.driven.last_resort_exit import LastResortExit
 from p2pwatch.application.ports.driven.loop_watchdog import LoopWatchdog
+from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
+from p2pwatch.domain.monotonic_instant import MonotonicInstant
 
 
 class DumpTracebackLater(Protocol):
@@ -18,7 +21,7 @@ class CancelDumpTracebackLater(Protocol):
     def __call__(self) -> None: ...
 
 
-class FaulthandlerExitTimer(LoopWatchdog):
+class FaulthandlerExitTimer(LoopWatchdog, LastResortExit):
     """Exits with every thread's stack once the loop has not turned for ``timeout``, each ``beat``
     pushing ``faulthandler``'s one timer back, or once ``exit_after``'s delay has passed."""
 
@@ -27,14 +30,16 @@ class FaulthandlerExitTimer(LoopWatchdog):
         *,
         dump_traceback_later: DumpTracebackLater,
         cancel_dump_traceback_later: CancelDumpTracebackLater,
+        monotonic_clock: MonotonicClock,
         timeout: timedelta,
         beat: timedelta,
     ) -> None:
         self._dump_traceback_later = dump_traceback_later
         self._cancel_dump_traceback_later = cancel_dump_traceback_later
+        self._monotonic_clock = monotonic_clock
         self._timeout = timeout
         self._beat = beat
-        self._exit_set = False
+        self._exit_end: MonotonicInstant | None = None
 
     @contextmanager
     def exit_if_the_loop_freezes(self) -> Iterator[None]:
@@ -43,8 +48,9 @@ class FaulthandlerExitTimer(LoopWatchdog):
 
         def beat() -> None:
             nonlocal next_beat
-            if not self._exit_set:
+            if self._exit_end is None:
                 self._dump_traceback_later(self._timeout.total_seconds(), exit=True)
+                self._set_again_an_exit_set_meanwhile()
             next_beat = loop.call_later(self._beat.total_seconds(), beat)
 
         beat()
@@ -52,14 +58,26 @@ class FaulthandlerExitTimer(LoopWatchdog):
             yield
         finally:
             next_beat.cancel()
-            if not self._exit_set:
+            if self._exit_end is None:
                 self._cancel_dump_traceback_later()
+                self._set_again_an_exit_set_meanwhile()
 
     def exit_after(self, delay: timedelta) -> None:
-        """Exits the process with every thread's stack once ``delay`` has passed, whatever holds
-        it: the loop's beats and its context's exit no longer move the timer."""
-        self._exit_set = True
+        """Exits the process with every thread's stack once ``delay`` has passed since the first
+        call, whatever holds it: a later call, the loop's beats and its context's exit no longer
+        move the timer."""
+        if self._exit_end is not None:
+            return
+        self._exit_end = self._monotonic_clock.now() + delay
         self._dump_traceback_later(delay.total_seconds(), exit=True)
+
+    def _set_again_an_exit_set_meanwhile(self) -> None:
+        """Lock-free, so a signal's handler interrupting a beat never waits: an ``exit_after``
+        from it or another thread, between the read and the timer's change, is set again."""
+        exit_end = self._exit_end
+        if exit_end is not None:
+            remaining = exit_end - self._monotonic_clock.now()
+            self._dump_traceback_later(remaining.total_seconds(), exit=True)
 
     def cancel(self) -> None:
         """The exit ``exit_after`` set no longer comes."""

@@ -20,8 +20,8 @@ notifications' sending when a service is configured, which ``CrawlerLifecycle`` 
 ``PosixProcess`` or the webui requests the shutdown.
 OBSERVABLE & BOUNDED shutdown (spec §6): long-lived resources, entered in one ``async with``, are
 closed by it in the reverse order AFTER the full unwind of the works (no worker can write anymore),
-all within ``shutdown_deadline_seconds``, past which the last resort exits the process
-``CLOSE_TIMEOUT_SECONDS`` later.
+all within ``shutdown_deadline_seconds``; the last resort exits the process
+``LAST_RESORT_MARGIN_SECONDS`` past it, counted from the request or the run's error.
 """
 
 import asyncio
@@ -34,6 +34,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path, PurePath
 
@@ -96,6 +97,7 @@ from p2pwatch.adapters.driving.process.posix_process import PosixProcess
 from p2pwatch.adapters.driving.webui.app import build_app as build_webui_app
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
+from p2pwatch.application.ports.driven.last_resort_exit import LastResortExit
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
@@ -158,14 +160,15 @@ _AMULE_API_PROGRESS_POLL_INTERVAL = timedelta(seconds=5)
 _CONSOLE_BUDGET_CHECK_INSTRUCTIONS = 1000
 # A longer filename is never matched: it bounds the matching's cost on what a peer advertises.
 _MAX_FILENAME_LENGTH = 4096
-# The close left once the shutdown deadline fired, the webui's join, the logout, the databases, past
-# which the last resort exits the process: Docker's 30 s grace leaves 5 s past the longest deadline.
-CLOSE_TIMEOUT_SECONDS = 5.0
+# The last resort's margin past the shutdown deadline: Docker's 30 s grace leaves 5 s past the
+# longest deadline.
+LAST_RESORT_MARGIN_SECONDS = 5.0
 # One INFO progress line per this many files, so a long sweep visibly advances.
 _REEVALUATION_PROGRESS_EVERY_FILES = 200
 # The time limits' margin, past which a turn is cut anyway: 30 beats of 10 s before it fires.
 _LOOP_WATCHDOG_TIMEOUT = TIME_LIMIT_MARGIN
 _LOOP_WATCHDOG_BEAT = timedelta(seconds=10)
+_STDERR_FILENO = 2
 
 
 def _print_progress(message: str) -> None:
@@ -197,6 +200,18 @@ async def shutdown_bound(
         raise ShutdownDeadlineError(f"cut after {deadline_seconds:g} s") from error
     finally:
         exit_timer.cancel()
+
+
+@asynccontextmanager
+async def last_resort_armed_on_exit(
+    last_resort_exit: LastResortExit, *, delay: timedelta
+) -> AsyncIterator[None]:
+    """Arms ``last_resort_exit`` for ``delay`` once its body ends, whichever way: the closes of a
+    run ended by an error are bounded from it."""
+    try:
+        yield
+    finally:
+        last_resort_exit.exit_after(delay)
 
 
 @asynccontextmanager
@@ -380,7 +395,8 @@ class CrawlerComposition(CrawlerRunner):
         then closes them in the reverse order (§6).
 
         Only the shutdown is bounded: an overrun raises ``ShutdownDeadlineError`` once all is
-        closed, and a close still holding the process ``CLOSE_TIMEOUT_SECONDS`` later exits it.
+        closed, and the process still held ``LAST_RESORT_MARGIN_SECONDS`` past the deadline,
+        counted from the request or the run's error, exits.
         """
         config = load_config(
             Path(config_path),
@@ -397,17 +413,24 @@ class CrawlerComposition(CrawlerRunner):
         wall_clock = SystemWallClock()
         monotonic_clock = AsyncioMonotonicClock()
         waker = AsyncioWaker()
-        # On the crawler's OWN loop, so the webui thread changes it thread-safely.
-        run_state_store = AsyncioRunStateStore(loop=asyncio.get_running_loop())
-        shutdown_requester = RequestShutdown(run_state_store)
-        process = PosixProcess(shutdown_requester)
         # The one owner of faulthandler's one timer: the frozen loop's exit, then the last resort.
         exit_timer = FaulthandlerExitTimer(
-            dump_traceback_later=faulthandler.dump_traceback_later,
+            # fd 2, as the stop's lines: a signal's handler arms it, whatever sys.stderr is.
+            dump_traceback_later=partial(faulthandler.dump_traceback_later, file=_STDERR_FILENO),
             cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
+            monotonic_clock=monotonic_clock,
             timeout=_LOOP_WATCHDOG_TIMEOUT,
             beat=_LOOP_WATCHDOG_BEAT,
         )
+        last_resort_delay = timedelta(
+            seconds=crawler_config.shutdown_deadline_seconds + LAST_RESORT_MARGIN_SECONDS
+        )
+        # On the crawler's OWN loop, so the webui thread changes it thread-safely.
+        run_state_store = AsyncioRunStateStore(loop=asyncio.get_running_loop())
+        shutdown_requester = RequestShutdown(
+            run_state_store, last_resort_exit=exit_timer, last_resort_delay=last_resort_delay
+        )
+        process = PosixProcess(shutdown_requester)
         opener = _database_opener(
             is_shutdown_requested=process.is_signalled,
             wall_clock=wall_clock,
@@ -442,7 +465,7 @@ class CrawlerComposition(CrawlerRunner):
                 # Entered disarmed, the steady state unbounded: the run arms it at the shutdown.
                 shutdown_bound(
                     deadline_seconds=crawler_config.shutdown_deadline_seconds,
-                    close_margin_seconds=CLOSE_TIMEOUT_SECONDS,
+                    close_margin_seconds=LAST_RESORT_MARGIN_SECONDS,
                     exit_timer=exit_timer,
                 ) as arm_shutdown_bound,
                 _closing(opener.open_catalog(Path(crawler_config.catalog_db_path))) as catalog,
@@ -455,6 +478,8 @@ class CrawlerComposition(CrawlerRunner):
                     wall_clock=wall_clock,
                     search_start_store=SqliteSearchStartStore(local),
                 ) as amule_client,
+                # Its exit comes first: a run ended by an error closes within the last resort too.
+                last_resort_armed_on_exit(exit_timer, delay=last_resort_delay),
             ):
                 node_id_store = SqliteNodeIdStore(local)
                 # Read from local.db, or written there at the node's first start.
