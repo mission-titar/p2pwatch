@@ -1,24 +1,20 @@
-"""The watchdog over faulthandler: its timer's calls on a virtual loop, then the real one in a child
-process, which it stops."""
+"""The exit timer over faulthandler: its timer's calls on a virtual loop, then the real one in a
+child process, which it stops."""
 
 import asyncio
 import faulthandler
 import re
-import subprocess
-import sys
 import threading
 from datetime import timedelta
-from pathlib import Path
-from typing import Protocol
 
 import pytest
 
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
-from p2pwatch.adapters.driven.faulthandler_loop_watchdog import FaulthandlerLoopWatchdog
+from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
+from tests.support.child_process import run_in_a_child
 from tests.support.virtual_time import VirtualLoop
 
-_PACKAGE_DIRECTORY = Path(__file__).resolve().parents[3]
 # The child's, short so that its test is.
 _TIMEOUT = timedelta(seconds=0.5)
 # A turning child's: a loaded machine stalling its loop up to 1.8 s never reads as a freeze.
@@ -38,8 +34,8 @@ class _FaulthandlerTimer:
     def cancel_dump_traceback_later(self) -> None:
         self.calls.append(f"at {self._loop.time():g} s: cancelled")
 
-    def watchdog(self) -> FaulthandlerLoopWatchdog:
-        return FaulthandlerLoopWatchdog(
+    def watchdog(self) -> FaulthandlerExitTimer:
+        return FaulthandlerExitTimer(
             dump_traceback_later=self.dump_traceback_later,
             cancel_dump_traceback_later=self.cancel_dump_traceback_later,
             timeout=timedelta(minutes=5),
@@ -110,8 +106,55 @@ def test_a_raise_out_of_the_context_disarms_too(virtual_loop: VirtualLoop) -> No
     assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 5 s: cancelled"]
 
 
-def _real_watchdog(timeout: timedelta) -> FaulthandlerLoopWatchdog:
-    return FaulthandlerLoopWatchdog(
+def test_an_exit_after_a_delay_sets_the_timer_to_it(virtual_loop: VirtualLoop) -> None:
+    timer = _FaulthandlerTimer(virtual_loop)
+
+    timer.watchdog().exit_after(timedelta(seconds=15))
+
+    assert timer.calls == ["at 0 s: set to 15 s, exit True"]
+
+
+def test_once_an_exit_is_set_the_beats_no_longer_set_the_timer(virtual_loop: VirtualLoop) -> None:
+    timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
+    exit_timer = timer.watchdog()
+
+    async def calls_exiting_after_15_s_from_5_s() -> list[str]:
+        with exit_timer.exit_if_the_loop_freezes():
+            await clock.sleep(timedelta(seconds=5))
+            exit_timer.exit_after(timedelta(seconds=15))
+            await clock.sleep(timedelta(seconds=25))
+            return list(timer.calls)
+
+    calls = virtual_loop.run_until_complete(calls_exiting_after_15_s_from_5_s())
+
+    assert calls == ["at 0 s: set to 300 s, exit True", "at 5 s: set to 15 s, exit True"]
+
+
+def test_once_an_exit_is_set_the_context_s_exit_leaves_the_timer(virtual_loop: VirtualLoop) -> None:
+    timer = _FaulthandlerTimer(virtual_loop)
+    exit_timer = timer.watchdog()
+
+    async def exiting_after_15_s_then_disarmed() -> None:
+        with exit_timer.exit_if_the_loop_freezes():
+            exit_timer.exit_after(timedelta(seconds=15))
+
+    virtual_loop.run_until_complete(exiting_after_15_s_then_disarmed())
+
+    assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 0 s: set to 15 s, exit True"]
+
+
+def test_cancelling_an_exit_cancels_the_timer(virtual_loop: VirtualLoop) -> None:
+    timer = _FaulthandlerTimer(virtual_loop)
+    exit_timer = timer.watchdog()
+
+    exit_timer.exit_after(timedelta(seconds=15))
+    exit_timer.cancel()
+
+    assert timer.calls == ["at 0 s: set to 15 s, exit True", "at 0 s: cancelled"]
+
+
+def _real_watchdog(timeout: timedelta) -> FaulthandlerExitTimer:
+    return FaulthandlerExitTimer(
         dump_traceback_later=faulthandler.dump_traceback_later,
         cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
         timeout=timeout,
@@ -150,30 +193,8 @@ def freeze_the_loop_once_disarmed() -> None:
     asyncio.run(disarmed())
 
 
-class _Scenario(Protocol):
-    __name__: str
-
-    def __call__(self) -> None: ...
-
-
-def _run_in_a_child(scenario: _Scenario) -> subprocess.CompletedProcess[str]:
-    """Runs ``scenario`` in a Python of its own, its exit code and its stderr kept."""
-    return subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            f"from {__name__} import {scenario.__name__}; {scenario.__name__}()",
-        ],
-        cwd=_PACKAGE_DIRECTORY,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-
-
 def test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack() -> None:
-    child = _run_in_a_child(freeze_the_loop)
+    child = run_in_a_child(freeze_the_loop)
 
     assert child.returncode == 1, child.stderr
     assert re.match(
@@ -184,12 +205,12 @@ def test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack() -> N
 
 
 def test_a_loop_turning_past_the_timeout_runs_on() -> None:
-    child = _run_in_a_child(turn_the_loop_past_the_timeout)
+    child = run_in_a_child(turn_the_loop_past_the_timeout)
 
     assert (child.returncode, child.stderr) == (0, "")
 
 
 def test_a_loop_frozen_once_disarmed_runs_on() -> None:
-    child = _run_in_a_child(freeze_the_loop_once_disarmed)
+    child = run_in_a_child(freeze_the_loop_once_disarmed)
 
     assert (child.returncode, child.stderr) == (0, "")
