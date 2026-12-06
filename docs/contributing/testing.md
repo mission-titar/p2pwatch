@@ -125,7 +125,7 @@ Le projet a **deux niveaux** :
    sans accès réseau complet ni Docker** : lancez-les sur une vraie machine. Sur une vraie machine,
    elles tournent bel et bien, Docker Desktop compris : les trois suites qui parlent au démon
    prennent celui que vous leur fournissez (§3.0) et `compose_integration` pilote `docker compose`.
-   La seule réserve porte sur un test de `compose_integration`, et elle tient au moteur : voir
+   Un test de `compose_integration` y a longtemps échoué, pour une raison qui tenait au moteur : voir
    [§3.4](#34-compose_integration--la-pile-smoke-crawler-docker--compose-v2-requis).
 
 ---
@@ -338,18 +338,16 @@ en root** : un `PUID` à 0 ferait passer la vérification de propriété sur un 
 ( cd packages/crawler && uv run pytest -m compose_integration --no-cov )
 ```
 
-!!! warning "Sous Docker Desktop, un test échoue, et ce n'est pas un bug du code"
+!!! note "Sous Docker Desktop, le test de complétion a longtemps échoué"
 
-    `test_a_file_amuled_shares_is_recorded_completed` échoue sous Docker Desktop sur Linux, et
-    seulement là. L'état du smoke vit dans un montage lié, que Desktop fait passer par sa machine
-    virtuelle : ce montage médié ne garde pas le fichier `-shm` de SQLite cohérent d'un processus à
-    l'autre. Le crawler estampille bien la complétion (sa propre connexion la voit, il ne la rejoue
-    jamais) et **aucun autre processus ne la lit** : le test, qui relit la base depuis un second
-    processus, voit une ligne restée `downloading`. Mesuré le 2026-09-22 : la même scène passe dès
-    que `/data` n'est plus un montage lié, et elle passe aussi sur le moteur Docker natif avec un
-    vrai montage lié du noyau. Le même test échouait déjà avant la migration vers amuleapi
-    (vérifié en reconstruisant le commit précédent), et de nouveau le 2026-10-11 sur les deux
-    conteneurs, tous les autres passant : ne le rediagnostiquez pas en bug de code. La CI fait foi.
+    `test_a_file_amuled_shares_is_recorded_completed` échouait sous Docker Desktop sur Linux, et
+    seulement là, les 2026-09-22 et 2026-10-11. L'état du smoke vit dans un montage lié, que
+    Desktop fait passer par sa machine virtuelle : ce montage médié ne gardait pas le fichier `-shm`
+    de SQLite cohérent d'un processus à l'autre, et le test, qui relit la base depuis un second
+    processus, voyait une ligne restée `downloading`. La même scène passait dès que `/data` n'était
+    plus un montage lié, et sur le moteur Docker natif. Il y passe désormais : 21 passés le
+    2026-12-06 sous Docker Desktop (contexte `desktop-linux`), ce test compris. S'il y échoue de
+    nouveau, tous les autres passant, ne le rediagnostiquez pas en bug de code : la CI fait foi.
 
     **L'échappatoire**, si votre machine fait tourner les deux : `DOCKER_CONTEXT` et `DOCKER_HOST`
     sont transmis à la CLI par le harnais (les deux seules variables de votre environnement qui le
@@ -382,7 +380,7 @@ les 2 cas paramétrés de `test_the_deploy_layout_renders` (`direct` et `vpn`),
 et les trois de la pile de pannes, `test_amuled_stopped_then_started_is_alerted_then_ended`,
 `test_a_service_refusing_our_sends_is_alerted_on_the_other` et
 `test_the_disk_filled_past_its_floor_then_freed_is_alerted_then_ended`.
-Sous Docker Desktop : 20 passés, 1 échec (l'encadré ci-dessus). En CI les images sont préconstruites
+Sous Docker Desktop, les mêmes 21 (le 2026-12-06, l'encadré ci-dessus). En CI les images sont préconstruites
 et `IMAGE_TAG` est posée, si bien que `test_build_succeeds` est **ignoré** (20 passés, 1 skip) et que
 le `up` réutilise les images préconstruites. Le teardown est un `docker compose down -v` plus le
 répertoire d'état jetable, dans un `finally`. Prévoyez plusieurs minutes (le build et le up tiennent sous des timeouts de 1 800 s).
