@@ -15,9 +15,7 @@ _TEN_THOUSAND_STEPS = (
     "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r WHERE x < 10000)"
     " SELECT count(*) FROM r"
 )
-_REQUESTED = (
-    "Shutdown requested: finishing in-flight searches, clean close… (Ctrl-C again to force)"
-)
+_REQUESTED = "Shutdown requested: stopping, clean close… (Ctrl-C again to force)"
 
 
 async def _let_the_loop_run() -> None:
