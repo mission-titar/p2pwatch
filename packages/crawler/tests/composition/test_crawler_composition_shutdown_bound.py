@@ -4,7 +4,9 @@ in a child process, whatever holds it."""
 
 import asyncio
 import faulthandler
+import os
 import re
+import signal
 import sys
 import threading
 from collections.abc import AsyncIterator
@@ -18,6 +20,7 @@ import pytest
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
 from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
+from p2pwatch.adapters.driving.process.posix_process import PosixProcess
 from p2pwatch.application.steps.supervisor import ShutdownBoundArmer
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.composition.crawler_composition import last_resort_armed_on_exit, shutdown_bound
@@ -33,6 +36,7 @@ _CHILD_EXIT_SECONDS = _CHILD_DEADLINE_SECONDS + _CHILD_MARGIN_SECONDS
 _CHILD_LAST_RESORT_DELAY = timedelta(seconds=_CHILD_EXIT_SECONDS)
 # A hang's, which only a bound that never exits waits out.
 _HANG_SECONDS = 5 * _CHILD_EXIT_SECONDS
+_SIGNAL_SECONDS = 0.1
 _EXIT_WITH_EVERY_STACK = r"Timeout \(0:00:02\)!\nThread 0x[0-9a-f]+ \(most recent call first\):\n"
 
 
@@ -66,13 +70,17 @@ def _child_bound() -> AbstractAsyncContextManager[ShutdownBoundArmer]:
     return shutdown_bound(deadline_seconds=_CHILD_DEADLINE_SECONDS)
 
 
-def _request_the_child_s_shutdown() -> None:
-    """As the node does, its last resort armed the deadline plus the margin away."""
-    RequestShutdown(
+def _child_shutdown_requester() -> RequestShutdown:
+    """As the node's, its last resort armed the deadline plus the margin away."""
+    return RequestShutdown(
         AsyncioRunStateStore(loop=asyncio.get_running_loop()),
         last_resort_exit=_child_exit_timer(),
         last_resort_delay=_CHILD_LAST_RESORT_DELAY,
-    ).request_shutdown()
+    )
+
+
+def _request_the_child_s_shutdown() -> None:
+    _child_shutdown_requester().request_shutdown()
 
 
 class _Bounded(Protocol):
@@ -101,6 +109,18 @@ def hold_the_main_thread_once_requested() -> None:
     async def holding() -> None:
         _request_the_child_s_shutdown()
         threading.Event().wait(_HANG_SECONDS)
+
+    _run(holding)
+
+
+def hold_the_main_thread_once_signalled() -> None:
+    """As the start's synchronous steps past the loop's first turn, a real SIGTERM meanwhile."""
+
+    async def holding() -> None:
+        async with PosixProcess(_child_shutdown_requester()):
+            await AsyncioMonotonicClock().sleep(timedelta(0))
+            threading.Timer(_SIGNAL_SECONDS, os.kill, (os.getpid(), signal.SIGTERM)).start()
+            threading.Event().wait(_HANG_SECONDS)
 
     _run(holding)
 
@@ -190,6 +210,14 @@ def test_a_main_thread_held_once_requested_exits_1_past_the_margin_with_every_st
 
     assert child.returncode == 1, child.stderr
     assert re.match(_EXIT_WITH_EVERY_STACK, child.stderr), child.stderr
+    assert " in holding\n" in child.stderr
+
+
+def test_a_sigterm_while_the_start_holds_the_main_thread_exits_1_past_the_margin() -> None:
+    child = run_in_a_child(hold_the_main_thread_once_signalled)
+
+    assert child.returncode == 1, child.stderr
+    assert re.match(f"Shutdown requested: .*\n{_EXIT_WITH_EVERY_STACK}", child.stderr), child.stderr
     assert " in holding\n" in child.stderr
 
 
