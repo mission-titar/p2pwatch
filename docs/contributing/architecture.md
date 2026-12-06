@@ -240,8 +240,12 @@ flowchart TB
   (`p2pwatch.application.steps.search_worker`), que filtre un opérateur.
 - **`adapters/`** portent toutes les I/O et héritent des ports qu'ils implémentent.
 - **`composition/`** (`CrawlerComposition`) charge la config par l'adapter de config, qui contrôle
-  les trois fichiers et en liste chaque problème, résout le `node_id` dès `local.db` ouverte, câble
-  les adapters concrets qu'elle décrit et donne le `node_id` à chaque étape qui l'écrit, puis lance
+  les trois fichiers et en liste chaque problème, puis ouvre chaque ressource du crawler dans un seul
+  `async with`, dans son ordre (les signaux du processus, la borne de l'arrêt, `catalog.db`,
+  `local.db`, la webui, le client aMule), qui les ferme dans l'ordre inverse ; aucune autre de ses
+  fonctions n'en ouvre une. Dans son corps, elle résout le `node_id` une fois les ressources
+  ouvertes, câble les adapters concrets qu'elle décrit et donne le `node_id` à chaque étape qui
+  l'écrit, puis lance
   `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
   garde de sa boucle (§13), il annonce le démarrage, réévalue tout le catalogue et notifie ce qu'il
   a fait, puis le `Supervisor` fait tourner les `Work` que la composition a construits (§10.3).

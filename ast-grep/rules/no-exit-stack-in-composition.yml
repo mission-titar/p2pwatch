@@ -1,0 +1,10 @@
+id: no-exit-stack-in-composition
+language: python
+severity: error
+message: A composition enters every resource in its run's one `async with`, never on an `ExitStack` or an `AsyncExitStack`.
+note: "A stack that helpers fill hides a step of the start or of the stop: make the resource an item of the statement."
+files: ["packages/*/src/*/composition/**/*.py"]
+rule:
+  # Imported, aliased, called, or as an annotation.
+  kind: identifier
+  regex: ^(Async)?ExitStack$
