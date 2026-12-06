@@ -57,6 +57,8 @@ class FakeAmuleApiServer:
         more_body = True
         while more_body:
             message = await receive()
+            if message["type"] == "http.disconnect":
+                return
             body += message.get("body", b"")
             more_body = message.get("more_body", False)
         query = scope["query_string"].decode()
