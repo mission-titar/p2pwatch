@@ -110,7 +110,7 @@ The spec's section 6, as blocks 85 and 87 corrected it (the operator's choices, 
 | 80 | #900 | `refactor/every-work-in-supervised-works` | the webui's watch and the notifier's works in it too | 494, 12 (350, 8) |
 | 85 | #901 | `fix/last-resort-armed-at-any-stop` | the last resort armed as soon as the stop is decided, cancelled only by the process's end | 407, 14 (470, 15) |
 | 87 | #902 | `fix/signals-handled-when-received` | one plain signal handler for the whole run, the deadline armed at the request | 339, 15 (420, 16) |
-| 90 | #TBD | `docs/composition-top-down-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 410, 12 (50, 4) |
+| 90 | #903 | `docs/composition-top-down-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 410, 12 (50, 4) |
 
 - **12 blocks**, blocks 85 and 87 inserted in Wrap (below); each measured by the workflow's commands against its parent
   branch, as its report states; the estimates are the spec's section 5. The lot at block 90's tip: 61 files, +2 400 /
@@ -177,8 +177,8 @@ The spec's section 6, as blocks 85 and 87 corrected it (the operator's choices, 
     test and the statement's shape holding the close; the shared builder takes the client, built by
     `amule_api_client` beside it, and reads the golden targets for every module;
     `test_each_channel_and_keyword_searches_in_its_own_task` renamed `test_no_search_waits_for_another`, its claim;
-    three findings left to block 85, which took them; #892's departure left unmarked in appendix A's block 20, which
-    block 85's correction kept, its in-process spies since deleted by block 85.
+    three findings left to block 85, which took them; #892's departure marked in appendix A's block 20 once blocks 85
+    and 87 were written, with spec:388's "the holistic review's pass 5" corrected to pass 5 of the spec's review.
 
 ## The holistic review's findings, and their exits
 
@@ -196,7 +196,7 @@ the same timer. Every other finding is fixed in block 90.
 | MINOR | One quantity, three names (`CLOSE_TIMEOUT_SECONDS`, `close_margin_seconds`, the compose test's `_LAST_RESORT_MARGIN_SECONDS`), the constant bounding no close; the exit timer's test builder named `watchdog()` | block 85: `LAST_RESORT_MARGIN_SECONDS`, imported by the compose test, `close_margin_seconds` gone with the bound's timer, `exit_timer()` |
 | MINOR | `FakeHangingNotifier` and `FakeNotifier(hanging=...)` both hang a send | fixed: `FakeHangingNotifier` and its contract exemption deleted |
 | MINOR | Four test-side builders of the works, one of them rebuilding the searches' list by hand | fixed: one builder for the three modules; `_Searches.works` described as the test's own list, its per-task test kept to its claim |
-| MINOR | Three lasting departures not marked in the spec (#892, #897, #898) | fixed for #897 and #898, marked `(Corrected: ...)`; #892's left unmarked in appendix A's block 20, which block 85 rewrote, the spies it names since deleted by block 85 |
+| MINOR | Three lasting departures not marked in the spec (#892, #897, #898) | fixed: marked `(Corrected: ...)`, #892's noting that block 85 has since removed the spies it names |
 | MINOR | Two bare "§6" references in the composition | fixed: dropped |
 | MINOR | `testing.md`'s Docker Desktop count against the blocks' reports; CI's stop timings listed as not validated | fixed: the suite run under Docker Desktop (21 passed), the warning made a dated note; CI's timings moved to what was validated |
 
