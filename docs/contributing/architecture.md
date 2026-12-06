@@ -839,7 +839,8 @@ qui s'ensuit :
 | un `Work` rencontre un bug | le `Supervisor`, à chaque tour | 3 tours d'affilée | 3 tours d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` |
 | une fonction surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
 | le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
-| la boucle d'événements gelée | `FaulthandlerLoopWatchdog` (§13) | 5 minutes sans un tour de boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
+| la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans un tour de boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
+| un arrêt qu'une fermeture retient | `FaulthandlerExitTimer`, armé avec le délai d'arrêt (§13) | 5 s après le délai d'arrêt | | la pile de chaque thread sur stderr et la sortie 1, que Docker relance quand l'arrêt venait du redémarrage de la webui ; aucune alerte |
 | une alerte ouverte, ou une webui qui ne répond plus | le healthcheck de Docker, sur `/health` (§13) | 3 sondes, 30 s d'écart | 1 sonde | `unhealthy` dans `docker compose ps`, rien n'est relancé |
 
 La lecture d'état et `StallWatch` passent toutes les
@@ -992,7 +993,7 @@ sains n'alertent pas.
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
 | Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/amule_client_works.py` (`AmuleClientWorks`, les `Work` sur le client aMule ; `DownloadSteps`, les étapes de téléchargement construites une fois), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf), `composition/notification_sending.py` (`notification_sending`, le travail du notifieur de chaque service) |
-| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_loop_watchdog.py` (`FaulthandlerLoopWatchdog`, le chien de garde de sa boucle), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`) |
+| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
 | Les `Work` | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un `Work`, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un `Work`), `download_cycle.py` (`DownloadCycle`, un `Work`, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un `Work`), `webui_thread_watch.py` (`WebuiThreadWatch`, un `Work`), `stall_watch.py` (`StallWatch`, un `Work`), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
 | Cas d'usage | `application/use_cases/` : les pages (`summarize_crawl.py`, `describe_*.py`, `list_*.py`, `run_console_query.py`), le contrôle de redémarrage (`request_shutdown.py`), le healthcheck (`check_health.py`), `validate_config.py`, `merge_catalogs.py` |
@@ -1025,7 +1026,7 @@ catalogue v4, dont la copie et les migrations ont pris 10 minutes sur celui de l
 
 **Une boucle gelée arrête le crawler.** Une boucle d'événements qui ne tourne plus est la seule
 panne que rien sur elle ne voit, le `Supervisor` et les alertes compris, quand le thread de la
-webui répond toujours. `FaulthandlerLoopWatchdog` (`adapters/driven/faulthandler_loop_watchdog.py`)
+webui répond toujours. `FaulthandlerExitTimer` (`adapters/driven/faulthandler_exit_timer.py`)
 règle le minuteur de `faulthandler` à 5 minutes, la marge des limites de temps, et le règle de
 nouveau toutes les 10 s par un rappel de la boucle elle-même : une boucle gelée le laisse partir,
 et `faulthandler`, depuis un thread à lui, écrit la pile de chaque thread sur stderr, dans le
@@ -1033,6 +1034,15 @@ journal, puis sort en 1 ; `restart: unless-stopped` relance le crawler. Le `Craw
 l'arme pour son run seul, donc après la copie et les migrations du démarrage, qui tiennent la
 boucle des minutes, et le désarme à sa fin, une levée comprise. Sa sortie n'envoie aucune alerte,
 le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, suit le redémarrage.
+
+**Un arrêt retenu sort en 1.** `faulthandler` ne garde qu'un minuteur par processus, et le même
+`FaulthandlerExitTimer` en tient le dernier recours de l'arrêt. Quand le `Supervisor` voit l'arrêt
+demandé, il arme le délai d'arrêt, qui règle le minuteur une dernière fois au délai plus 5 s
+(`exit_after`) : les battements ne le repoussent plus, et la sortie de la borne de l'arrêt l'annule
+une fois tout fermé. Une fermeture qui retient encore le processus, synchrone comprise, que le délai
+ne coupe pas, le termine alors en 1, la pile de chaque thread sur stderr ; la sortie du processus
+ferme les bases. Le délai livré, 10 s, laisse 15 s de la grâce de Docker, 30 s ; au plus long que
+la configuration accepte, 25 s, le kill de Docker peut venir le premier, sans les piles.
 
 **Un service qui sort sans que s6 l'ait demandé arrête le conteneur.** Le `finish` de chaque
 service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sortie

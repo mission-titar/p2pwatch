@@ -243,7 +243,7 @@ layer = "adapters"
 depends_on = ["p2pwatch.application.ports.driven.memory_releaser"]
 
 [[modules]]
-path = "p2pwatch.adapters.driven.faulthandler_loop_watchdog"
+path = "p2pwatch.adapters.driven.faulthandler_exit_timer"
 layer = "adapters"
 depends_on = ["p2pwatch.application.ports.driven.loop_watchdog"]
 
@@ -470,7 +470,7 @@ depends_on = [
   "p2pwatch.adapters.driven.asyncio_run_state_store",
   "p2pwatch.adapters.driven.asyncio_waker",
   "p2pwatch.adapters.driven.config",
-  "p2pwatch.adapters.driven.faulthandler_loop_watchdog",
+  "p2pwatch.adapters.driven.faulthandler_exit_timer",
   "p2pwatch.adapters.driven.filesystem_catalog_finder",
   "p2pwatch.adapters.driven.glibc_memory_releaser",
   "p2pwatch.adapters.driven.in_memory_node_metric_store",
