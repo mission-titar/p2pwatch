@@ -189,7 +189,7 @@ class _Searches:
             node_id=_NODE_ID,
             logger=self.supervisor_logger,
         )
-        await supervisor.supervise(arm_shutdown_bound=lambda: None)
+        await supervisor.supervise()
 
     def run_for(self, seconds: float, *, client: Any, keywords: list[str]) -> None:
         self.loop.call_later(seconds, self.run_state.set_shutdown_requested)

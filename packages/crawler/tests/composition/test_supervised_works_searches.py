@@ -195,7 +195,7 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
                 node_id=_NODE_ID,
                 logger=supervisor_logger,
             )
-            await supervisor.supervise(arm_shutdown_bound=lambda: None)
+            await supervisor.supervise()
 
     virtual_loop.call_later(3000.0, run_state.set_shutdown_requested)
     virtual_loop.run_until_complete(supervising_entered_client())

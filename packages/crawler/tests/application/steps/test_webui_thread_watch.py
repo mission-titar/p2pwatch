@@ -117,7 +117,7 @@ def _watched_until(
         node_id=NodeId("n1"),
         logger=logger,
     )
-    loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
+    loop.run_until_complete(supervisor.supervise())
     return open_alerts
 
 

@@ -474,7 +474,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     )
 
     # Returns at the shutdown, with no exception: the node ran on.
-    virtual_loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
+    virtual_loop.run_until_complete(supervisor.supervise())
 
     # A refused password is an expected error: no turn met a bug.
     message = "status reading amuled: amuleapi refused the admin password"

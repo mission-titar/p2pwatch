@@ -6,7 +6,7 @@ that keeps meeting bugs."""
 import asyncio
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import NoReturn, Protocol
+from typing import NoReturn
 
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
@@ -28,10 +28,6 @@ BUGS = HealthRule(name="bugs", in_a_row=3)
 
 class TurnTimeoutError(Exception):
     """A turn still running at its work's time limit, cut by the supervisor: a bug."""
-
-
-class ShutdownBoundArmer(Protocol):
-    def __call__(self) -> None: ...
 
 
 class _WorkTurns:
@@ -70,15 +66,14 @@ class Supervisor:
         self._node_id = node_id
         self._logger = logger
 
-    async def supervise(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
-        """Takes the turns of the works of its list until the shutdown is requested, arms the
-        bound, then cancels them; a wait's exception escapes in a group."""
+    async def supervise(self) -> None:
+        """Takes the turns of the works of its list until the shutdown is requested, then cancels
+        them; a wait's exception escapes in a group."""
         async with asyncio.TaskGroup() as group:
             taking_turns = [group.create_task(self._take_turns(work)) for work in self._works]
             requested = group.create_task(self._run_state_reader.wait_until_shutdown_requested())
             # Through asyncio.wait: the works see the shutdown a few loop turns before it.
             await asyncio.wait((requested,))
-            arm_shutdown_bound()
             # Every work, not only the searches: one asleep in its wait would hold the unwind
             # until the bound fires, and turn a clean stop into a forced one.
             for task in taking_turns:

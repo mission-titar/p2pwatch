@@ -91,7 +91,7 @@ def _supervise_until(
         node_id=NodeId("n1"),
         logger=FakeLogger(),
     )
-    loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
+    loop.run_until_complete(supervisor.supervise())
 
 
 def test_each_service_s_sending_is_a_work_of_its_own_one_send_s_timeout_and_the_margin(
