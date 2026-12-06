@@ -15,7 +15,9 @@ replaces it.
 
 ## 2. What the operator will see
 
-- Nothing new on a normal run or stop: the same lines on stderr, exit 0.
+- Nothing new on a normal run or stop: the same lines on stderr, exit 0, but the first line of a stop by a signal
+  (`docker compose stop`, Ctrl-C), which no longer says the searches in flight finish, since the stop cancels them (Corrected: the line reworded in Act, the
+  operator's choice, 2026-12-06).
 - A stop held by a close that blocks the process now ends 5 s after the shutdown deadline, every thread's stack on
   stderr, exit code 1; Docker starts the node again when the stop came from the webui's restart button. Today such a
   stop waits until Docker kills the container, or for ever after a restart from the webui.
@@ -31,7 +33,8 @@ The operator chose D1 to D4 and D7 in the Discuss; D5 and D6 follow from them.
   the reverse order; what depends on them is built and run in its body.** *The program's life then reads top to bottom
   in one place, its close order carried by the syntax instead of a stack that helpers fill.* Block 30.
 - **D2. Each resource is its own context manager: the aMule client by its own `__aenter__` and `__aexit__`, which
-  replace its public `open` and `close`, the databases through `contextlib.closing`; a call on a client never entered
+  replace its public `open` and `close`, the databases through `_closing`, an `asynccontextmanager` of the composition
+  (Corrected: was `contextlib.closing`, which an `async with` refuses; appendix C); a call on a client never entered
   is a bug, and after its exit the client is closed, as today.** *A close is then tied to its open by the language, and
   no call reaches amuled outside the statement.* Blocks 10, 30.
 - **D3. A last-resort exit, armed once the supervisor sees the shutdown request, for the shutdown deadline plus 5 s,
@@ -85,7 +88,7 @@ These hold on `main` too: the tests guard them from now on.
 
 - The crawl as the wiring tests drive it: they pass, unchanged.
 - The order the resources open and close in.
-- The lines a clean stop writes on stderr, and its exit 0.
+- The lines a clean stop writes on stderr, and its exit 0, its first line reworded aside (Corrected: block 25).
 - A deadline cutting a logout amuled never answers: the databases still close, "Shutdown deadline elapsed", exit 0.
 - The loop watchdog's exit on a frozen loop.
 - Docker's stop grace at least the longest deadline the config accepts plus the 5 s.
@@ -96,6 +99,7 @@ These hold on `main` too: the tests guard them from now on.
 |---|---|---|---|
 | 10 | `refactor/amule-client-context-manager` | the aMule client a context manager (the spec in its first commit) | 300 lines, 14 files |
 | 20 | `fix/shutdown-last-resort-exit` | the last-resort exit, armed once the supervisor sees the shutdown request | 400 lines, 9 files |
+| 25 | `test/clean-stop-writes-its-lines` | a clean stop's three lines on stderr, guarded before block 30 rewrites the stop, and its first line reworded | 90 lines, 5 files |
 | 30 | `refactor/crawl-in-one-async-with` | the crawl's resources in one `async with`, the shared stack removed | 340 lines, 6 files |
 | 40 | `test/stop-within-its-budget` | the node stopped on the Docker stack | 120 lines, 2 files |
 | 50 | `refactor/keyword-searches-in-client-works` | the searches built with the client's other works | 200 lines, 4 files |
@@ -105,12 +109,15 @@ These hold on `main` too: the tests guard them from now on.
 | 90 | `docs/composition-top-down-wrap` | closing block | 50 lines, 4 files |
 
 One stack from `main`. The client becomes a context manager (10) and the last resort takes over the stack's close bound
-(20) before the stack goes (30), so no block leaves a stop less bounded than `main`; the Docker stack then proves the
+(20) and a test guards the clean stop's lines (25) before the stack goes (30), so no block leaves a stop less bounded
+than `main` and the rewrite is proven to keep those lines; the Docker stack then proves the
 stop's budget (40) on the shape every later block keeps. The works gather in one function in four steps (50 to 80), on
 the composition 30 leaves. Block 20 assumes git pairs its two renamed modules (a rename is paired by content, at 50 %
 alike at least); if it does not, the rename goes first as its own block, flagged mechanical. The estimates are a Sonnet
 agent's, from the files each row touches at `e19f75a8`, its 500 lines for the client's works split here into 60 and 70;
-each block is measured after committing.
+each block is measured after committing. (Corrected: block 25 inserted in Act, block 30 measuring 545 lines and 8
+files with the clean stop's test, 483 and 7 without it; row 25 is that test's measured 62 lines, the fake's fix,
+about 2, its test, about 16, and the line's rewording, about 7 lines in `posix_process.py` and its test.)
 
 ## 6. Limits and scope
 
@@ -156,6 +163,8 @@ each block is measured after committing.
   `docs/contributing/` describes today.
 - **Lot 6**, **test quality**, **mutation testing in the gate**, **a generic way to write the tests' stubs and
   spies**, **contract tests for the fakes of outside systems**, **no wait left unarmed in a session**: untouched.
+  Block 25's fix to the amuleapi fake concerns a request its client abandoned, which no port promise states, so it
+  needs no contract run against amuled (Corrected: added with block 25).
 
 ## Appendix A. Design, block by block
 
@@ -218,11 +227,36 @@ each block is measured after committing.
   one holding the GIL; a second arming replaces the first (appendix C). 5 s is what Docker's 30 s grace leaves past the
   longest deadline the config accepts. The margin is a parameter so the subprocess tests do not wait 5 s.
 
+### Block 25, the clean stop's lines guarded
+
+- A test runs the assembled crawler against the amuleapi fake, raises `SIGTERM` once the supervisor has read the status,
+  and reads on stderr "Workers stopped.", "amuled session closing…" and "Databases closed: exiting.", in that order,
+  then the run's end.
+- Its assertion holds on the tree already, so it is checked red once against a mutation, two of the lines swapped
+  (`At index 0 diff: 'amuled session closing…' != 'Workers stopped.'`), named in the block's report; with
+  `PYTHONDONTWRITEBYTECODE=1`, since a swap keeps the module's size and a stale `.pyc` can survive the restore.
+- `FakeAmuleApiServer._serve_http` returns on an `http.disconnect`, a request its client abandoned before its body;
+  its test in `test_fake_amule_api_server.py` drives the server's ASGI callable with a `receive` answering
+  `http.disconnect` on a `POST` and reads no request and no failure, red before the fix (a raw socket closed early does
+  not discriminate, uvicorn not having read the request when the server exits). The fix stays in the server, not in
+  `FakeAmuleApi`, where tolerating an empty body would hide a client sending one. The shutdown cancels a search in flight, whose `POST` the fake otherwise handled with an empty body,
+  failing on it and re-raising at its exit: the clean stop's test failed 12 runs in 20 on block 20's tree, 6 in 20 on
+  block 30's first commit, and 20 in 20 passed with the fix (the review's measure, 2026-12-06).
+- **Why**: block 30 rewrites the stop; the test lands first so the rewrite is proven to keep the lines rather than
+  arriving with them, and it takes block 30 back under its bound (Corrected: block inserted in Act). A test that fails
+  at random would not keep a block green alone.
+- The first line of a stop, "Shutdown requested: finishing in-flight searches, clean close… (Ctrl-C again to force)",
+  becomes "Shutdown requested: stopping, clean close… (Ctrl-C again to force)", in `PosixProcess` and its test.
+  **Why**: the supervisor cancels every work once the shutdown is requested, the searches in flight included, so the
+  line told the operator the opposite of what happens; an adjacent defect found by the review of the Act corrections,
+  present on `main`, fixed here on the operator's choice (2026-12-06) since this block is about the stop's lines.
+
 ### Block 30, the crawl in one `async with`
 
 - `run_crawler` loads the config, sets the log level and logs the version; builds the clocks, the run state, the process,
   the exit timer, the opener, the engine and the in-memory stores the webui reads; then enters
-  `async with (process, shutdown_bound(...), closing(catalog), closing(local), serve_webui(...), amule_client)`. Its
+  `async with (process, shutdown_bound(...), _closing(catalog), _closing(local), serve_webui(...), amule_client)`
+  (Corrected: `_closing` for `closing`, D2). Its
   body resolves the node's id, builds the observability, the works and the lifecycle, runs the lifecycle, then writes
   "Workers stopped." and "amuled session closing…"; "Databases closed: exiting." is written once the statement has
   closed everything. `OpeningInterruptedError` is caught around the statement.
@@ -232,8 +266,8 @@ each block is measured after committing.
   reads it (appendix C).
 - The webui's thread watch is built in the body from the statement's served webui, until block 80 moves it.
 - Tests: `test_crawler_composition_resource_stack.py` deleted; `test_crawler_composition_shutdown_bound.py` loses its
-  close parameter's tests; a test of a clean stop reads its three lines on stderr, in order; the wiring tests
-  unchanged. That the run's closes sit inside the bound, which block 20's nested tests rely on, is the statement's
+  close parameter's tests; block 25's test of a clean stop and the wiring tests unchanged (Corrected: the clean
+  stop's test moved to block 25). That the run's closes sit inside the bound, which block 20's nested tests rely on, is the statement's
   shape, read in review.
 - An ast-grep rule refuses `ExitStack` and `AsyncExitStack` in `composition/`, with its tests.
 - Docs: `docs/contributing/architecture.md`'s paragraph on `composition/` tells the one statement, the node's id read
@@ -313,7 +347,9 @@ What must not change, and what holds it:
   `test_crawler_composition_wiring.py::test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_answers`.
 - The loop watchdog: `::test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack`, in the renamed module.
 - Docker's grace: `test_crawler_composition_stop_grace.py`.
-- The lines of a clean stop: block 30's test reading them on stderr; the deadline's line,
+- The lines of a clean stop: block 25's test reading them on stderr (Corrected: block 30's before); the stop's first
+  line, `test_posix_process.py`'s exact reads of stderr, its expected line changed first (Corrected: block 25); the
+  deadline's line,
   `test_argparse_command_line.py`'s.
 
 ## Appendix C. Facts
@@ -340,7 +376,11 @@ Measured at `e19f75a8`, 2026-12-05. The scripts are the Discuss's, in `/tmp/clau
   cancels once.
 - **One `async with (...)`**: its items open in order, each reading the earlier ones' targets, and close in the reverse
   order (Python 3.13).
-- **`sqlite3`**: a connection's own `with` commits and leaves it open; `contextlib.closing` closes it.
+- **`sqlite3`**: a connection's own `with` commits and leaves it open; `contextlib.closing` closes it. (Corrected,
+  measured in Act, 2026-12-06: on `2181a7de` with `closing` in place of `_closing` for both databases, `uv run mypy
+  src` in `packages/crawler` reports 4 errors, `__aenter__` and `__aexit__` for each; at run time, `TypeError:
+  'closing' object does not support the asynchronous context manager protocol`; `contextlib.aclosing` needs an
+  `aclose`, which a connection lacks.)
 - **`faulthandler`**: a second `dump_traceback_later` replaces the first (armed at 0.3 s then 5 s, alive after 1.0 s);
   its timer cuts a synchronous call on the main thread (`time.sleep(3)` under 0.3 s: exit 1 after 0.3 s,
   `Timeout (0:00:00.300000)!` on stderr), one holding the GIL too (the review's `sum(range(10**11))`: exit 1 after
