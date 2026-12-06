@@ -101,9 +101,7 @@ from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.ports.driving.crawler_runner import CrawlerRunner
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
-from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
-from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
@@ -115,7 +113,6 @@ from p2pwatch.application.steps.observability_dispatcher import (
 )
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS
 from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
-from p2pwatch.application.steps.webui_thread_watch import WebuiThreadWatch
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.application.use_cases.describe_file import DescribeFile
 from p2pwatch.application.use_cases.describe_health import DescribeHealth
@@ -128,8 +125,11 @@ from p2pwatch.application.use_cases.list_sources import ListSources
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.application.use_cases.run_console_query import RunConsoleQuery
 from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
-from p2pwatch.composition.notification_sending import notification_sending
-from p2pwatch.composition.served_webui import serve_webui
+from p2pwatch.composition.served_webui import (
+    WEBUI_JOIN_TIMEOUT_SECONDS,
+    WEBUI_START_TIMEOUT_SECONDS,
+    serve_webui,
+)
 from p2pwatch.composition.supervised_works import supervised_works
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.console_query import ConsoleDatabase
@@ -154,9 +154,6 @@ _AMULE_API_REQUEST_BOUND_SECONDS = 60.0
 _AMULE_API_PAGE_SIZE = 500
 # How often a search's progress is read: local traffic with our own daemon.
 _AMULE_API_PROGRESS_POLL_INTERVAL = timedelta(seconds=5)
-_WEBUI_START_TIMEOUT_SECONDS = 5.0
-# uvicorn polls ``should_exit`` every 0.1 s, so the join normally returns well within its bound.
-_WEBUI_JOIN_TIMEOUT_SECONDS = 5.0
 # How many SQLite VM steps the SQL console runs between two checks of its query budget.
 _CONSOLE_BUDGET_CHECK_INSTRUCTIONS = 1000
 # A longer filename is never matched: it bounds the matching's cost on what a peer advertises.
@@ -371,8 +368,8 @@ class CrawlerComposition(CrawlerRunner):
         return UvicornServerThread(
             app,
             address=self._webui_address,
-            start_timeout_seconds=_WEBUI_START_TIMEOUT_SECONDS,
-            join_timeout_seconds=_WEBUI_JOIN_TIMEOUT_SECONDS,
+            start_timeout_seconds=WEBUI_START_TIMEOUT_SECONDS,
+            join_timeout_seconds=WEBUI_JOIN_TIMEOUT_SECONDS,
             serving_resources=(catalog_read_connections, local_read_connections),
         )
 
@@ -498,31 +495,46 @@ class CrawlerComposition(CrawlerRunner):
                     wall_clock=wall_clock,
                     node_id=node_id,
                 )
-                webui_watch = WebuiThreadWatch(
-                    thread_alive=webui.is_alive,
-                    relaunch=webui.relaunch,
-                    monotonic_clock=monotonic_clock,
-                )
-                # A relaunch: the latest thread's join, then a new one's start.
-                relaunch_bound = timedelta(
-                    seconds=_WEBUI_JOIN_TIMEOUT_SECONDS + _WEBUI_START_TIMEOUT_SECONDS
-                )
-                works = self._supervised_works(
-                    SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN),
+                works = supervised_works(
+                    webui_thread_alive=webui.is_alive,
+                    relaunch_webui=webui.relaunch,
                     amule_client=amule_client,
-                    config=config,
-                    catalog=catalog,
-                    local=local,
+                    client_name=_AMULE_CLIENT_NAME,
+                    channels=CHANNELS,
+                    keywords=crawler_config.search.keywords,
+                    # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
+                    download_config=crawler_config.download,
+                    targets=config.targets,
+                    catalog_connection=catalog,
+                    local_connection=local,
                     observation_store=observation_store,
                     decision_store=decision_store,
-                    backoff_state_store=backoff_state_store,
                     backoff=backoff,
+                    backoff_state_writer=backoff_state_store,
                     file_judge=file_judge,
-                    observability=observability,
+                    status_reading_writer=status_reading_store,
+                    node_health=observability.node_health,
+                    dispatch=observability.dispatch,
+                    outbox=observability.outbox,
+                    notifier=observability.notifier,
+                    service_dependencies=observability.service_parts,
+                    notification_timeout_seconds=(
+                        crawler_config.observability.notification_timeout_seconds
+                    ),
                     waker=waker,
                     wall_clock=wall_clock,
                     monotonic_clock=monotonic_clock,
+                    time_limits=AmuleWorkTimeLimits(
+                        request_bound=timedelta(seconds=_AMULE_API_REQUEST_BOUND_SECONDS),
+                        search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
+                        keywords=[Keyword(keyword) for keyword in crawler_config.search.keywords],
+                    ),
+                    health=crawler_config.health,
+                    node_id=node_id,
                 )
+                for supervised in works:
+                    seconds = supervised.time_limit.total_seconds()
+                    _logger.debug("%s: time limit %g s", supervised.work, seconds)
                 lifecycle = _lifecycle(
                     works,
                     backoff=backoff,
@@ -541,84 +553,6 @@ class CrawlerComposition(CrawlerRunner):
             _print_progress(f"Shutdown requested during the start: {interruption}; exiting.")
         else:
             _print_progress("Databases closed: exiting.")
-
-    def _supervised_works(
-        self,
-        webui_watch: SupervisedWork,
-        *,
-        amule_client: AmuleApiClient,
-        config: LoadedConfig,
-        catalog: sqlite3.Connection,
-        local: sqlite3.Connection,
-        observation_store: SqliteObservationStore,
-        decision_store: SqliteDecisionStore,
-        backoff_state_store: SqliteBackoffStateStore,
-        backoff: BackoffRegistry,
-        file_judge: FileJudge,
-        observability: _Observability,
-        waker: Waker,
-        wall_clock: WallClock,
-        monotonic_clock: MonotonicClock,
-    ) -> Sequence[SupervisedWork]:
-        """``webui_watch``, then the works over ``amule_client``, then a work per notification
-        service."""
-        crawler_config = config.crawler_config
-        cataloguer = Cataloguer(
-            observation_writer=observation_store,
-            file_judge=file_judge,
-            dispatch=observability.dispatch,
-            wall_clock=wall_clock,
-            node_id=observability.node_id,
-            logger=StdlibLogger(Cataloguer.__module__),
-        )
-        client_works = supervised_works(
-            amule_client=amule_client,
-            client_name=_AMULE_CLIENT_NAME,
-            channels=CHANNELS,
-            keywords=crawler_config.search.keywords,
-            # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
-            download_config=crawler_config.download,
-            targets=config.targets,
-            catalog_connection=catalog,
-            local_connection=local,
-            observation_store=observation_store,
-            decision_store=decision_store,
-            backoff=backoff,
-            backoff_saver=BackoffSaver(
-                backoff=backoff,
-                backoff_state_writer=backoff_state_store,
-                logger=StdlibLogger(BackoffSaver.__module__),
-            ),
-            cataloguer=cataloguer,
-            status_reading_writer=observability.status_reading_store,
-            node_health=observability.node_health,
-            dispatch=observability.dispatch,
-            waker=waker,
-            wall_clock=wall_clock,
-            monotonic_clock=monotonic_clock,
-            time_limits=AmuleWorkTimeLimits(
-                request_bound=timedelta(seconds=_AMULE_API_REQUEST_BOUND_SECONDS),
-                search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
-                keywords=[Keyword(keyword) for keyword in crawler_config.search.keywords],
-            ),
-            health=crawler_config.health,
-            node_id=observability.node_id,
-        )
-        timeout_seconds = crawler_config.observability.notification_timeout_seconds
-        works = [
-            webui_watch,
-            *client_works,
-            *notification_sending(
-                _notification_senders(
-                    observability, notifier=observability.notifier, timeout_seconds=timeout_seconds
-                ),
-                notification_timeout_seconds=timeout_seconds,
-            ),
-        ]
-        for supervised in works:
-            seconds = supervised.time_limit.total_seconds()
-            _logger.debug("%s: time limit %g s", supervised.work, seconds)
-        return works
 
 
 def _database_opener(

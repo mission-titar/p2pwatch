@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Collection
 
 from p2pwatch.application.ports.driven.notifier import Notifier
@@ -13,16 +14,18 @@ ONE_SERVICE_PER_AUDIENCE = tuple(
 
 class FakeNotifier(Notifier):
     """Keeps each notification with the audience of the service it was sent to; refuses instead
-    each send to one of ``refusing``."""
+    each send to one of ``refusing``, and never ends one to one of ``hanging``."""
 
     def __init__(
         self,
         services: tuple[NotificationService, ...] = ONE_SERVICE_PER_AUDIENCE,
         *,
         refusing: Collection[NotificationService] = (),
+        hanging: Collection[NotificationService] = (),
     ) -> None:
         self._services = services
         self._refusing = refusing
+        self._hanging = hanging
         self.calls: list[tuple[Audience, Notification]] = []
 
     @property
@@ -33,6 +36,8 @@ class FakeNotifier(Notifier):
         return self._services
 
     async def notify(self, service: NotificationService, *, notification: Notification) -> None:
+        if service in self._hanging:
+            await asyncio.Event().wait()
         if service in self._refusing:
             raise NotificationRefusedError("the service refused it (FAILURE)")
         self.calls.append((service.audience, notification))
