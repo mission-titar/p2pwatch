@@ -1,6 +1,5 @@
-"""The composition's shutdown bound: armed, its firing is the shutdown deadline, and only it; the
-close runs within it once its body has ended; its margin past the deadline, the process exits, in a
-child process, whatever holds it."""
+"""The composition's shutdown bound: armed, its firing is the shutdown deadline, and only it; its
+margin past the deadline, the process exits, in a child process, whatever holds it."""
 
 import asyncio
 import faulthandler
@@ -34,8 +33,7 @@ _EXIT_WITH_EVERY_STACK = r"Timeout \(0:00:02\)!\nThread 0x[0-9a-f]+ \(most recen
 
 
 class _Events:
-    """What the bound does, in order: faulthandler's timer as its exit timer sets it, and its
-    close, which ends at once, or never once told to hang."""
+    """What the bound does, in order: faulthandler's timer as its exit timer sets it."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -46,14 +44,7 @@ class _Events:
     def cancel_dump_traceback_later(self) -> None:
         self.calls.append("exit cancelled")
 
-    def bound(
-        self, *, deadline_seconds: float, close_hangs: bool = False
-    ) -> AbstractAsyncContextManager[ShutdownBoundArmer]:
-        async def close() -> None:
-            self.calls.append("close started")
-            if close_hangs:
-                await asyncio.Event().wait()
-
+    def bound(self, *, deadline_seconds: float) -> AbstractAsyncContextManager[ShutdownBoundArmer]:
         exit_timer = FaulthandlerExitTimer(
             dump_traceback_later=self.dump_traceback_later,
             cancel_dump_traceback_later=self.cancel_dump_traceback_later,
@@ -64,7 +55,6 @@ class _Events:
             deadline_seconds=deadline_seconds,
             close_margin_seconds=_MARGIN_SECONDS,
             exit_timer=exit_timer,
-            close=close,
         )
 
 
@@ -89,18 +79,7 @@ async def test_once_armed_its_deadline_cuts_the_body_as_a_shutdown_deadline_erro
                 arm_shutdown_bound()
                 await asyncio.Event().wait()
 
-    # What is left is the resource stack's to close, within its own bound.
     assert events.calls == ["exit after 2.01 s, exit True", "exit cancelled"]
-
-
-@pytest.mark.asyncio
-async def test_its_close_runs_within_it_once_its_body_has_ended() -> None:
-    events = _Events()
-
-    async with events.bound(deadline_seconds=_WAIT_SECONDS):
-        pass
-
-    assert events.calls == ["close started", "exit cancelled"]
 
 
 @pytest.mark.asyncio
@@ -110,25 +89,10 @@ async def test_armed_its_exit_comes_its_margin_past_the_deadline_unless_it_close
     async with events.bound(deadline_seconds=_WAIT_SECONDS) as arm_shutdown_bound:
         arm_shutdown_bound()
 
-    assert events.calls == ["exit after 7 s, exit True", "close started", "exit cancelled"]
-
-
-@pytest.mark.asyncio
-async def test_once_armed_its_deadline_cuts_the_close_as_a_shutdown_deadline_error() -> None:
-    events = _Events()
-
-    async with asyncio.timeout(_WAIT_SECONDS):
-        with pytest.raises(ShutdownDeadlineError, match=r"cut after 0\.01 s"):
-            async with events.bound(deadline_seconds=0.01, close_hangs=True) as arm_shutdown_bound:
-                arm_shutdown_bound()
-
-    assert events.calls == ["exit after 2.01 s, exit True", "close started", "exit cancelled"]
+    assert events.calls == ["exit after 7 s, exit True", "exit cancelled"]
 
 
 def _child_bound() -> AbstractAsyncContextManager[ShutdownBoundArmer]:
-    async def nothing_to_close() -> None:
-        pass
-
     exit_timer = FaulthandlerExitTimer(
         dump_traceback_later=faulthandler.dump_traceback_later,
         cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
@@ -139,7 +103,6 @@ def _child_bound() -> AbstractAsyncContextManager[ShutdownBoundArmer]:
         deadline_seconds=_CHILD_DEADLINE_SECONDS,
         close_margin_seconds=_CHILD_MARGIN_SECONDS,
         exit_timer=exit_timer,
-        close=nothing_to_close,
     )
 
 

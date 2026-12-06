@@ -1,0 +1,12 @@
+id: no-exit-stack-in-composition
+valid:
+  - "from contextlib import asynccontextmanager, closing"
+  - "async with (process, closing(catalog) as catalog_db): ..."
+  - "stack = [process]"
+  - "resources.enter(client)"
+invalid:
+  - "from contextlib import AsyncExitStack"
+  - "from contextlib import closing, ExitStack as Stack"
+  - "resources = contextlib.AsyncExitStack()"
+  - "with contextlib.ExitStack() as stack: ..."
+  - "def open_databases(*, stack: AsyncExitStack) -> None: ..."
