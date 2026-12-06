@@ -20,8 +20,8 @@ notifications' sending when a service is configured, which ``CrawlerLifecycle`` 
 ``PosixProcess`` or the webui requests the shutdown.
 OBSERVABLE & BOUNDED shutdown (spec §6): long-lived resources, entered in one ``async with``, are
 closed by it in the reverse order AFTER the full unwind of the works (no worker can write anymore),
-all within ``shutdown_deadline_seconds``; the last resort exits the process
-``LAST_RESORT_MARGIN_SECONDS`` past it, counted from the request or the run's error.
+all within ``shutdown_deadline_seconds`` counted from the request; the last resort exits the
+process ``LAST_RESORT_MARGIN_SECONDS`` past it, counted from the request or the run's error.
 """
 
 import asyncio
@@ -99,6 +99,7 @@ from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerT
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
 from p2pwatch.application.ports.driven.last_resort_exit import LastResortExit
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
+from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.ports.driving.crawler_runner import CrawlerRunner
@@ -114,7 +115,7 @@ from p2pwatch.application.steps.observability_dispatcher import (
     ObservabilityDispatcher,
 )
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS
-from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
+from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.application.use_cases.describe_file import DescribeFile
 from p2pwatch.application.use_cases.describe_health import DescribeHealth
@@ -177,16 +178,24 @@ def _print_progress(message: str) -> None:
 
 
 @asynccontextmanager
-async def shutdown_bound(*, deadline_seconds: float) -> AsyncIterator[ShutdownBoundArmer]:
-    """Cut ``deadline_seconds`` after armed, by ``ShutdownDeadlineError``."""
+async def shutdown_bound(
+    *, deadline_seconds: float, run_state_reader: RunStateReader
+) -> AsyncIterator[None]:
+    """Cuts its body ``deadline_seconds`` after the shutdown is requested, by
+    ``ShutdownDeadlineError``: the run's closes, or a step of the start such as the login."""
     loop = asyncio.get_running_loop()
 
-    def arm() -> None:
+    async def arm_when_requested() -> None:
+        await run_state_reader.wait_until_shutdown_requested()
         timeout.reschedule(loop.time() + deadline_seconds)
 
     try:
         async with asyncio.timeout(None) as timeout:
-            yield arm
+            arming = asyncio.create_task(arm_when_requested())
+            try:
+                yield
+            finally:
+                arming.cancel()
     except TimeoutError as error:
         if not timeout.expired():
             raise
@@ -251,11 +260,13 @@ class CrawlerComposition(CrawlerRunner):
         amule_api_address: tuple[str, int],
         env: Mapping[str, str],
         root_logger: logging.Logger,
+        amule_api_timeout_seconds: float = _AMULE_API_TIMEOUT_SECONDS,
     ) -> None:
         self._webui_address = webui_address
         self._amule_api_address = amule_api_address
         self._env = env
         self._root_logger = root_logger
+        self._amule_api_timeout_seconds = amule_api_timeout_seconds
 
     def _amule_api_client(
         self,
@@ -273,7 +284,7 @@ class CrawlerComposition(CrawlerRunner):
             client_name=_AMULE_CLIENT_NAME,
             port=port,
             password=crawler_config.amule_api_password,
-            timeout_seconds=_AMULE_API_TIMEOUT_SECONDS,
+            timeout_seconds=self._amule_api_timeout_seconds,
             request_bound_seconds=_AMULE_API_REQUEST_BOUND_SECONDS,
             page_size=_AMULE_API_PAGE_SIZE,
             progress_poll_interval=_AMULE_API_PROGRESS_POLL_INTERVAL,
@@ -385,9 +396,10 @@ class CrawlerComposition(CrawlerRunner):
         """Opens the resources in one ``async with``, runs ``CrawlerLifecycle`` in it to shutdown,
         then closes them in the reverse order (§6).
 
-        Only the shutdown is bounded: an overrun raises ``ShutdownDeadlineError`` once all is
-        closed, and the process still held ``LAST_RESORT_MARGIN_SECONDS`` past the deadline,
-        counted from the request or the run's error, exits.
+        Only the shutdown is bounded, from its request: an overrun raises
+        ``ShutdownDeadlineError`` once all is closed, and the process still held
+        ``LAST_RESORT_MARGIN_SECONDS`` past the deadline, counted from the request or the run's
+        error, exits.
         """
         config = load_config(
             Path(config_path),
@@ -453,10 +465,11 @@ class CrawlerComposition(CrawlerRunner):
             # Opened in this order, closed in the reverse: the signal handlers go last.
             async with (
                 process,
-                # Entered disarmed, the steady state unbounded: the run arms it at the shutdown.
+                # Entered disarmed, the steady state unbounded: armed at the shutdown's request.
                 shutdown_bound(
-                    deadline_seconds=crawler_config.shutdown_deadline_seconds
-                ) as arm_shutdown_bound,
+                    deadline_seconds=crawler_config.shutdown_deadline_seconds,
+                    run_state_reader=run_state_store,
+                ),
                 _closing(opener.open_catalog(Path(crawler_config.catalog_db_path))) as catalog,
                 _closing(opener.open_local(Path(crawler_config.local_db_path))) as local,
                 serve_webui(build_webui_thread) as webui,
@@ -560,7 +573,7 @@ class CrawlerComposition(CrawlerRunner):
                     monotonic_clock=monotonic_clock,
                     exit_timer=exit_timer,
                 )
-                await lifecycle.run(arm_shutdown_bound=arm_shutdown_bound)
+                await lifecycle.run()
                 _print_progress("Workers stopped.")
                 _print_progress("amuled session closing…")
         except OpeningInterruptedError as interruption:

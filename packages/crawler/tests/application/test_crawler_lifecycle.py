@@ -231,15 +231,11 @@ class _Crawl:
 
     async def run_until_a_wait_raises(self) -> None:
         """Runs the crawler, its one work's wait raising."""
-        await self.crawler_lifecycle.run(
-            arm_shutdown_bound=lambda: self.steps.append("bound armed")
-        )
+        await self.crawler_lifecycle.run()
 
     async def run_until_both_works_start_then_stop(self) -> None:
         """Runs the crawler until both works have started, then stops it."""
-        run = asyncio.create_task(
-            self.crawler_lifecycle.run(arm_shutdown_bound=lambda: self.steps.append("bound armed"))
-        )
+        run = asyncio.create_task(self.crawler_lifecycle.run())
         await asyncio.wait_for(self._both_works_started.wait(), 1.0)
         self.run_state.set_shutdown_requested()
         await asyncio.wait_for(run, 1.0)
@@ -270,7 +266,6 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
         "watchdog armed, 0 event(s) out",
         "search, 1 event(s) out",
         "status, 1 event(s) out",
-        "bound armed",
         "watchdog disarmed, 1 event(s) out",
     ]
     assert crawl.reports.events == [_reevaluation_reported(judged=0, changed=0)]
@@ -339,7 +334,6 @@ async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
         "watchdog armed, 0 event(s) out",
         "search, 2 event(s) out",
         "status, 2 event(s) out",
-        "bound armed",
         "watchdog disarmed, 2 event(s) out",
     ]
     assert crawl.reports.events == [_reevaluation_reported(judged=1, changed=1)]
@@ -417,5 +411,5 @@ async def test_a_raise_leaving_the_run_disarms_the_watchdog(
     with pytest.RaisesGroup(pytest.RaisesExc(KeyError, match="backoff")):
         await asyncio.wait_for(crawl.run_until_a_wait_raises(), 1.0)
 
-    # The node online out, then the wait's raise leaving the run, no bound armed.
+    # The node online out, then the wait's raise leaving the run.
     assert crawl.steps == ["watchdog armed, 0 event(s) out", "watchdog disarmed, 1 event(s) out"]

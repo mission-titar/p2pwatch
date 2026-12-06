@@ -1,5 +1,5 @@
 """The supervisor takes each work's turns, each after its wait, until the shutdown is requested,
-whoever asks for it; the shutdown's bound is armed before the works are cancelled.
+whoever asks for it, then cancels every work.
 
 A turn that raises fails alone: an expected error is one warning line, any other exception is a
 bug, logged with its trace, and its work's next turn comes at least 60 s later. A turn still
@@ -17,11 +17,7 @@ import pytest
 
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.supervisor import (
-    WAIT_AFTER_A_BUG,
-    ShutdownBoundArmer,
-    Supervisor,
-)
+from p2pwatch.application.steps.supervisor import WAIT_AFTER_A_BUG, Supervisor
 from p2pwatch.application.steps.work import SupervisedWork, Work
 from p2pwatch.domain.client_errors import SearchFailedError
 from p2pwatch.domain.health.external_dependency import HealthAlert
@@ -195,7 +191,6 @@ async def _supervise(
     run_state: FakeRunStateStore,
     /,
     *works: SupervisedWork,
-    arm_shutdown_bound: ShutdownBoundArmer = lambda: None,
 ) -> None:
     """Takes the turns of ``works`` until the shutdown is requested through ``run_state``, in the
     tests where no turn meets a bug or its time limit: the clock's sleep never ends."""
@@ -207,7 +202,7 @@ async def _supervise(
         node_id=NodeId("n1"),
         logger=FakeLogger(),
     )
-    await supervisor.supervise(arm_shutdown_bound=arm_shutdown_bound)
+    await supervisor.supervise()
 
 
 def _supervise_until(
@@ -235,7 +230,7 @@ def _supervise_until(
         node_id=NodeId("n1"),
         logger=logger or FakeLogger(),
     )
-    loop.run_until_complete(supervisor.supervise(arm_shutdown_bound=lambda: None))
+    loop.run_until_complete(supervisor.supervise())
 
 
 @pytest.mark.asyncio
@@ -602,37 +597,26 @@ def test_two_works_cut_at_every_turn_between_the_healthy_turns_of_two_others_ope
 
 
 @pytest.mark.asyncio
-async def test_a_stop_without_a_signal_arms_the_bound_before_cancelling_every_work() -> None:
+async def test_a_stop_without_a_signal_cancels_every_work() -> None:
     events: list[str] = []
     run_state = FakeRunStateStore()
     search, status = _BlockedWork("search", events=events), _BlockedWork("status", events=events)
-    supervision = asyncio.create_task(
-        _supervise(
-            run_state,
-            *_supervised(search, status),
-            arm_shutdown_bound=lambda: events.append("armed"),
-        )
-    )
+    supervision = asyncio.create_task(_supervise(run_state, *_supervised(search, status)))
     await asyncio.wait_for(search.started.wait(), _START_BOUND_SECONDS)
     await asyncio.wait_for(status.started.wait(), _START_BOUND_SECONDS)
 
     run_state.set_shutdown_requested()  # as the webui's restart button does: no signal involved
     await asyncio.wait_for(supervision, 1.0)
 
-    assert events[0] == "armed"
-    assert sorted(events[1:]) == ["search cancelled", "status cancelled"]
+    assert sorted(events) == ["search cancelled", "status cancelled"]
 
 
 @pytest.mark.asyncio
-async def test_a_wait_that_raises_escapes_as_an_exception_group_without_arming_the_bound() -> None:
+async def test_a_wait_that_raises_escapes_as_an_exception_group() -> None:
     events: list[str] = []
     status = _BlockedWork("status", events=events)
 
-    supervision = _supervise(
-        FakeRunStateStore(),
-        *_supervised(status, _WorkWhoseWaitRaises()),
-        arm_shutdown_bound=lambda: events.append("armed"),
-    )
+    supervision = _supervise(FakeRunStateStore(), *_supervised(status, _WorkWhoseWaitRaises()))
 
     with pytest.RaisesGroup(pytest.RaisesExc(ValueError, match="a wait raised")):
         await asyncio.wait_for(supervision, 1.0)

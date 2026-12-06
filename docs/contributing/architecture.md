@@ -152,8 +152,8 @@ plus tardif de ces 60 s et de sa propre attente, jamais leur somme. Une attente 
 encore le nœud. Chaque `Work` se nomme dans ces lignes : `status reading amuled`, `download
 tracking amuled`, `source tracking amuled`, `search 'keroro' amuled kad`, `webui thread watch`.
 Les bugs des tours sont comptés pour chaque `Work`, dont trois d'affilée ouvrent l'alerte, les
-autres `Work` continuant (§10.3). À l'arrêt demandé, il arme le délai d'arrêt, puis
-annule chaque `Work`. L'attente vient avant chaque tour, le premier compris, et chaque `Work` la calcule depuis son propre état : pour une recherche, la fin du backoff
+autres `Work` continuant (§10.3). À l'arrêt demandé, il annule chaque `Work`, sous le délai
+d'arrêt armé dès la demande (§13). L'attente vient avant chaque tour, le premier compris, et chaque `Work` la calcule depuis son propre état : pour une recherche, la fin du backoff
 de son client et de son canal, si bien qu'un backoff repris au démarrage retarde aussi la première
 (§5) ; pour le statut, ce qui reste de `health.client_status_interval_seconds` depuis la fin de la
 lecture précédente, rien avant la première ; pour les téléchargements, `download.poll_interval_seconds` ou le réveil d'une
@@ -1055,12 +1055,13 @@ demande par un signal ou le redémarrage de la webui (`RequestShutdown`), ou qua
 une erreur, à la sortie du dernier élément de son `async with`, le minuteur est réglé une dernière
 fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, les battements ne le
 repoussent plus, et seule la fin du processus l'annule, celles d'`asyncio` et de l'interpréteur
-comprises. Quand le `Supervisor` voit l'arrêt demandé, il arme le délai d'arrêt. Ce qui retient
-encore le processus et que le délai ne coupe pas, une fermeture synchrone, une seconde fermeture
-après la coupure ou un thread que la sortie de l'interpréteur attend, tel un envoi d'apprise, le
-termine alors en 1, la pile de chaque thread sur stderr ; la sortie du processus ferme les bases.
-Le délai livré, 10 s, laisse 15 s de la grâce de Docker, 30 s ; au plus long que la configuration
-accepte, 25 s, le kill de Docker peut venir le premier, sans les piles.
+comprises. Le délai d'arrêt est armé à la demande, au tour suivant de la boucle (`shutdown_bound`) :
+il coupe aussi une étape du démarrage, la connexion à amuled surtout, `Shutdown deadline elapsed`,
+sortie 0. Ce qui retient encore le processus et que le délai ne coupe pas, une fermeture synchrone,
+une seconde fermeture après la coupure ou un thread que la sortie de l'interpréteur attend, tel un
+envoi d'apprise, le termine alors en 1, la pile de chaque thread sur stderr ; la sortie du processus
+ferme les bases. Le délai livré, 10 s, laisse 15 s de la grâce de Docker, 30 s ; au plus long que
+la configuration accepte, 25 s, le kill de Docker peut venir le premier, sans les piles.
 
 **Un service qui sort sans que s6 l'ait demandé arrête le conteneur.** Le `finish` de chaque
 service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sortie

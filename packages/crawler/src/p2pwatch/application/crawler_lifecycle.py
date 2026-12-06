@@ -8,7 +8,7 @@ from p2pwatch.application.steps.backoff_registry import BackoffRegistry
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.notification_sender import NotificationSender, empty_the_outbox
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
-from p2pwatch.application.steps.supervisor import ShutdownBoundArmer, Supervisor
+from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.observability.events import CrawlerStarted
 
@@ -41,13 +41,12 @@ class CrawlerLifecycle:
         self._loop_watchdog = loop_watchdog
         self._logger = logger
 
-    async def run(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
-        """Runs until the shutdown is requested, then sends what the outbox holds within the bound
-        it arms."""
+    async def run(self) -> None:
+        """Runs until the shutdown is requested, then sends what the outbox holds."""
         with self._loop_watchdog.exit_if_the_loop_freezes():
-            await self._run(arm_shutdown_bound=arm_shutdown_bound)
+            await self._run()
 
-    async def _run(self, *, arm_shutdown_bound: ShutdownBoundArmer) -> None:
+    async def _run(self) -> None:
         self._backoff.resume_waits()
         self._logger.info("crawler started: node_id=%s", self._node_id)
         if self._download_enabled:
@@ -58,5 +57,5 @@ class CrawlerLifecycle:
         # Before the works, so the first search's tier actions (download wake, notify) see the
         # current policy.
         await self._catalog_reevaluator.reevaluate()
-        await self._supervisor.supervise(arm_shutdown_bound=arm_shutdown_bound)
+        await self._supervisor.supervise()
         await empty_the_outbox(self._notification_senders)
