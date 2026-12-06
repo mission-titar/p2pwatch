@@ -21,9 +21,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
-from p2pwatch.application.steps.backoff_saver import BackoffSaver
-from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS
 from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork
@@ -37,6 +36,7 @@ from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerato
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
+from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
@@ -47,6 +47,7 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener imp
     open_local,
 )
 from tests.support.application.steps.node_health import build_node_health
+from tests.support.composition.supervised_works import never_relaunched
 from tests.support.virtual_time import VirtualLoop
 
 _AMULED = ClientName("amuled")
@@ -80,7 +81,7 @@ def _works(
     monotonic_clock: MonotonicClock,
 ) -> list[SupervisedWork]:
     """The works over ``client``, named ``amuled``, as the composition builds them, downloading
-    nothing."""
+    nothing, its webui's thread running, sending to no service."""
     observation_store = SqliteObservationStore(catalog_connection)
     decision_store = SqliteDecisionStore(catalog_connection)
     dispatch = FakeEventDispatch()
@@ -105,6 +106,8 @@ def _works(
         node_id=_NODE_ID,
     )
     return supervised_works(
+        webui_thread_alive=lambda: True,
+        relaunch_webui=never_relaunched,
         amule_client=client,
         client_name=_AMULED,
         channels=CHANNELS,
@@ -116,20 +119,15 @@ def _works(
         observation_store=observation_store,
         decision_store=decision_store,
         backoff=backoff,
-        backoff_saver=BackoffSaver(
-            backoff=backoff, backoff_state_writer=backoff_state_store, logger=FakeLogger()
-        ),
-        cataloguer=Cataloguer(
-            observation_writer=observation_store,
-            file_judge=file_judge,
-            dispatch=dispatch,
-            wall_clock=wall_clock,
-            node_id=_NODE_ID,
-            logger=FakeLogger(),
-        ),
+        backoff_state_writer=backoff_state_store,
+        file_judge=file_judge,
         status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
         node_health=build_node_health(),
         dispatch=dispatch,
+        outbox=NotificationOutbox(waker=FakeWaker()),
+        notifier=FakeNotifier(()),
+        service_dependencies={},
+        notification_timeout_seconds=5.0,
         waker=FakeWaker(),
         wall_clock=wall_clock,
         monotonic_clock=monotonic_clock,

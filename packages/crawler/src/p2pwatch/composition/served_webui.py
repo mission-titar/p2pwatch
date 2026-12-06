@@ -7,6 +7,10 @@ from typing import Protocol
 
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
 
+WEBUI_START_TIMEOUT_SECONDS = 5.0
+# uvicorn polls ``should_exit`` every 0.1 s, so the join normally returns well within its bound.
+WEBUI_JOIN_TIMEOUT_SECONDS = 5.0
+
 
 class WebuiThreadBuilder(Protocol):
     def __call__(self) -> UvicornServerThread: ...

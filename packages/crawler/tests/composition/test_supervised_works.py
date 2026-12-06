@@ -1,5 +1,5 @@
-"""The works over the node's aMule client as the node builds them: their turns sent to that client,
-their checks recorded on its parts, one per channel."""
+"""The works the supervisor runs as the node builds them, in the order it starts them: the turns of
+those over its aMule client sent to that client, their checks recorded on its parts."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -17,9 +17,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
     SqliteObservationStore,
 )
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
-from p2pwatch.application.steps.backoff_saver import BackoffSaver
-from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.supervised_works import supervised_works
 from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
@@ -38,11 +37,13 @@ from p2pwatch.domain.observability.events import (
     ProgressStalledAlert,
     ProgressStalledAlertEnded,
 )
+from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.status_reading import CHANNEL_NOT_CONNECTED, SEARCHES_FAILED
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
+from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
@@ -54,6 +55,7 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener imp
     open_local,
 )
 from tests.support.application.steps.node_health import build_node_health
+from tests.support.composition.supervised_works import never_relaunched
 
 pytestmark = pytest.mark.asyncio
 
@@ -69,6 +71,7 @@ _SEARCHES = [
     "search 'keroro' amuled kad",
     "search 'titar' amuled kad",
 ]
+_SENDING = ["notification sending fake community", "notification sending fake operations"]
 # A floor no disk reaches: each reading of the free space is under it.
 _FLOOR_NO_DISK_REACHES = 2**62
 _START = MonotonicInstant(nanoseconds=0)  # where ``FakeTime``'s monotonic clock starts
@@ -163,6 +166,8 @@ class _Node:
     ) -> list[SupervisedWork]:
         """The works over ``client`` as the composition builds them, downloading or not."""
         return supervised_works(
+            webui_thread_alive=lambda: True,
+            relaunch_webui=never_relaunched,
             amule_client=client,
             client_name=_AMULED,
             channels=CHANNELS,
@@ -174,15 +179,17 @@ class _Node:
             observation_store=self.observation_store,
             decision_store=self.decision_store,
             backoff=self.backoff,
-            backoff_saver=BackoffSaver(
-                backoff=self.backoff,
-                backoff_state_writer=self.backoff_state_store,
-                logger=FakeLogger(),
-            ),
-            cataloguer=self._cataloguer(),
+            backoff_state_writer=self.backoff_state_store,
+            file_judge=self._file_judge(),
             status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
             node_health=self.node_health,
             dispatch=self.dispatch,
+            outbox=NotificationOutbox(waker=FakeWaker()),
+            notifier=FakeNotifier(),
+            service_dependencies=notification_service_dependencies(
+                ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID
+            ),
+            notification_timeout_seconds=5.0,
             waker=FakeWaker(),
             wall_clock=self.time.wall,
             monotonic_clock=self.time.monotonic,
@@ -221,27 +228,20 @@ class _Node:
             sources_interval=timedelta(minutes=5),
         )
 
-    def _cataloguer(self) -> Cataloguer:
-        return Cataloguer(
-            observation_writer=self.observation_store,
-            file_judge=FileJudge(
-                observation_reader=self.observation_store,
-                decision_writer=self.decision_store,
-                decision_reader=self.decision_store,
-                engine=MatchingEngine(
-                    read_matcher_config(_MATCHER),
-                    targets=read_targets(_TARGETS),
-                    max_filename_length=4096,
-                ),
-                waker=FakeWaker(),
-                dispatch=self.dispatch,
-                wall_clock=self.time.wall,
-                node_id=_NODE_ID,
+    def _file_judge(self) -> FileJudge:
+        return FileJudge(
+            observation_reader=self.observation_store,
+            decision_writer=self.decision_store,
+            decision_reader=self.decision_store,
+            engine=MatchingEngine(
+                read_matcher_config(_MATCHER),
+                targets=read_targets(_TARGETS),
+                max_filename_length=4096,
             ),
+            waker=FakeWaker(),
             dispatch=self.dispatch,
             wall_clock=self.time.wall,
             node_id=_NODE_ID,
-            logger=FakeLogger(),
         )
 
     async def alerts_turn_by_turn(
@@ -297,7 +297,7 @@ def _named(works: list[SupervisedWork], *, name: str) -> SupervisedWork:
     return work
 
 
-async def test_the_works_over_a_client_send_their_requests_to_it_the_stall_watch_none(
+async def test_the_works_over_a_client_send_their_requests_to_it_the_watches_and_sending_none(
     node: _Node,
 ) -> None:
     api = FakeAmuleApi()
@@ -309,6 +309,7 @@ async def test_the_works_over_a_client_send_their_requests_to_it_the_stall_watch
         asked_the_client.append((str(supervised.work), len(api.requests) > requests_before))
 
     assert asked_the_client == [
+        ("webui thread watch", False),
         ("status reading amuled", True),
         ("download tracking amuled", True),
         ("source tracking amuled", True),
@@ -317,6 +318,7 @@ async def test_the_works_over_a_client_send_their_requests_to_it_the_stall_watch
         ("search 'keroro' amuled kad", True),
         ("search 'titar' amuled kad", True),
         ("stall watch amuled", False),
+        *((sending, False) for sending in _SENDING),
     ]
 
 
@@ -328,10 +330,12 @@ async def test_the_works_over_a_client_track_its_downloads_on_a_node_that_downlo
 
     tracking = _TRACKING if downloading else []
     assert [str(supervised.work) for supervised in works] == [
+        "webui thread watch",
         "status reading amuled",
         *tracking,
         *_SEARCHES,
         "stall watch amuled",
+        *_SENDING,
     ]
 
 
