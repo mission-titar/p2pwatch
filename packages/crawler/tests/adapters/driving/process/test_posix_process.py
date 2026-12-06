@@ -2,9 +2,11 @@
 flag says it at once; on exit, the signals are given back."""
 
 import asyncio
+import os
 import signal
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 
 import pytest
 
@@ -41,51 +43,68 @@ async def test_a_first_signal_requests_the_shutdown_and_says_how_to_force(
 
 
 @pytest.mark.asyncio
-async def test_a_signal_while_the_start_holds_the_loop_is_seen_at_once_by_its_flag() -> None:
+async def test_a_signal_is_handled_at_once_while_the_main_thread_holds_the_loop() -> None:
     shutdown_requester = FakeShutdownRequester()
 
     async with PosixProcess(shutdown_requester) as process:
+        await _let_the_loop_run()  # past the loop's first turn
         assert not process.is_signalled()
         signal.raise_signal(signal.SIGTERM)
-        requested_at_once = process.is_signalled()
+        # Read before any await, the main thread still holding the loop.
+        requested_at_once = (process.is_signalled(), list(shutdown_requester.calls))
 
-    assert requested_at_once
-    assert shutdown_requester.calls == ["request_shutdown"]
+    assert requested_at_once == (True, ["request_shutdown"])
+
+
+@contextmanager
+def _stderr_without_reader() -> Iterator[None]:
+    """fd 2 a pipe whose reader has gone, as once a ``| head`` reading the node has ended."""
+    kept = os.dup(2)
+    reader, writer = os.pipe()
+    os.close(reader)
+    os.dup2(writer, 2)
+    os.close(writer)
+    try:
+        yield
+    finally:
+        os.dup2(kept, 2)
+        os.close(kept)
 
 
 @pytest.mark.asyncio
-async def test_once_the_loop_runs_a_signal_is_handled_by_the_loop_never_mid_bytecode() -> None:
+async def test_a_signal_raises_nothing_once_stderr_has_no_reader() -> None:
     shutdown_requester = FakeShutdownRequester()
+    raised: list[OSError] = []
 
-    async with PosixProcess(shutdown_requester) as process:
-        await _let_the_loop_run()
-        signal.raise_signal(signal.SIGTERM)
-        requested_before_the_loop_ran = process.is_signalled()
-        await asyncio.wait_for(shutdown_requester.requested.wait(), 1.0)
-
-    assert not requested_before_the_loop_ran
-    assert process.is_signalled()
-
-
-@pytest.mark.parametrize("loop_ran", [False, True], ids=["holding-the-loop", "on-the-loop"])
-def test_a_second_signal_forces_the_exit(
-    *, loop_ran: bool, capfd: pytest.CaptureFixture[str]
-) -> None:
-    async def signal_twice() -> None:
-        shutdown_requester = FakeShutdownRequester()
+    with _stderr_without_reader():
         async with PosixProcess(shutdown_requester):
-            if loop_ran:
-                await _let_the_loop_run()
+            try:
+                signal.raise_signal(signal.SIGTERM)
+            except OSError as error:
+                raised.append(error)
+
+    assert (raised, shutdown_requester.calls) == ([], ["request_shutdown"])
+
+
+def test_a_second_signal_raises_nothing_in_its_handler_then_forces_the_exit_on_the_loop(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    steps: list[str] = []
+
+    async def signal_twice() -> None:
+        async with PosixProcess(FakeShutdownRequester()):
+            await _let_the_loop_run()
             signal.raise_signal(signal.SIGTERM)
-            await shutdown_requester.requested.wait()
             signal.raise_signal(signal.SIGINT)
+            # Raised in the handler, the exit would preempt any synchronous function here.
+            steps.append("after the second signal")
             await asyncio.wait_for(asyncio.Event().wait(), 1.0)  # only the forced exit ends it
 
     # The exit escapes the event loop itself, so it is caught around ``asyncio.run``.
     with pytest.raises(SystemExit) as raised:
         asyncio.run(signal_twice())
 
-    assert raised.value.code == 1
+    assert (raised.value.code, steps) == (1, ["after the second signal"])
     assert capfd.readouterr().err == f"{_REQUESTED}\nForced shutdown.\n"
 
 
@@ -125,11 +144,8 @@ def test_a_second_signal_inside_a_progress_handler_raises_nothing_there_then_for
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("loop_ran", [False, True], ids=["holding-the-loop", "on-the-loop"])
-async def test_on_exit_the_signals_get_their_default_handlers_back(*, loop_ran: bool) -> None:
+async def test_on_exit_the_signals_get_their_default_handlers_back() -> None:
     async with PosixProcess(FakeShutdownRequester()):
-        if loop_ran:
-            await _let_the_loop_run()
         assert signal.getsignal(signal.SIGINT) is not signal.default_int_handler
         assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL
 
