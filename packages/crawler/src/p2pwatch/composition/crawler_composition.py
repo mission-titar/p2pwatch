@@ -177,19 +177,12 @@ def _print_progress(message: str) -> None:
 
 
 @asynccontextmanager
-async def shutdown_bound(
-    *,
-    deadline_seconds: float,
-    close_margin_seconds: float,
-    exit_timer: FaulthandlerExitTimer,
-) -> AsyncIterator[ShutdownBoundArmer]:
-    """Cut ``deadline_seconds`` after armed by ``ShutdownDeadlineError``, and the process by
-    ``exit_timer`` ``close_margin_seconds`` later, unless all it holds has closed by then."""
+async def shutdown_bound(*, deadline_seconds: float) -> AsyncIterator[ShutdownBoundArmer]:
+    """Cut ``deadline_seconds`` after armed, by ``ShutdownDeadlineError``."""
     loop = asyncio.get_running_loop()
 
     def arm() -> None:
         timeout.reschedule(loop.time() + deadline_seconds)
-        exit_timer.exit_after(timedelta(seconds=deadline_seconds + close_margin_seconds))
 
     try:
         async with asyncio.timeout(None) as timeout:
@@ -198,8 +191,6 @@ async def shutdown_bound(
         if not timeout.expired():
             raise
         raise ShutdownDeadlineError(f"cut after {deadline_seconds:g} s") from error
-    finally:
-        exit_timer.cancel()
 
 
 @asynccontextmanager
@@ -464,9 +455,7 @@ class CrawlerComposition(CrawlerRunner):
                 process,
                 # Entered disarmed, the steady state unbounded: the run arms it at the shutdown.
                 shutdown_bound(
-                    deadline_seconds=crawler_config.shutdown_deadline_seconds,
-                    close_margin_seconds=LAST_RESORT_MARGIN_SECONDS,
-                    exit_timer=exit_timer,
+                    deadline_seconds=crawler_config.shutdown_deadline_seconds
                 ) as arm_shutdown_bound,
                 _closing(opener.open_catalog(Path(crawler_config.catalog_db_path))) as catalog,
                 _closing(opener.open_local(Path(crawler_config.local_db_path))) as local,

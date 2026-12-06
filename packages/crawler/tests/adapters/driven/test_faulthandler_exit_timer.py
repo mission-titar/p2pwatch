@@ -212,16 +212,6 @@ def test_once_an_exit_is_set_the_context_s_exit_leaves_the_timer(virtual_loop: V
     assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 0 s: set to 15 s, exit True"]
 
 
-def test_cancelling_an_exit_cancels_the_timer(virtual_loop: VirtualLoop) -> None:
-    timer = _FaulthandlerTimer(virtual_loop)
-    exit_timer = timer.exit_timer()
-
-    exit_timer.exit_after(timedelta(seconds=15))
-    exit_timer.cancel()
-
-    assert timer.calls == ["at 0 s: set to 15 s, exit True", "at 0 s: cancelled"]
-
-
 def _real_watchdog(timeout: timedelta) -> FaulthandlerExitTimer:
     return FaulthandlerExitTimer(
         dump_traceback_later=faulthandler.dump_traceback_later,

@@ -11,4 +11,4 @@ class LastResortExit(ABC):
     @abstractmethod
     def exit_after(self, delay: timedelta) -> None:
         """Exits ``delay`` after the first call: a later one changes nothing, so the budget runs
-        from the moment the stop was decided."""
+        from the moment the stop was decided, and only the process's end cancels it."""
