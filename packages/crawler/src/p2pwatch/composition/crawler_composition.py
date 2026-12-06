@@ -616,8 +616,7 @@ class CrawlerComposition(CrawlerRunner):
             wall_clock=wall_clock,
             search_start_store=search_start_store,
         )
-        await amule_client.open()  # tolerates amuled down and a refused password
-        stack.push_async_callback(amule_client.close)
+        await stack.enter_async_context(amule_client)  # tolerates amuled down, a refused password
         timeout_seconds = crawler_config.observability.notification_timeout_seconds
         works = [
             webui_watch,

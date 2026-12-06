@@ -15,7 +15,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from datetime import timedelta
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 
 import httpx
 
@@ -131,6 +131,7 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
         self._client_name = client_name
         self._search_start_writer = search_start_writer
         self._http: httpx.AsyncClient | None = None
+        self._entered = False  # a call reaches amuled only inside the client's async with
         self._closed = False
         self._login_lock = asyncio.Lock()
         self._login_count = 0  # lets a call rejected with 401 tell whether another renewed it
@@ -166,6 +167,8 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
     async def _connect(self) -> httpx.AsyncClient:
         """The session, opened and logged in if there is none. Serialized: callers arriving
         during a login wait for it and share its outcome, rather than open a session each."""
+        if not self._entered:
+            raise RuntimeError("amuleapi client never entered: called outside its async with")
         logins_ended = self._logins_ended
         async with self._login_lock:
             if self._closed:
@@ -187,17 +190,19 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
             self._http = http
             return http
 
-    async def open(self) -> None:
+    async def __aenter__(self) -> Self:
         """Logs in at startup, tolerating an amuled not listening yet, as both containers start
         together, and a refused password, which the status reading alerts on."""
+        self._entered = True
         try:
             await self._connect()
         except ApiUnreachableError as error:
             _logger.warning("amuled unreachable at startup (%s): tolerated, the loops retry", error)
         except ApiAuthError as error:
             _logger.warning("login refused at startup (%s): tolerated", error)
+        return self
 
-    async def close(self) -> None:
+    async def __aexit__(self, *_exc_info: object) -> None:
         """Revokes the token, then closes the session for good, after any login in flight.
         Bypasses the 401 rule: a rejected logout means the session is already gone."""
         async with self._login_lock:

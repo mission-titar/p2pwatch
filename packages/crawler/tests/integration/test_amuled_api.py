@@ -39,8 +39,8 @@ async def test_real_login_succeeds(amuled: ApiEndpoint) -> None:
         search_start_reader=search_start_store,
         transport_factory=httpx.AsyncHTTPTransport,
     )
-    await client.status()  # its login accepts the admin password written by --set-admin-pass-stdin
-    await client.close()
+    async with client:  # its login accepts the admin password written by --set-admin-pass-stdin
+        await client.status()
 
 
 @pytest.mark.asyncio
@@ -61,8 +61,9 @@ async def test_real_login_fails_with_wrong_password(amuled: ApiEndpoint) -> None
         search_start_reader=search_start_store,
         transport_factory=httpx.AsyncHTTPTransport,
     )
-    with pytest.raises(ApiAuthError):
-        await client.status()
+    async with client:
+        with pytest.raises(ApiAuthError):
+            await client.status()
 
 
 @pytest.mark.asyncio
@@ -83,11 +84,9 @@ async def test_real_status(amuled: ApiEndpoint) -> None:
         search_start_reader=search_start_store,
         transport_factory=httpx.AsyncHTTPTransport,
     )
-    try:
+    async with client:
         status = await client.status()
         assert [channel.channel for channel in status.channels] == ["ed2k", "kad"]
-    finally:
-        await client.close()
 
 
 @pytest.mark.asyncio
@@ -108,7 +107,7 @@ async def test_real_search(amuled: ApiEndpoint) -> None:
         search_start_reader=search_start_store,
         transport_factory=httpx.AsyncHTTPTransport,
     )
-    try:
+    async with client:
         try:
             answer = await client.search(
                 Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=30.0
@@ -119,5 +118,3 @@ async def test_real_search(amuled: ApiEndpoint) -> None:
             assert str(exc)
             return
         assert isinstance(answer.reported_files, tuple)  # possibly empty: the call is what counts
-    finally:
-        await client.close()

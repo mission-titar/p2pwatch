@@ -7,6 +7,8 @@ virtual: whenever every task waits, the loop jumps to the next timer instead of 
 import asyncio
 import json
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -40,12 +42,13 @@ def _api(loop: VirtualLoop, **kwargs: Any) -> FakeAmuleApi:
     return FakeAmuleApi(monotonic_clock=FakeLoopMonotonicClock(loop), **kwargs)
 
 
+@asynccontextmanager
 async def _connected(
     api: FakeAmuleApi,
     *,
     search_start_store: FakeSearchStartStore | None = None,
     wall_clock: WallClock | None = None,
-) -> AmuleApiClient:
+) -> AsyncIterator[AmuleApiClient]:
     """A client logged in, over an empty store and the running loop's wall clock unless given."""
     if search_start_store is None:
         search_start_store = FakeSearchStartStore()
@@ -66,8 +69,8 @@ async def _connected(
         search_start_writer=search_start_store,
         search_start_reader=search_start_store,
     )
-    await client.open()
-    return client
+    async with client:
+        yield client
 
 
 def _elapsed(moment: MonotonicInstant) -> float:
@@ -104,18 +107,17 @@ async def _search_for(
     api: FakeAmuleApi, *, keywords: list[Keyword], channels: list[Channel]
 ) -> None:
     """One task per (channel, keyword), each searching again as soon as it returns, for an hour."""
-    client = await _connected(api)
     loop = asyncio.get_running_loop()
+    async with _connected(api) as client:
 
-    async def task(keyword: Keyword, *, channel: Channel) -> None:
-        while loop.time() < _HOUR:
-            await client.search(keyword, channel=channel, budget_seconds=_BUDGET)
-            await asyncio.sleep(0)  # noqa: TID251
+        async def task(keyword: Keyword, *, channel: Channel) -> None:
+            while loop.time() < _HOUR:
+                await client.search(keyword, channel=channel, budget_seconds=_BUDGET)
+                await asyncio.sleep(0)  # noqa: TID251
 
-    await asyncio.gather(
-        *(task(keyword, channel=channel) for keyword in keywords for channel in channels)
-    )
-    await client.close()
+        await asyncio.gather(
+            *(task(keyword, channel=channel) for keyword in keywords for channel in channels)
+        )
 
 
 # ed2k's `keroro` runs past 60 s, so both ed2k rules take turns binding.
@@ -142,13 +144,12 @@ async def test_a_wall_clock_step_leaves_two_starts_a_minute_apart(
     *, channel: Channel, step: timedelta
 ) -> None:
     fake_time = FakeTime()
-    client = await _connected(
+    async with _connected(
         FakeAmuleApi(monotonic_clock=fake_time.monotonic), wall_clock=fake_time.wall
-    )
-    await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
-    fake_time.step_wall(step)
-    await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
-    await client.close()
+    ) as client:
+        await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
+        fake_time.step_wall(step)
+        await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
 
     assert fake_time.sleeps == [timedelta(seconds=60)]
 
@@ -209,11 +210,11 @@ def test_an_ed2k_search_that_never_finishes_holds_the_next_start_one_budget(
     api = _api(virtual_loop, progress={"state": "running"})
 
     async def main() -> None:
-        client = await _connected(api)
-        await asyncio.gather(
-            client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=_BUDGET),
-            client.search(Keyword("titar"), channel=Channel("ed2k"), budget_seconds=_BUDGET),
-        )
+        async with _connected(api) as client:
+            await asyncio.gather(
+                client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=_BUDGET),
+                client.search(Keyword("titar"), channel=Channel("ed2k"), budget_seconds=_BUDGET),
+            )
 
     virtual_loop.run_until_complete(main())
 
@@ -226,13 +227,13 @@ def test_concurrent_callers_of_one_kad_word_each_get_their_own_slot(
     api = _api(virtual_loop)
 
     async def main() -> None:
-        client = await _connected(api)
-        await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET)
-        # Both wait for the Kad word's next slot: whoever wakes first must not leave it free.
-        await asyncio.gather(
-            client.search(Keyword("keroro 1"), channel=Channel("kad"), budget_seconds=_BUDGET),
-            client.search(Keyword("keroro 2"), channel=Channel("kad"), budget_seconds=_BUDGET),
-        )
+        async with _connected(api) as client:
+            await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET)
+            # Both wait for the Kad word's next slot: whoever wakes first must not leave it free.
+            await asyncio.gather(
+                client.search(Keyword("keroro 1"), channel=Channel("kad"), budget_seconds=_BUDGET),
+                client.search(Keyword("keroro 2"), channel=Channel("kad"), budget_seconds=_BUDGET),
+            )
 
     virtual_loop.run_until_complete(main())
 
@@ -258,9 +259,9 @@ def test_kad_keys_a_keyword_on_its_first_word_of_three_bytes(
     api = _api(virtual_loop)
 
     async def main() -> None:
-        client = await _connected(api)
-        await client.search(first, channel=Channel("kad"), budget_seconds=_BUDGET)
-        await client.search(second, channel=Channel("kad"), budget_seconds=_BUDGET)
+        async with _connected(api) as client:
+            await client.search(first, channel=Channel("kad"), budget_seconds=_BUDGET)
+            await client.search(second, channel=Channel("kad"), budget_seconds=_BUDGET)
 
     virtual_loop.run_until_complete(main())
 
@@ -277,14 +278,14 @@ def test_a_keyword_without_a_kad_word_neither_spins_nor_searches(
     returned_at: list[float] = []
 
     async def main() -> None:
-        client = await _connected(api)
-        loop = asyncio.get_running_loop()
-        while loop.time() < _HOUR and len(returned_at) <= 60:  # bounded, should it spin
-            assert await client.search(
-                keyword, channel=Channel("kad"), budget_seconds=_BUDGET
-            ) == SearchAnswer(reported_files=(), skipped_result_count=0)
-            returned_at.append(loop.time())
-            await asyncio.sleep(0)  # noqa: TID251
+        async with _connected(api) as client:
+            loop = asyncio.get_running_loop()
+            while loop.time() < _HOUR and len(returned_at) <= 60:  # bounded, should it spin
+                assert await client.search(
+                    keyword, channel=Channel("kad"), budget_seconds=_BUDGET
+                ) == SearchAnswer(reported_files=(), skipped_result_count=0)
+                returned_at.append(loop.time())
+                await asyncio.sleep(0)  # noqa: TID251
 
     virtual_loop.run_until_complete(main())
 
@@ -298,9 +299,9 @@ def test_a_keyword_without_a_kad_word_is_logged_once(
     caplog.set_level(logging.INFO, logger="p2pwatch.adapters.driven.amule_api.amule_api_client")
 
     async def main() -> None:
-        client = await _connected(_api(virtual_loop))
-        for keyword in (Keyword("62"), Keyword("62"), Keyword("ok"), Keyword("62")):
-            await client.search(keyword, channel=Channel("kad"), budget_seconds=_BUDGET)
+        async with _connected(_api(virtual_loop)) as client:
+            for keyword in (Keyword("62"), Keyword("62"), Keyword("ok"), Keyword("62")):
+                await client.search(keyword, channel=Channel("kad"), budget_seconds=_BUDGET)
 
     virtual_loop.run_until_complete(main())
 
@@ -318,8 +319,8 @@ def test_a_kad_word_held_elsewhere_is_retried_each_poll_until_it_frees(
     )
 
     async def main() -> None:
-        client = await _connected(api)
-        await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET)
+        async with _connected(api) as client:
+            await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET)
 
     virtual_loop.run_until_complete(main())
 
@@ -337,10 +338,12 @@ def test_a_kad_word_held_past_one_budget_fails_the_channel_at_that_budget(
     failed_at: list[float] = []
 
     async def main() -> None:
-        client = await _connected(api)
-        with pytest.raises(SearchFailedError):
-            await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET)
-        failed_at.append(asyncio.get_running_loop().time())
+        async with _connected(api) as client:
+            with pytest.raises(SearchFailedError):
+                await client.search(
+                    Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET
+                )
+            failed_at.append(asyncio.get_running_loop().time())
 
     virtual_loop.run_until_complete(main())
 
@@ -355,9 +358,11 @@ def test_any_other_kad_refusal_fails_the_channel_at_once(virtual_loop: VirtualLo
     )
 
     async def main() -> None:
-        client = await _connected(api)
-        with pytest.raises(SearchFailedError):
-            await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET)
+        async with _connected(api) as client:
+            with pytest.raises(SearchFailedError):
+                await client.search(
+                    Keyword("keroro"), channel=Channel("kad"), budget_seconds=_BUDGET
+                )
 
     virtual_loop.run_until_complete(main())
 
@@ -389,13 +394,13 @@ def _starts_of_a_client_built_over(
     api = _api(virtual_loop)
 
     async def main() -> None:
-        client = await _connected(api, search_start_store=store)
-        await asyncio.gather(
-            *(
-                client.search(keyword, channel=channel, budget_seconds=_BUDGET)
-                for keyword in _KEYWORDS_SHARING_A_KAD_WORD
+        async with _connected(api, search_start_store=store) as client:
+            await asyncio.gather(
+                *(
+                    client.search(keyword, channel=channel, budget_seconds=_BUDGET)
+                    for keyword in _KEYWORDS_SHARING_A_KAD_WORD
+                )
             )
-        )
 
     virtual_loop.run_until_complete(main())
     return [moment for moment, _ in _starts(api, search_type=_SEARCH_TYPE_BY_CHANNEL[channel])]
@@ -484,13 +489,13 @@ def test_a_client_built_20_s_after_another_on_its_store_waits_out_the_other_s_sp
     store = FakeSearchStartStore()
 
     async def main() -> None:
-        first_client = await _connected(api, search_start_store=store)
-        await first_client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
+        async with _connected(api, search_start_store=store) as first_client:
+            await first_client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
         await asyncio.sleep(20)  # noqa: TID251
-        second_client = await _connected(api, search_start_store=store)
-        await second_client.search(
-            Keyword("keroro mission"), channel=channel, budget_seconds=_BUDGET
-        )
+        async with _connected(api, search_start_store=store) as second_client:
+            await second_client.search(
+                Keyword("keroro mission"), channel=channel, budget_seconds=_BUDGET
+            )
 
     virtual_loop.run_until_complete(main())
 
@@ -507,17 +512,17 @@ def test_each_start_is_written_with_its_own_instant_as_soon_as_it_is_reserved(
     stored_while_waiting: list[tuple[LatestSearchStart, ...]] = []
 
     async def main() -> None:
-        client = await _connected(_api(virtual_loop), search_start_store=store)
-        searches = asyncio.gather(
-            *(
-                client.search(keyword, channel=channel, budget_seconds=_BUDGET)
-                for keyword in _KEYWORDS_SHARING_A_KAD_WORD
-                for channel in (Channel("ed2k"), Channel("kad"))
+        async with _connected(_api(virtual_loop), search_start_store=store) as client:
+            searches = asyncio.gather(
+                *(
+                    client.search(keyword, channel=channel, budget_seconds=_BUDGET)
+                    for keyword in _KEYWORDS_SHARING_A_KAD_WORD
+                    for channel in (Channel("ed2k"), Channel("kad"))
+                )
             )
-        )
-        await asyncio.sleep(30)  # noqa: TID251
-        stored_while_waiting.append(store.read_latest_starts(_CLIENT_NAME))
-        await searches
+            await asyncio.sleep(30)  # noqa: TID251
+            stored_while_waiting.append(store.read_latest_starts(_CLIENT_NAME))
+            await searches
 
     virtual_loop.run_until_complete(main())
 
@@ -549,9 +554,9 @@ def test_a_start_the_network_refuses_is_written_still(
     store = FakeSearchStartStore()
 
     async def main() -> None:
-        client = await _connected(api, search_start_store=store)
-        with pytest.raises(SearchFailedError):
-            await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
+        async with _connected(api, search_start_store=store) as client:
+            with pytest.raises(SearchFailedError):
+                await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
 
     virtual_loop.run_until_complete(main())
 
@@ -567,10 +572,10 @@ def test_a_keyword_without_a_kad_word_writes_no_start_and_still_waits_a_spacing(
     returned_at: list[float] = []
 
     async def main() -> None:
-        client = await _connected(_api(virtual_loop), search_start_store=store)
-        for _ in range(2):
-            await client.search(Keyword("62"), channel=Channel("kad"), budget_seconds=_BUDGET)
-            returned_at.append(asyncio.get_running_loop().time())
+        async with _connected(_api(virtual_loop), search_start_store=store) as client:
+            for _ in range(2):
+                await client.search(Keyword("62"), channel=Channel("kad"), budget_seconds=_BUDGET)
+                returned_at.append(asyncio.get_running_loop().time())
 
     virtual_loop.run_until_complete(main())
 
@@ -604,9 +609,9 @@ def test_a_start_that_cannot_be_written_is_logged_and_its_search_goes_on(
     store.writes_fail = True
 
     async def main() -> None:
-        client = await _connected(api, search_start_store=store)
-        for _ in range(2):
-            await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
+        async with _connected(api, search_start_store=store) as client:
+            for _ in range(2):
+                await client.search(Keyword("keroro"), channel=channel, budget_seconds=_BUDGET)
 
     virtual_loop.run_until_complete(main())
 

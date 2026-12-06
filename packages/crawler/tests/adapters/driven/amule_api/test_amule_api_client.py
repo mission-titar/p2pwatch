@@ -21,6 +21,7 @@ from p2pwatch.domain.client_errors import (
 )
 from p2pwatch.domain.download.request import DownloadRequest
 from p2pwatch.domain.download.status import DownloadStatus
+from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
@@ -29,6 +30,7 @@ from p2pwatch.domain.status_reading import ChannelStatus
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.fake_amule_api import PASSWORD, TOKEN, FakeAmuleApi, error
+from tests.support.adapters.driven.amule_api.entered_clients import EnterClient
 
 _HASH = "8b54a3c20fae9e4b9f7e0c2c8c01b6b1"
 _KEY = FileKey(network=Network.ED2K, native_id=_HASH)
@@ -63,19 +65,8 @@ def _client(
     )
 
 
-async def _connected(
-    api: FakeAmuleApi,
-    *,
-    page_size: int = _PAGE_SIZE,
-    progress_poll_interval: timedelta = _PROGRESS_POLL_INTERVAL,
-) -> AmuleApiClient:
-    client = _client(api, page_size=page_size, progress_poll_interval=progress_poll_interval)
-    await client.open()
-    return client
-
-
 def _paths(api: FakeAmuleApi, *, path: str) -> list[httpx.URL]:
-    """Every request made to one route, in order (close() adds a logout after the assertions)."""
+    """Every request made to one route, in order (the exit adds a logout after the assertions)."""
     return [request.url for request in api.requests if request.url.path == path]
 
 
@@ -106,13 +97,10 @@ def _result(name: str = "Keroro.095.avi") -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_a_first_call_logs_in_and_arms_the_bearer() -> None:
+async def test_the_login_asks_for_a_token_and_arms_the_bearer(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = _client(api)
-    try:
-        await client.status()
-    finally:
-        await client.close()
+    client = await enter(_client(api))
+    await client.status()
 
     login = api.requests[0]
     assert login.url.path == "/api/v1/auth/login"
@@ -122,12 +110,11 @@ async def test_a_first_call_logs_in_and_arms_the_bearer() -> None:
 
 
 @pytest.mark.asyncio
-async def test_calls_share_one_login() -> None:
+async def test_calls_share_one_login(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
     await client.status()
     await client.status()
-    await client.close()
 
     assert api.logins == 1
 
@@ -159,19 +146,20 @@ def _yielding_client(api: FakeAmuleApi) -> AmuleApiClient:
 
 
 @pytest.mark.asyncio
-async def test_concurrent_first_calls_log_in_once() -> None:
+async def test_concurrent_first_calls_log_in_once(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = _yielding_client(api)
+    api.overrides[("POST", "/api/v1/auth/login")] = lambda _: error(503, code="login_disabled")
+    client = await enter(_yielding_client(api))  # amuled not ready: no session yet
+    del api.overrides[("POST", "/api/v1/auth/login")]
     await asyncio.gather(*(client.status() for _ in range(5)))
-    await client.close()
 
     assert api.logins == 1  # one session: no AsyncClient opened for nothing
 
 
 @pytest.mark.asyncio
-async def test_an_empty_password_is_refused_without_asking() -> None:
+async def test_an_empty_password_is_refused_without_asking(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = _client(api, password="")
+    client = await enter(_client(api, password=""))
 
     with pytest.raises(ApiAuthError):
         await client.status()
@@ -179,68 +167,68 @@ async def test_an_empty_password_is_refused_without_asking() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_wrong_password_is_a_config_error_not_a_loop_case() -> None:
+async def test_a_wrong_password_is_a_config_error_not_a_loop_case(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = _client(api, password="wrong")
+    client = await enter(_client(api, password="wrong"))
 
     with pytest.raises(ApiAuthError):
         await client.status()
 
 
 @pytest.mark.asyncio
-async def test_a_login_reply_without_a_token_is_a_config_error() -> None:
+async def test_a_login_reply_without_a_token_is_a_config_error(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/auth/login")] = lambda _: httpx.Response(
         200, json={"role": "admin"}
     )
-    client = _client(api)
+    client = await enter(_client(api))
 
     with pytest.raises(ApiAuthError):
         await client.status()
 
 
 @pytest.mark.asyncio
-async def test_login_disabled_is_a_daemon_that_is_not_ready() -> None:
+async def test_login_disabled_is_a_daemon_that_is_not_ready(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/auth/login")] = lambda _: error(
         503, code="login_disabled", message="no password configured"
     )
-    client = _client(api)
+    client = await enter(_client(api))
 
     with pytest.raises(ApiUnreachableError):
         await client.status()
 
 
 @pytest.mark.asyncio
-async def test_a_dead_transport_is_an_unreachable_daemon() -> None:
+async def test_a_dead_transport_is_an_unreachable_daemon(enter: EnterClient) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)
 
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/auth/login")] = refuse
-    client = _client(api)
+    client = await enter(_client(api))
 
     with pytest.raises(ApiUnreachableError):
         await client.status()
 
 
 @pytest.mark.asyncio
-async def test_close_logs_out_once_and_tolerates_a_failure() -> None:
+async def test_the_exit_logs_out_once_and_tolerates_a_failure() -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
-    api.overrides[("POST", "/api/v1/auth/logout")] = lambda _: error(401, code="unauthorized")
-
-    await client.close()
-    await client.close()  # a second close is a no-op, not a second request
+    client = _client(api)
+    async with client:
+        api.overrides[("POST", "/api/v1/auth/logout")] = lambda _: error(401, code="unauthorized")
+    async with client:  # entered again: its second exit sends nothing
+        pass
 
     assert [request.url.path for request in api.requests].count("/api/v1/auth/logout") == 1
 
 
 @pytest.mark.asyncio
-async def test_a_call_after_close_raises_instead_of_logging_in_again() -> None:
+async def test_a_call_after_the_exit_raises_instead_of_logging_in_again() -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
-    await client.close()
+    async with _client(api) as client:
+        pass
 
     with pytest.raises(ApiUnreachableError, match="closed"):
         await client.status()
@@ -248,12 +236,17 @@ async def test_a_call_after_close_raises_instead_of_logging_in_again() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_close_during_a_login_revokes_the_session_it_opened() -> None:
+async def test_an_exit_during_a_login_revokes_the_session_it_opened() -> None:
     api = FakeAmuleApi()
     login_reached, login_released = asyncio.Event(), asyncio.Event()
+    logins_asked = 0
 
     async def round_trip(request: httpx.Request) -> httpx.Response:
+        nonlocal logins_asked
         if request.url.path == "/api/v1/auth/login":
+            logins_asked += 1
+            if logins_asked == 1:  # the entry's, amuled down
+                raise httpx.ConnectError("connection refused", request=request)
             login_reached.set()
             await login_released.wait()
         return api.handle(request)
@@ -275,26 +268,25 @@ async def test_a_close_during_a_login_revokes_the_session_it_opened() -> None:
         search_start_writer=search_start_store,
         search_start_reader=search_start_store,
     )
-    call = asyncio.create_task(client.status())
-    await login_reached.wait()
-    closing = asyncio.create_task(client.close())
-    await asyncio.sleep(0)  # close() runs while the login is held  # noqa: TID251
-    login_released.set()
-    outcomes = await asyncio.gather(call, closing, return_exceptions=True)
+    async with client:
+        call = asyncio.create_task(client.status())
+        await login_reached.wait()
+        asyncio.get_running_loop().call_soon(login_released.set)  # once the exit waits for it
+    outcomes = await asyncio.gather(call, return_exceptions=True)
 
     assert (api.logins, api.logouts) == (1, 1), outcomes
 
 
 @pytest.mark.asyncio
-async def test_a_401_answered_during_close_logs_in_no_more() -> None:
+async def test_a_401_answered_during_the_exit_logs_in_no_more() -> None:
     api = FakeAmuleApi()
-    status_reached, status_released = asyncio.Event(), asyncio.Event()
+    status_reached = asyncio.Event()
     logout_reached, logout_released = asyncio.Event(), asyncio.Event()
 
     async def round_trip(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/v1/status":
             status_reached.set()
-            await status_released.wait()
+            await logout_reached.wait()  # the client closed, its session not yet dropped
             return error(401, code="unauthorized")
         if request.url.path == "/api/v1/auth/logout":
             logout_reached.set()
@@ -318,33 +310,39 @@ async def test_a_401_answered_during_close_logs_in_no_more() -> None:
         search_start_writer=search_start_store,
         search_start_reader=search_start_store,
     )
-    await client.open()
-    call = asyncio.create_task(client.status())
-    await status_reached.wait()
-    closing = asyncio.create_task(client.close())
-    await logout_reached.wait()  # closed, its session not yet dropped
-    status_released.set()
+    async with client:
+        call = asyncio.create_task(client.status())
+        await status_reached.wait()
+        call.add_done_callback(lambda _: logout_released.set())
 
     with pytest.raises(ApiUnreachableError, match="closed"):
         await call
-    logout_released.set()
-    await closing
     assert api.logins == 1  # a token minted now would never be revoked
 
 
 @pytest.mark.asyncio
-async def test_open_logs_in() -> None:
+async def test_the_entry_logs_in(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = _client(api)
 
-    await client.open()
+    await enter(_client(api))
 
     assert api.logins == 1
 
 
 @pytest.mark.asyncio
-async def test_a_call_after_a_tolerated_unreachable_open_logs_in_and_succeeds(
-    caplog: pytest.LogCaptureFixture,
+async def test_a_call_on_a_client_never_entered_is_a_bug_asking_nothing() -> None:
+    api = FakeAmuleApi()
+
+    with pytest.raises(RuntimeError, match="never entered") as raised:
+        await _client(api).status()
+
+    assert not isinstance(raised.value, ExpectedError)  # the supervisor counts it as a bug
+    assert api.requests == []
+
+
+@pytest.mark.asyncio
+async def test_a_call_after_a_tolerated_unreachable_entry_logs_in_and_succeeds(
+    *, caplog: pytest.LogCaptureFixture, enter: EnterClient
 ) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)
@@ -356,7 +354,7 @@ async def test_a_call_after_a_tolerated_unreachable_open_logs_in_and_succeeds(
     with caplog.at_level(
         logging.WARNING, logger="p2pwatch.adapters.driven.amule_api.amule_api_client"
     ):
-        await client.open()
+        await enter(client)
 
     assert [record.getMessage() for record in caplog.records] == [
         "amuled unreachable at startup (POST /auth/login: connection refused): tolerated, "
@@ -368,7 +366,9 @@ async def test_a_call_after_a_tolerated_unreachable_open_logs_in_and_succeeds(
 
 
 @pytest.mark.asyncio
-async def test_a_session_opened_after_a_failed_login_gets_a_transport_of_its_own() -> None:
+async def test_a_session_opened_after_a_failed_login_gets_a_transport_of_its_own(
+    enter: EnterClient,
+) -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)
 
@@ -396,10 +396,9 @@ async def test_a_session_opened_after_a_failed_login_gets_a_transport_of_its_own
         search_start_writer=search_start_store,
         search_start_reader=search_start_store,
     )
-    await client.open()
+    await enter(client)
     del api.overrides[("POST", "/api/v1/auth/login")]
     await client.status()
-    await client.close()
 
     # The failed login closed its session, and the transport with it.
     assert len(transports) == 2
@@ -415,7 +414,7 @@ class _ClosingTransport(httpx.MockTransport):
 
 
 @pytest.mark.asyncio
-async def test_a_login_cancelled_in_flight_closes_its_session() -> None:
+async def test_a_login_cancelled_in_flight_closes_its_session(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     login_reached = asyncio.Event()
 
@@ -441,18 +440,20 @@ async def test_a_login_cancelled_in_flight_closes_its_session() -> None:
         search_start_writer=search_start_store,
         search_start_reader=search_start_store,
     )
-    call = asyncio.create_task(client.status())
+    entry = asyncio.create_task(enter(client))
     await login_reached.wait()
 
-    call.cancel()
+    entry.cancel()
 
     with pytest.raises(asyncio.CancelledError):
-        await call
+        await entry
     assert transport.closed
 
 
 @pytest.mark.asyncio
-async def test_a_call_queued_behind_a_login_cut_in_flight_fails_with_it() -> None:
+async def test_a_call_queued_behind_a_login_cut_in_flight_fails_with_it(
+    enter: EnterClient,
+) -> None:
     api = FakeAmuleApi()
     logins: list[httpx.Request] = []
 
@@ -479,9 +480,9 @@ async def test_a_call_queued_behind_a_login_cut_in_flight_fails_with_it() -> Non
         search_start_writer=search_start_store,
         search_start_reader=search_start_store,
     )
-    cut = asyncio.create_task(client.status())
+    cut = asyncio.create_task(enter(client))
     queued = asyncio.create_task(client.status())
-    # The first call's login in flight, the second queued behind it, then the first cut.
+    # The entry's login in flight, the call queued behind it, then the entry cut.
     await asyncio.sleep(0)  # noqa: TID251
     cut.cancel()
 
@@ -491,10 +492,10 @@ async def test_a_call_queued_behind_a_login_cut_in_flight_fails_with_it() -> Non
 
 
 @pytest.mark.asyncio
-async def test_a_stale_token_is_renewed_once() -> None:
+async def test_a_stale_token_is_renewed_once(enter: EnterClient) -> None:
     """§7.3: a 401 is terminal for the session, so we re-login once and never loop."""
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
     stale = {"count": 0}
 
     def once(request: httpx.Request) -> httpx.Response:
@@ -505,16 +506,15 @@ async def test_a_stale_token_is_renewed_once() -> None:
 
     api.overrides[("GET", "/api/v1/status")] = once
     await client.status()
-    await client.close()
 
     assert api.logins == 2
     assert stale["count"] == 2
 
 
 @pytest.mark.asyncio
-async def test_a_second_401_ends_the_session_instead_of_looping() -> None:
+async def test_a_second_401_ends_the_session_instead_of_looping(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
     api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")
 
     with pytest.raises(ApiUnreachableError):
@@ -525,11 +525,10 @@ async def test_a_second_401_ends_the_session_instead_of_looping() -> None:
 
 
 @pytest.mark.asyncio
-async def test_calls_rejected_together_renew_the_token_once() -> None:
+async def test_calls_rejected_together_renew_the_token_once(enter: EnterClient) -> None:
     """A daemon restart rejects every call in flight: one login renews them all."""
     api = FakeAmuleApi()
-    client = _yielding_client(api)
-    await client.open()
+    client = await enter(_yielding_client(api))
     rejected = {"count": 0}
 
     def stale_twice(request: httpx.Request) -> httpx.Response:
@@ -540,7 +539,6 @@ async def test_calls_rejected_together_renew_the_token_once() -> None:
 
     api.overrides[("GET", "/api/v1/status")] = stale_twice
     await asyncio.gather(client.status(), client.status())
-    await client.close()
 
     assert api.logins == 2  # the first session's, then one renewal for both calls
 
@@ -555,24 +553,24 @@ async def test_calls_rejected_together_renew_the_token_once() -> None:
     ids=["unreachable", "password refused"],
 )
 async def test_first_calls_queued_behind_a_failed_login_fail_with_it(
-    *, login_answer: httpx.Response, failure: type[Exception]
+    *, login_answer: httpx.Response, failure: type[Exception], enter: EnterClient
 ) -> None:
     """Each trying its own would wait one more request bound per call ahead of it."""
     api = FakeAmuleApi()
+    api.overrides[("POST", "/api/v1/auth/login")] = lambda _: error(503, code="login_disabled")
+    client = await enter(_yielding_client(api))  # amuled not ready: no session yet
     api.overrides[("POST", "/api/v1/auth/login")] = lambda _: login_answer
-    client = _yielding_client(api)
 
     outcomes = await asyncio.gather(*(client.status() for _ in range(8)), return_exceptions=True)
 
     assert [type(outcome) for outcome in outcomes] == [failure] * 8
-    assert len(_paths(api, path="/api/v1/auth/login")) == 1
+    assert len(_paths(api, path="/api/v1/auth/login")) == 2  # the entry's, then one for all
 
 
 @pytest.mark.asyncio
-async def test_calls_queued_behind_a_failed_renewal_fail_with_it() -> None:
+async def test_calls_queued_behind_a_failed_renewal_fail_with_it(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = _yielding_client(api)
-    await client.open()
+    client = await enter(_yielding_client(api))
     api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")
     api.overrides[("POST", "/api/v1/auth/login")] = lambda _: error(503, code="login_disabled")
 
@@ -583,17 +581,21 @@ async def test_calls_queued_behind_a_failed_renewal_fail_with_it() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_call_at_its_worst_takes_the_requests_the_client_declares() -> None:
+async def test_a_call_at_its_worst_takes_the_requests_the_client_declares(
+    enter: EnterClient,
+) -> None:
     # Its login, its request refused with 401, the login again and the request resent; a login
     # it waits behind takes the place of its own (the tests above).
     api = FakeAmuleApi()
+    api.overrides[("POST", "/api/v1/auth/login")] = lambda _: error(503, code="login_disabled")
+    client = await enter(_client(api))  # amuled not ready: no session yet
+    del api.overrides[("POST", "/api/v1/auth/login")]
     api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")
-    client = _client(api)
 
     with pytest.raises(ApiUnreachableError):
         await client.status()
 
-    assert len(api.requests) == REQUESTS_PER_CALL
+    assert len(api.requests) - 1 == REQUESTS_PER_CALL  # past the entry's login
 
 
 @pytest.mark.asyncio
@@ -602,9 +604,11 @@ async def test_a_call_at_its_worst_takes_the_requests_the_client_declares() -> N
     [b"<html>", b"[" * 100_000 + b"]" * 100_000, b'{"a":' * 100_000 + b"1" + b"}" * 100_000],
     ids=["not json", "arrays nested past the recursion limit", "objects nested past it"],
 )
-async def test_a_body_that_is_not_json_is_an_unreachable_daemon(body: bytes) -> None:
+async def test_a_body_that_is_not_json_is_an_unreachable_daemon(
+    *, body: bytes, enter: EnterClient
+) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
     api.overrides[("GET", "/api/v1/status")] = lambda _: httpx.Response(200, content=body)
 
     with pytest.raises(ApiUnreachableError):
@@ -617,13 +621,12 @@ async def test_a_body_that_is_not_json_is_an_unreachable_daemon(body: bytes) -> 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("channel", "search_type"), [("ed2k", "global"), ("kad", "kad")])
 async def test_search_starts_the_keyword_on_the_channels_search_type(
-    *, channel: Channel, search_type: str
+    *, channel: Channel, search_type: str, enter: EnterClient
 ) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     await client.search(Keyword("keroro"), channel=channel, budget_seconds=120)
-    await client.close()
 
     start = api.requests[1]
     assert start.url.path == "/api/v1/search"
@@ -635,13 +638,14 @@ def test_the_client_declares_the_channels_it_searches() -> None:
 
 
 @pytest.mark.asyncio
-async def test_search_answers_the_results_with_their_keyword_and_counts_what_it_drops() -> None:
+async def test_search_answers_the_results_with_their_keyword_and_counts_what_it_drops(
+    enter: EnterClient,
+) -> None:
     rows = [_result(f"Keroro.{index:04d}.avi") | {"hash": f"{index:032x}"} for index in range(501)]
     api = FakeAmuleApi(results=[*rows, {"hash": "nope"}])
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     answer = await client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=120)
-    await client.close()
 
     assert len(answer.reported_files) == 501
     assert {reported_file.keyword for reported_file in answer.reported_files} == {"keroro"}
@@ -649,61 +653,62 @@ async def test_search_answers_the_results_with_their_keyword_and_counts_what_it_
 
 
 @pytest.mark.asyncio
-async def test_search_returns_as_soon_as_amuled_reports_it_finished() -> None:
+async def test_search_returns_as_soon_as_amuled_reports_it_finished(enter: EnterClient) -> None:
     api = FakeAmuleApi(search_seconds={"keroro": 12})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     await client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=120)
-    await client.close()
 
     assert _progress_polls(api) == [0, 5, 10, 15]
 
 
 @pytest.mark.asyncio
-async def test_search_reads_its_progress_at_the_poll_interval_it_was_given() -> None:
+async def test_search_reads_its_progress_at_the_poll_interval_it_was_given(
+    enter: EnterClient,
+) -> None:
     api = FakeAmuleApi(search_seconds={"keroro": 7})
-    client = await _connected(api, progress_poll_interval=timedelta(seconds=3))
+    client = await enter(_client(api, progress_poll_interval=timedelta(seconds=3)))
 
     await client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=120)
-    await client.close()
 
     assert _progress_polls(api) == [0, 3, 6, 9]
 
 
 @pytest.mark.asyncio
-async def test_search_stops_waiting_at_its_budget_and_returns_what_it_holds() -> None:
+async def test_search_stops_waiting_at_its_budget_and_returns_what_it_holds(
+    enter: EnterClient,
+) -> None:
     api = FakeAmuleApi(progress={"state": "running"}, results=[_result()])
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     answer = await client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=12)
-    await client.close()
 
     assert _progress_polls(api) == [0, 5, 10, 12]
     assert len(answer.reported_files) == 1
 
 
 @pytest.mark.asyncio
-async def test_search_never_stops_nor_frees_its_search() -> None:
+async def test_search_never_stops_nor_frees_its_search(enter: EnterClient) -> None:
     """amuled expires a Kad search at 45 s, and stopping one takes it off Kad's list."""
     api = FakeAmuleApi(progress={"state": "running"})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=120)
-    await client.close()
 
     assert _paths(api, path="/api/v1/search/42/stop") == []
     assert [request for request in api.requests if request.method == "DELETE"] == []
 
 
 @pytest.mark.asyncio
-async def test_a_kad_search_is_widened_from_its_second_poll_until_kad_refuses() -> None:
+async def test_a_kad_search_is_widened_from_its_second_poll_until_kad_refuses(
+    enter: EnterClient,
+) -> None:
     api = FakeAmuleApi(progress={"state": "running"})
     answers = [httpx.Response(202)] * 4 + [error(409, code="kad_more_exhausted")]
     api.overrides[("POST", "/api/v1/search/42/more")] = lambda _: answers.pop(0)
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=120)
-    await client.close()
 
     assert _seconds_after_start(api, method="POST", path="/api/v1/search/42/more") == [
         5,
@@ -715,37 +720,35 @@ async def test_a_kad_search_is_widened_from_its_second_poll_until_kad_refuses() 
 
 
 @pytest.mark.asyncio
-async def test_an_ed2k_search_is_never_widened() -> None:
+async def test_an_ed2k_search_is_never_widened(enter: EnterClient) -> None:
     api = FakeAmuleApi(progress={"state": "running"})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     await client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=120)
-    await client.close()
 
     assert _paths(api, path="/api/v1/search/42/more") == []
 
 
 @pytest.mark.asyncio
-async def test_a_failed_widening_leaves_the_search_standing() -> None:
+async def test_a_failed_widening_leaves_the_search_standing(enter: EnterClient) -> None:
     """A reask on a search already finished answers 400 bad_request, an unreachable daemon."""
     api = FakeAmuleApi(progress={"state": "running"}, results=[_result()])
     api.overrides[("POST", "/api/v1/search/42/more")] = lambda _: error(400, code="bad_request")
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     answer = await client.search(Keyword("keroro"), channel=Channel("kad"), budget_seconds=120)
-    await client.close()
 
     assert len(answer.reported_files) == 1
     assert len(_paths(api, path="/api/v1/search/42/more")) == 1
 
 
 @pytest.mark.asyncio
-async def test_a_search_the_daemon_refuses_fails_its_channel() -> None:
+async def test_a_search_the_daemon_refuses_fails_its_channel(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/search")] = lambda _: error(
         400, code="amuled_rejected", message="not connected to any server"
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(SearchFailedError, match="not connected to any server") as raised:
         await client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=120)
@@ -753,10 +756,10 @@ async def test_a_search_the_daemon_refuses_fails_its_channel() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_search_reply_without_an_id_fails_its_channel() -> None:
+async def test_a_search_reply_without_an_id_fails_its_channel(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/search")] = lambda _: httpx.Response(202, json={"query": "k"})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(SearchFailedError):
         await client.search(Keyword("keroro"), channel=Channel("ed2k"), budget_seconds=120)
@@ -766,7 +769,7 @@ async def test_a_search_reply_without_an_id_fails_its_channel() -> None:
 
 
 @pytest.mark.asyncio
-async def test_status_reads_the_channels_and_the_daemon_version() -> None:
+async def test_status_reads_the_channels_and_the_daemon_version(enter: EnterClient) -> None:
     api = FakeAmuleApi(
         status={
             "ec_connected": True,
@@ -775,10 +778,9 @@ async def test_status_reads_the_channels_and_the_daemon_version() -> None:
         },
         version={"daemon_version": "GIT rev. 3.0.1-773-g500293ba3"},
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     status = await client.status()
-    await client.close()
 
     assert status.version == "GIT rev. 3.0.1-773-g500293ba3"
     assert status.channels == (
@@ -790,40 +792,38 @@ async def test_status_reads_the_channels_and_the_daemon_version() -> None:
 @pytest.mark.parametrize("ec_connected", [{"ec_connected": False}, {}])
 @pytest.mark.asyncio
 async def test_status_without_amuled_behind_amuleapi_is_unreachable(
-    ec_connected: dict[str, bool],
+    *, ec_connected: dict[str, bool], enter: EnterClient
 ) -> None:
     # amuleapi answers from its cache with the last states: a dead amuled reads "connected".
     stale = {
         "ed2k": {"state": "connected", "high_id": True},
         "kad": {"state": "connected", "firewalled_tcp": False},
     }
-    client = await _connected(FakeAmuleApi(status={**ec_connected, **stale}))
+    client = await enter(_client(FakeAmuleApi(status={**ec_connected, **stale})))
 
     with pytest.raises(ClientUnreachableError):
         await client.status()
-    await client.close()
 
 
 @pytest.mark.asyncio
-async def test_a_status_the_daemon_refuses_is_a_refused_read() -> None:
+async def test_a_status_the_daemon_refuses_is_a_refused_read(enter: EnterClient) -> None:
     # A route a weekly aMule bump renamed: /version answers 404 not_found.
     api = FakeAmuleApi(status={"ec_connected": True})
     api.overrides[("GET", "/api/v1/version")] = lambda _: error(
         404, code="not_found", message="no route"
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(ReadRejectedError, match="no route") as raised:
         await client.status()
     assert type(raised.value) is ReadRejectedError
-    await client.close()
 
 
 # --- downloads -------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_a_link_the_daemon_refuses_is_reported() -> None:
+async def test_a_link_the_daemon_refuses_is_reported(enter: EnterClient) -> None:
     """The bulk envelope answers 2xx even when the one item inside it failed."""
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/downloads")] = lambda _: httpx.Response(
@@ -838,7 +838,7 @@ async def test_a_link_the_daemon_refuses_is_reported() -> None:
             ]
         },
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(DownloadRejectedError, match="malformed") as raised:
         await client.start(DownloadRequest(file=_KEY, filename="x", size_bytes=1))
@@ -846,35 +846,33 @@ async def test_a_link_the_daemon_refuses_is_reported() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_bulk_envelope_without_an_outcome_is_reported() -> None:
+async def test_a_bulk_envelope_without_an_outcome_is_reported(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/downloads")] = lambda _: httpx.Response(202, json={})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(DownloadRejectedError):
         await client.start(DownloadRequest(file=_KEY, filename="x", size_bytes=1))
 
 
 @pytest.mark.asyncio
-async def test_downloads_drops_an_entry_with_no_usable_hash() -> None:
+async def test_downloads_drops_an_entry_with_no_usable_hash(enter: EnterClient) -> None:
     api = FakeAmuleApi(downloads=[{"size_bytes": 10}, {"hash": _HASH}])
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     downloads = await client.downloads()
-    await client.close()
 
     assert [download.file for download in downloads] == [_KEY]
 
 
 @pytest.mark.asyncio
-async def test_downloads_pages_the_shared_files_past_the_first_hundred() -> None:
+async def test_downloads_pages_the_shared_files_past_the_first_hundred(enter: EnterClient) -> None:
     """§7.5: the newest shared file is the one we wait for, and it is the one that falls out."""
     rows = [{"hash": f"{index:032x}", "name": f"{index}.avi"} for index in range(501)]
     api = FakeAmuleApi(shared=rows)
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     shared = await client.downloads()
-    await client.close()
 
     assert len(shared) == 501
     assert shared[-1].file.native_id == f"{500:032x}"
@@ -885,13 +883,12 @@ async def test_downloads_pages_the_shared_files_past_the_first_hundred() -> None
 
 
 @pytest.mark.asyncio
-async def test_downloads_asks_pages_of_the_size_it_was_given() -> None:
+async def test_downloads_asks_pages_of_the_size_it_was_given(enter: EnterClient) -> None:
     rows = [{"hash": f"{index:032x}", "name": f"{index}.avi"} for index in range(5)]
     api = FakeAmuleApi(shared=rows)
-    client = await _connected(api, page_size=2)
+    client = await enter(_client(api, page_size=2))
 
     shared = await client.downloads()
-    await client.close()
 
     assert len(shared) == 5
     sweep = _paths(api, path="/api/v1/shared")
@@ -899,77 +896,74 @@ async def test_downloads_asks_pages_of_the_size_it_was_given() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_page_whose_last_row_has_no_anchor_stops_the_sweep() -> None:
+async def test_a_page_whose_last_row_has_no_anchor_stops_the_sweep(enter: EnterClient) -> None:
     rows: list[dict[str, object]] = [{"hash": f"{index:032x}"} for index in range(500)]
     rows[-1] = {"name": "anchorless"}
     api = FakeAmuleApi(shared=rows)
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     shared = await client.downloads()
-    await client.close()
 
     assert len(shared) == 499
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/api/v1/downloads", "/api/v1/shared"])
-async def test_a_list_the_daemon_refuses_is_a_refused_read(path: str) -> None:
+async def test_a_list_the_daemon_refuses_is_a_refused_read(
+    *, path: str, enter: EnterClient
+) -> None:
     api = FakeAmuleApi()
     api.overrides[("GET", path)] = lambda _: error(500, code="amuled_rejected", message="busy")
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(ReadRejectedError, match="busy") as raised:
         await client.downloads()
     assert type(raised.value) is ReadRejectedError
-    await client.close()
 
 
 @pytest.mark.asyncio
-async def test_a_list_without_its_envelope_is_unreachable_not_empty() -> None:
+async def test_a_list_without_its_envelope_is_unreachable_not_empty(enter: EnterClient) -> None:
     # Read as empty, it would restart every download it hides (stage 2, D13).
     api = FakeAmuleApi()
     api.overrides[("GET", "/api/v1/shared")] = lambda _: httpx.Response(200, json={"shared": 7})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(ApiUnreachableError, match="/shared"):
         await client.downloads()
-    await client.close()
 
 
 @pytest.mark.asyncio
-async def test_start_refuses_a_file_of_another_network_without_asking() -> None:
+async def test_start_refuses_a_file_of_another_network_without_asking(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
     other = FileKey(network=cast(Network, "soulseek"), native_id="Keroro/095.avi")
 
     with pytest.raises(DownloadRejectedError, match="soulseek"):
         await client.start(DownloadRequest(file=other, filename="095.avi", size_bytes=10))
-    await client.close()
 
     assert api.added_links == []
 
 
 @pytest.mark.asyncio
-async def test_start_queues_the_files_ed2k_link() -> None:
+async def test_start_queues_the_files_ed2k_link(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
     download_client: DownloadClient = client
 
     await download_client.start(
         DownloadRequest(file=_KEY, filename="Keroro 095.avi", size_bytes=10)
     )
-    await client.close()
 
     assert api.added_links == [f"ed2k://|file|Keroro%20095.avi|10|{_HASH}|/"]
 
 
 @pytest.mark.asyncio
-async def test_a_start_the_daemon_refuses_rejects_the_download() -> None:
+async def test_a_start_the_daemon_refuses_rejects_the_download(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     api.overrides[("POST", "/api/v1/downloads")] = lambda _: httpx.Response(
         207, json={"results": [{"id": "ed2k://x", "ok": False}]}
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(DownloadRejectedError):
         await client.start(DownloadRequest(file=_KEY, filename="Keroro.095.avi", size_bytes=10))
@@ -988,13 +982,12 @@ def _downloading(**overrides: object) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_downloads_reads_the_whole_queue_before_the_shared_files() -> None:
+async def test_downloads_reads_the_whole_queue_before_the_shared_files(enter: EnterClient) -> None:
     """Queue first: a file cleared between the two reads is then in /shared, not in neither."""
     api = FakeAmuleApi(downloads=[_downloading()])
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     downloads = await client.downloads()
-    await client.close()
 
     lists = ("/api/v1/downloads", "/api/v1/shared")
     assert [request.url.path for request in api.requests if request.url.path in lists] == [*lists]
@@ -1012,39 +1005,38 @@ async def test_downloads_reads_the_whole_queue_before_the_shared_files() -> None
 
 
 @pytest.mark.asyncio
-async def test_a_shared_file_the_queue_no_longer_lists_is_completed() -> None:
+async def test_a_shared_file_the_queue_no_longer_lists_is_completed(enter: EnterClient) -> None:
     cleared = FileKey(network=Network.ED2K, native_id=f"{1:032x}")
     api = FakeAmuleApi(shared=[{"hash": cleared.native_id, "size_bytes": 10}])
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     downloads = await client.downloads()
-    await client.close()
 
     assert [(download.file, download.completed) for download in downloads] == [(cleared, True)]
 
 
 @pytest.mark.asyncio
-async def test_a_full_partfile_still_completing_is_not_completed_though_shared() -> None:
+async def test_a_full_partfile_still_completing_is_not_completed_though_shared(
+    enter: EnterClient,
+) -> None:
     """amuled shares partfiles too: neither the bytes nor /shared say it is verified and moved."""
     api = FakeAmuleApi(
         downloads=[_downloading(completed_bytes=10, status="completing")],
         shared=[{"hash": _HASH, "size_bytes": 10}],
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     downloads = await client.downloads()
-    await client.close()
 
     assert [(download.file, download.completed) for download in downloads] == [(_KEY, False)]
 
 
 @pytest.mark.asyncio
-async def test_downloads_drops_the_rows_without_a_usable_hash() -> None:
+async def test_downloads_drops_the_rows_without_a_usable_hash(enter: EnterClient) -> None:
     api = FakeAmuleApi(downloads=[{"status": "completed"}], shared=[{"size_bytes": 10}])
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     assert await client.downloads() == ()
-    await client.close()
 
 
 def _source(ecid: int, **overrides: object) -> dict[str, object]:
@@ -1062,14 +1054,15 @@ def _source(ecid: int, **overrides: object) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
-async def test_sources_pages_every_client_of_the_download_past_the_first_hundred() -> None:
+async def test_sources_pages_every_client_of_the_download_past_the_first_hundred(
+    enter: EnterClient,
+) -> None:
     """Every list route returns 100 rows when `limit` is omitted (stage 4 spec, D7)."""
     api = FakeAmuleApi(clients={_HASH: [_source(ecid) for ecid in range(1, 601)]})
-    client = await _connected(api)
+    client = await enter(_client(api))
     port: SourceClient = client
 
     readings = await port.sources(_KEY)
-    await client.close()
 
     assert len(readings) == 600
     assert readings[-1].source_name == "peer 600"
@@ -1081,7 +1074,9 @@ async def test_sources_pages_every_client_of_the_download_past_the_first_hundred
 
 
 @pytest.mark.asyncio
-async def test_sources_ask_the_detail_of_only_the_rows_that_offer_us_the_file() -> None:
+async def test_sources_ask_the_detail_of_only_the_rows_that_offer_us_the_file(
+    enter: EnterClient,
+) -> None:
     rows = [
         _source(1),
         _source(2, role="uploading_to"),
@@ -1089,10 +1084,9 @@ async def test_sources_ask_the_detail_of_only_the_rows_that_offer_us_the_file() 
     ]
     server = {"ed2k_user_id": 4242, "high_id": False, "server_ip": "176.103.48.36"}
     api = FakeAmuleApi(clients={_HASH: rows}, details={1: {**server, "server_port": 4184}})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     readings = await client.sources(_KEY)
-    await client.close()
 
     assert [
         (reading.source_name, reading.role, reading.contact_point, reading.connectable)
@@ -1111,16 +1105,15 @@ async def test_sources_ask_the_detail_of_only_the_rows_that_offer_us_the_file() 
 
 
 @pytest.mark.asyncio
-async def test_a_client_gone_between_the_list_and_its_detail_is_dropped() -> None:
+async def test_a_client_gone_between_the_list_and_its_detail_is_dropped(enter: EnterClient) -> None:
     """D7: a `404` on the detail drops that row only."""
     api = FakeAmuleApi(clients={_HASH: [_source(1), _source(2), _source(3)]})
     api.overrides[("GET", "/api/v1/clients/2")] = lambda _: error(
         404, code="not_found", message="no client with that ECID in the current snapshot"
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     readings = await client.sources(_KEY)
-    await client.close()
 
     assert [reading.source_name for reading in readings] == ["peer 1", "peer 3"]
 
@@ -1131,65 +1124,64 @@ async def test_a_client_gone_between_the_list_and_its_detail_is_dropped() -> Non
     [(503, "ec_unavailable", ClientUnreachableError), (500, "amuled_rejected", ReadRejectedError)],
 )
 async def test_any_other_failure_of_a_detail_fails_the_read(
-    *, status: int, code: str, raised: type[Exception]
+    *, status: int, code: str, raised: type[Exception], enter: EnterClient
 ) -> None:
     api = FakeAmuleApi(clients={_HASH: [_source(1)]})
     api.overrides[("GET", "/api/v1/clients/1")] = lambda _: error(status, code=code)
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(raised):
         await client.sources(_KEY)
-    await client.close()
 
 
 @pytest.mark.asyncio
-async def test_two_rows_of_one_source_read_as_one() -> None:
+async def test_two_rows_of_one_source_read_as_one(enter: EnterClient) -> None:
     """D7: a user hash is not unique among a client's simultaneous connections."""
     rows = [_source(1, user_hash="1f" * 16), _source(2, user_hash="1f" * 16)]
     api = FakeAmuleApi(clients={_HASH: rows})
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     readings = await client.sources(_KEY)
-    await client.close()
 
     assert [reading.source_name for reading in readings] == ["peer 1"]
 
 
 @pytest.mark.asyncio
-async def test_a_download_that_left_has_no_source() -> None:
+async def test_a_download_that_left_has_no_source(enter: EnterClient) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     assert await client.sources(_KEY) == ()
-    await client.close()
 
     assert len(_paths(api, path=f"/api/v1/downloads/{_HASH}/clients")) == 1
 
 
 @pytest.mark.asyncio
-async def test_a_refusal_other_than_a_missing_download_still_fails_the_read() -> None:
+async def test_a_refusal_other_than_a_missing_download_still_fails_the_read(
+    enter: EnterClient,
+) -> None:
     """`not_found` and `amuled_rejected` map to one class: the read tells them apart."""
     api = FakeAmuleApi(clients={_HASH: []})
     api.overrides[("GET", f"/api/v1/downloads/{_HASH}/clients")] = lambda _: error(
         500, code="amuled_rejected"
     )
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     with pytest.raises(ReadRejectedError) as raised:
         await client.sources(_KEY)
     assert type(raised.value) is ReadRejectedError
-    await client.close()
 
 
 @pytest.mark.asyncio
-async def test_sources_of_a_file_of_another_network_are_none_without_asking() -> None:
+async def test_sources_of_a_file_of_another_network_are_none_without_asking(
+    enter: EnterClient,
+) -> None:
     api = FakeAmuleApi()
-    client = await _connected(api)
+    client = await enter(_client(api))
 
     assert (
         await client.sources(FileKey(network=cast(Network, "soulseek"), native_id="Keroro/095.avi"))
         == ()
     )
-    await client.close()
 
     assert [request.url.path for request in api.requests if "clients" in request.url.path] == []
