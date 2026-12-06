@@ -73,10 +73,7 @@ class PosixProcess:
     def _count_signal(self) -> None:
         self._signal_count += 1
         if self._signal_count == 1:
-            _write_progress(
-                "Shutdown requested: finishing in-flight searches, clean close… "
-                "(Ctrl-C again to force)"
-            )
+            _write_progress("Shutdown requested: stopping, clean close… (Ctrl-C again to force)")
             # Callable from a plain handler: the run state schedules its change on the loop.
             self._shutdown_requester.request_shutdown()
         else:
