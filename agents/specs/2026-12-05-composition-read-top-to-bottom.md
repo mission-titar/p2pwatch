@@ -42,8 +42,9 @@ The operator chose D1 to D4 and D7 in the Discuss; D5 and D6 follow from them.
   the reverse order; what depends on them is built and run in its body.** *The program's life then reads top to bottom
   in one place, its close order carried by the syntax instead of a stack that helpers fill.* Block 30.
 - **D2. Each resource is its own context manager: the aMule client by its own `__aenter__` and `__aexit__`, which
-  replace its public `open` and `close`, the databases through `_closing`, an `asynccontextmanager` of the composition
-  (Corrected: was `contextlib.closing`, which an `async with` refuses; appendix C); a call on a client never entered
+  replace its public `open` and `close`, the databases through `closing_database`, an `asynccontextmanager` of the
+  composition (Corrected: was `contextlib.closing`, which an `async with` refuses, appendix C; named `_closing` until
+  block 90 made it public for its test); a call on a client never entered
   is a bug, and after its exit the client is closed, as today.** *A close is then tied to its open by the language, and
   no call reaches amuled outside the statement.* Blocks 10, 30.
 - **D3. A last-resort exit, armed as soon as the stop is decided, at the shutdown request or when the run ends on an
@@ -305,8 +306,8 @@ when received; their estimates a Sonnet agent's, from the files they touch at bl
 
 - `run_crawler` loads the config, sets the log level and logs the version; builds the clocks, the run state, the process,
   the exit timer, the opener, the engine and the in-memory stores the webui reads; then enters
-  `async with (process, shutdown_bound(...), _closing(catalog), _closing(local), serve_webui(...), amule_client)`
-  (Corrected: `_closing` for `closing`, D2). Its
+  `async with (process, shutdown_bound(...), closing_database(catalog), closing_database(local), serve_webui(...),
+  amule_client)` (Corrected: `closing_database` for `closing`, D2). Its
   body resolves the node's id, builds the observability, the works and the lifecycle, runs the lifecycle, then writes
   "Workers stopped." and "amuled session closing…"; "Databases closed: exiting." is written once the statement has
   closed everything. `OpeningInterruptedError` is caught around the statement.
@@ -352,12 +353,14 @@ and the file judge, which the lifecycle reads too, are built in the run's body a
 tests with their subject.
 
 - **Block 50**: `keyword_searches` leaves `application/steps/keyword_search.py`; the client's works build each
-  `KeywordSearch` themselves. Its tests move to `test_amule_client_works.py`, `test_keyword_search.py` building its
-  searches directly.
+  `KeywordSearch` themselves. Its time limit test moves to a module of its own on the virtual-time loop,
+  `test_amule_client_works_searches.py` (Corrected: block 50, a synchronous test warning under
+  `test_amule_client_works.py`'s `asyncio` mark), `test_keyword_search.py` building its searches directly.
 - **Block 60**: `supervised_works.py` takes the status reading, the searches and the stall watch from
   `AmuleClientWorks.over` and `works_in_start_order`, which go; the tracking still comes from `DownloadSteps`. Their
-  tests become `test_supervised_works*.py`, one of them on a node that downloads; `DownloadSteps`' own tests stay in
-  `test_amule_client_works.py` until block 70, which moves them too.
+  tests become `test_supervised_works*.py`, one of them on a node that downloads; `DownloadSteps`' test goes to a module
+  of its own, `test_amule_client_works_download_steps.py`, until block 70, which moves it too (Corrected: block 60, no
+  test of `test_amule_client_works.py` being `DownloadSteps`' own).
 - **Block 70**: `DownloadSteps` dissolves into the function, the steps both tracking works share built once in it under
   the download's condition; `amule_client_works.py` goes. Docs: `docs/contributing/architecture.md` §12's table.
 - **Block 80**: the webui's thread watch and the notifier's works join the function; `notification_sending.py` goes,
@@ -489,7 +492,9 @@ What must not change, and what holds it:
   of the stack, its tests passing.
 - The order the resources open and close in: the statement itself, read in review.
 - The deadline cutting a stalled logout:
-  `test_crawler_composition_wiring.py::test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_answers`.
+  `test_crawler_composition_wiring.py::test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_answers`;
+  the databases' close on that path, `test_crawler_composition_closing_database.py`'s cancel, and the statement's shape
+  (Corrected: block 90, the wiring test asserting no close).
 - The loop watchdog: `::test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack`, in the renamed module.
 - Docker's grace: `test_crawler_composition_stop_grace.py`.
 - The lines of a clean stop: block 25's test reading them on stderr (Corrected: block 30's before); the stop's first
