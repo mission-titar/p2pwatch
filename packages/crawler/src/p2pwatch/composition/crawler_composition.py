@@ -128,7 +128,6 @@ from p2pwatch.application.use_cases.list_sources import ListSources
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.application.use_cases.run_console_query import RunConsoleQuery
 from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
-from p2pwatch.composition.amule_client_works import DownloadSteps
 from p2pwatch.composition.notification_sending import notification_sending
 from p2pwatch.composition.served_webui import serve_webui
 from p2pwatch.composition.supervised_works import supervised_works
@@ -564,8 +563,6 @@ class CrawlerComposition(CrawlerRunner):
         """``webui_watch``, then the works over ``amule_client``, then a work per notification
         service."""
         crawler_config = config.crawler_config
-        # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
-        download_config = crawler_config.download
         cataloguer = Cataloguer(
             observation_writer=observation_store,
             file_judge=file_judge,
@@ -579,25 +576,13 @@ class CrawlerComposition(CrawlerRunner):
             client_name=_AMULE_CLIENT_NAME,
             channels=CHANNELS,
             keywords=crawler_config.search.keywords,
-            download_steps=(
-                None
-                if download_config is None
-                else DownloadSteps(
-                    download_config,
-                    client_name=_AMULE_CLIENT_NAME,
-                    targets=config.targets,
-                    local_connection=local,
-                    catalog_connection=catalog,
-                    observation_store=observation_store,
-                    decision_store=decision_store,
-                    waker=waker,
-                    wall_clock=wall_clock,
-                    monotonic_clock=monotonic_clock,
-                    dispatch=observability.dispatch,
-                    node_health=observability.node_health,
-                    node_id=observability.node_id,
-                )
-            ),
+            # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
+            download_config=crawler_config.download,
+            targets=config.targets,
+            catalog_connection=catalog,
+            local_connection=local,
+            observation_store=observation_store,
+            decision_store=decision_store,
             backoff=backoff,
             backoff_saver=BackoffSaver(
                 backoff=backoff,
@@ -608,6 +593,7 @@ class CrawlerComposition(CrawlerRunner):
             status_reading_writer=observability.status_reading_store,
             node_health=observability.node_health,
             dispatch=observability.dispatch,
+            waker=waker,
             wall_clock=wall_clock,
             monotonic_clock=monotonic_clock,
             time_limits=AmuleWorkTimeLimits(
