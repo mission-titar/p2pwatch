@@ -1,5 +1,6 @@
-"""The composition's shutdown bound: armed, its firing is the shutdown deadline, and only it; its
-margin past the deadline, the process exits, in a child process, whatever holds it."""
+"""The composition's stop: its bound, armed, fires as the shutdown deadline, and only it; the last
+resort, armed at the request or at the run's error, exits the process its margin past the deadline,
+in a child process, whatever holds it."""
 
 import asyncio
 import faulthandler
@@ -7,16 +8,18 @@ import re
 import sys
 import threading
 from collections.abc import AsyncIterator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from datetime import timedelta
 from typing import Protocol
 
 import pytest
 
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
+from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from p2pwatch.application.steps.supervisor import ShutdownBoundArmer
-from p2pwatch.composition.crawler_composition import shutdown_bound
+from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
+from p2pwatch.composition.crawler_composition import last_resort_armed_on_exit, shutdown_bound
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 from tests.support.child_process import run_in_a_child
 
@@ -27,6 +30,7 @@ _MARGIN_SECONDS = 2.0
 _CHILD_DEADLINE_SECONDS = 0.25
 _CHILD_MARGIN_SECONDS = 1.75
 _CHILD_EXIT_SECONDS = _CHILD_DEADLINE_SECONDS + _CHILD_MARGIN_SECONDS
+_CHILD_LAST_RESORT_DELAY = timedelta(seconds=_CHILD_EXIT_SECONDS)
 # A hang's, which only a bound that never exits waits out.
 _HANG_SECONDS = 5 * _CHILD_EXIT_SECONDS
 _EXIT_WITH_EVERY_STACK = r"Timeout \(0:00:02\)!\nThread 0x[0-9a-f]+ \(most recent call first\):\n"
@@ -48,6 +52,7 @@ class _Events:
         exit_timer = FaulthandlerExitTimer(
             dump_traceback_later=self.dump_traceback_later,
             cancel_dump_traceback_later=self.cancel_dump_traceback_later,
+            monotonic_clock=AsyncioMonotonicClock(),
             timeout=timedelta(minutes=5),
             beat=timedelta(seconds=10),
         )
@@ -92,18 +97,31 @@ async def test_armed_its_exit_comes_its_margin_past_the_deadline_unless_it_close
     assert events.calls == ["exit after 7 s, exit True", "exit cancelled"]
 
 
-def _child_bound() -> AbstractAsyncContextManager[ShutdownBoundArmer]:
-    exit_timer = FaulthandlerExitTimer(
+def _child_exit_timer() -> FaulthandlerExitTimer:
+    return FaulthandlerExitTimer(
         dump_traceback_later=faulthandler.dump_traceback_later,
         cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
+        monotonic_clock=AsyncioMonotonicClock(),
         timeout=timedelta(minutes=5),
         beat=timedelta(seconds=10),
     )
+
+
+def _child_bound() -> AbstractAsyncContextManager[ShutdownBoundArmer]:
     return shutdown_bound(
         deadline_seconds=_CHILD_DEADLINE_SECONDS,
         close_margin_seconds=_CHILD_MARGIN_SECONDS,
-        exit_timer=exit_timer,
+        exit_timer=_child_exit_timer(),
     )
+
+
+def _request_the_child_s_shutdown() -> None:
+    """As the node does, its last resort armed the deadline plus the margin away."""
+    RequestShutdown(
+        AsyncioRunStateStore(loop=asyncio.get_running_loop()),
+        last_resort_exit=_child_exit_timer(),
+        last_resort_delay=_CHILD_LAST_RESORT_DELAY,
+    ).request_shutdown()
 
 
 class _Bounded(Protocol):
@@ -129,13 +147,24 @@ def _run_then_hold(bounded: _Bounded) -> None:
     threading.Event().wait(1.5 * _CHILD_EXIT_SECONDS)
 
 
-def hold_the_main_thread_once_armed() -> None:
+def hold_the_main_thread_once_requested() -> None:
     async def holding() -> None:
-        async with _child_bound() as arm_shutdown_bound:
-            arm_shutdown_bound()
-            threading.Event().wait(_HANG_SECONDS)
+        _request_the_child_s_shutdown()
+        threading.Event().wait(_HANG_SECONDS)
 
     _run_then_hold(holding)
+
+
+def hang_a_close_once_the_body_raised() -> None:
+    async def raising() -> None:
+        with suppress(RuntimeError):
+            async with (
+                _closing_after(_HANG_SECONDS),
+                last_resort_armed_on_exit(_child_exit_timer(), delay=_CHILD_LAST_RESORT_DELAY),
+            ):
+                raise RuntimeError("a bug of the run")
+
+    _run_then_hold(raising)
 
 
 def hang_an_exit_once_the_deadline_cut_another() -> None:
@@ -180,12 +209,19 @@ def end_the_body_in_time() -> None:
     _run_then_hold(in_time)
 
 
-def test_a_main_thread_held_once_armed_exits_1_past_the_margin_with_every_thread_s_stack() -> None:
-    child = run_in_a_child(hold_the_main_thread_once_armed)
+def test_a_main_thread_held_once_requested_exits_1_past_the_margin_with_every_stack() -> None:
+    child = run_in_a_child(hold_the_main_thread_once_requested)
 
     assert child.returncode == 1, child.stderr
     assert re.match(_EXIT_WITH_EVERY_STACK, child.stderr), child.stderr
     assert " in holding\n" in child.stderr
+
+
+def test_a_close_hanging_once_the_body_raised_exits_1_past_the_margin() -> None:
+    child = run_in_a_child(hang_a_close_once_the_body_raised)
+
+    assert child.returncode == 1, child.stderr
+    assert re.match(_EXIT_WITH_EVERY_STACK, child.stderr), child.stderr
 
 
 def test_an_exit_hanging_once_the_deadline_cut_another_exits_1_past_the_margin() -> None:

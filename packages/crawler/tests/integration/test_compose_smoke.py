@@ -61,6 +61,8 @@ from typing import Any, Protocol
 import pytest
 import yaml
 
+from p2pwatch.composition.crawler_composition import LAST_RESORT_MARGIN_SECONDS
+
 pytestmark = pytest.mark.compose_integration
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
@@ -613,8 +615,6 @@ def test_ed2k_is_unhealthy_without_amuleapi_until_restarted(
 # Timed from the test, compose's own calls included. The smoke stack sets no restart policy, so a
 # core that exits stays `exited`.
 
-# The composition's CLOSE_TIMEOUT_SECONDS: past the deadline plus this, the last resort exits 1.
-_LAST_RESORT_MARGIN_SECONDS = 5.0
 # deploy/compose.yml's stop_grace_period, past which Docker kills the core.
 _STOP_GRACE_SECONDS = 30
 
@@ -713,7 +713,7 @@ def test_a_compose_stop_with_ed2k_frozen_exits_0_once_the_deadline_cuts_the_logo
 
     assert stop.state_and_exit_code == ("exited", "0"), stop.log[-4000:]
     assert "Shutdown deadline elapsed" in stop.log, stop.log[-4000:]
-    assert stop.seconds < _shutdown_deadline_seconds() + _LAST_RESORT_MARGIN_SECONDS
+    assert stop.seconds < _shutdown_deadline_seconds() + LAST_RESORT_MARGIN_SECONDS
 
 
 def test_the_webui_s_restart_exits_the_core_0_before_its_deadline(
