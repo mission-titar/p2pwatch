@@ -16,6 +16,7 @@ from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi, error
+from tests.support.adapters.driven.amule_api.entered_clients import EnterClient
 
 _LOGIN = "/api/v1/auth/login"
 
@@ -46,10 +47,12 @@ def _paths(api: FakeAmuleApi) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_a_call_after_a_refused_login_is_refused_at_once_without_asking() -> None:
+async def test_a_call_after_a_refused_login_is_refused_at_once_without_asking(
+    enter: EnterClient,
+) -> None:
     time = FakeTime()
     api = FakeAmuleApi(password="another", monotonic_clock=time.monotonic)
-    client = _client(api, time=time)
+    client = await enter(_client(api, time=time))
     with pytest.raises(ClientAuthError):
         await client.status()
     time.advance(timedelta(seconds=59))
@@ -60,8 +63,8 @@ async def test_a_call_after_a_refused_login_is_refused_at_once_without_asking() 
 
 
 @pytest.mark.asyncio
-async def test_open_tolerates_a_refused_password_in_one_warning(
-    caplog: pytest.LogCaptureFixture,
+async def test_the_entry_tolerates_a_refused_password_in_one_warning(
+    *, caplog: pytest.LogCaptureFixture, enter: EnterClient
 ) -> None:
     time = FakeTime()
     api = FakeAmuleApi(password="another", monotonic_clock=time.monotonic)
@@ -70,7 +73,7 @@ async def test_open_tolerates_a_refused_password_in_one_warning(
     with caplog.at_level(
         logging.WARNING, logger="p2pwatch.adapters.driven.amule_api.amule_api_client"
     ):
-        await client.open()
+        await enter(client)
 
     assert [record.getMessage() for record in caplog.records] == [
         "login refused at startup (amuleapi refused the admin password: the next login in 60 s): "
@@ -88,10 +91,12 @@ def _login_minutes(api: FakeAmuleApi, *, since: MonotonicInstant) -> list[float]
 
 
 @pytest.mark.asyncio
-async def test_each_refused_login_doubles_the_wait_before_the_next_30_min_at_most() -> None:
+async def test_each_refused_login_doubles_the_wait_before_the_next_30_min_at_most(
+    enter: EnterClient,
+) -> None:
     time = FakeTime()
     api = FakeAmuleApi(password="another", monotonic_clock=time.monotonic)
-    client = _client(api, time=time)
+    client = await enter(_client(api, time=time))
     start = time.monotonic.now()
 
     for _ in range(130 * 6):  # a call every 10 s for 130 min, as the works make them
@@ -103,11 +108,12 @@ async def test_each_refused_login_doubles_the_wait_before_the_next_30_min_at_mos
 
 
 @pytest.mark.asyncio
-async def test_a_call_after_a_refused_renewal_is_refused_at_once_without_asking() -> None:
+async def test_a_call_after_a_refused_renewal_is_refused_at_once_without_asking(
+    enter: EnterClient,
+) -> None:
     time = FakeTime()
     api = FakeAmuleApi(monotonic_clock=time.monotonic)
-    client = _client(api, time=time)
-    await client.open()
+    client = await enter(_client(api, time=time))
     # The password changed: amuleapi refuses the token, then the login renewing it.
     api.password = "another"
     api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")
@@ -120,7 +126,7 @@ async def test_a_call_after_a_refused_renewal_is_refused_at_once_without_asking(
 
 
 @pytest.mark.asyncio
-async def test_calls_whose_token_is_refused_together_try_one_login() -> None:
+async def test_calls_whose_token_is_refused_together_try_one_login(enter: EnterClient) -> None:
     time = FakeTime()
     api = FakeAmuleApi(monotonic_clock=time.monotonic)
 
@@ -129,8 +135,7 @@ async def test_calls_whose_token_is_refused_together_try_one_login() -> None:
         return api.handle(request)
 
     transport = httpx.MockTransport(round_trip)
-    client = _client(api, time=time, transport_factory=lambda: transport)
-    await client.open()
+    client = await enter(_client(api, time=time, transport_factory=lambda: transport))
     api.password = "another"
     api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")
 
@@ -141,10 +146,12 @@ async def test_calls_whose_token_is_refused_together_try_one_login() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_login_accepted_brings_the_wait_after_the_next_refusal_back_to_1_min() -> None:
+async def test_a_login_accepted_brings_the_wait_after_the_next_refusal_back_to_1_min(
+    enter: EnterClient,
+) -> None:
     time = FakeTime()
     api = FakeAmuleApi(password="another", monotonic_clock=time.monotonic)
-    client = _client(api, time=time)
+    client = await enter(_client(api, time=time))
     start = time.monotonic.now()
     for _ in range(2):  # refused at 0 and 1 min: the next login waits 2 min
         with pytest.raises(ClientAuthError):

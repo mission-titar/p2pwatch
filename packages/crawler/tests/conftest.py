@@ -8,6 +8,7 @@ import pytest_asyncio
 pytest.register_assert_rewrite("tests.contracts")
 
 pytest_plugins = [
+    "tests.support.adapters.driven.amule_api.entered_clients",
     "tests.support.adapters.driven.persistence_sqlite.migrated_databases",
     "tests.support.virtual_time",
 ]

@@ -751,9 +751,9 @@ async def main() -> None:
         search_start_reader=search_starts,
         transport_factory=httpx.AsyncHTTPTransport,
     )
-    completed = [d.file.native_id for d in await client.downloads() if d.completed]
+    async with client:
+        completed = [d.file.native_id for d in await client.downloads() if d.completed]
     print(json.dumps(sorted(completed)))
-    await client.close()
 
 asyncio.run(main())
 """

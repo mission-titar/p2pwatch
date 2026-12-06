@@ -595,8 +595,12 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
         keywords=[Keyword(keyword) for keyword in keywords],
     )
 
-    searches.run_for(3000.0, client=client, keywords=keywords, time_limit_of=time_limits.of_search)
-    searches.loop.run_until_complete(client.close())
+    async def searching_entered_client() -> None:
+        async with client:
+            await searches.searching(client, keywords=keywords, time_limit_of=time_limits.of_search)
+
+    searches.loop.call_later(3000.0, searches.run_state.set_shutdown_requested)
+    searches.loop.run_until_complete(searching_entered_client())
 
     ed2k_starts = [
         json.loads(request.content)["query"]

@@ -35,8 +35,8 @@ async def test_the_real_client_logs_in_and_out_over_the_socket() -> None:
             search_start_writer=search_start_store,
             search_start_reader=search_start_store,
         )
-        await client.open()
-        await client.close()
+        async with client:
+            pass
 
     assert (server.host, server.port != 0) == ("127.0.0.1", True)
     assert (api.logins, api.logouts) == (1, 1)
