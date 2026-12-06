@@ -1,28 +1,48 @@
 """The works the supervisor runs over the node's aMule client, such as its status reading and its
 searches, each built by its class, in the order it starts them."""
 
+import sqlite3
 from collections.abc import Sequence
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import SqliteDecisionStore
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
+    SqliteObservationStore,
+)
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_point_store import (
+    SqliteSourcePointStore,
+)
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store import (
+    SqliteTrackedDownloadStore,
+)
+from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
 from p2pwatch.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
+from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.backoff_registry import BackoffRegistry
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.cataloguer import Cataloguer
+from p2pwatch.application.steps.download_cycle import DownloadCycle
+from p2pwatch.application.steps.download_decider import DownloadDecider
+from p2pwatch.application.steps.download_labeler import DownloadLabeler
+from p2pwatch.application.steps.download_starter import DownloadStarter
+from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.application.steps.search_worker import SearchWorker
+from p2pwatch.application.steps.source_watcher import SourceWatcher
 from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.work import SupervisedWork
-from p2pwatch.composition.amule_client_works import DownloadSteps
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
-from p2pwatch.domain.crawler_config import HealthConfig
+from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
+from p2pwatch.domain.download.disk_space import download_disk_dependency
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
+from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.status_reading import channel_dependency, client_dependency
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads
 
@@ -33,20 +53,26 @@ def supervised_works(
     client_name: ClientName,
     channels: Sequence[Channel],
     keywords: Sequence[str],
-    download_steps: DownloadSteps | None,
+    download_config: DownloadConfig | None,
+    targets: Sequence[TargetSegment],
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
+    observation_store: SqliteObservationStore,
+    decision_store: SqliteDecisionStore,
     backoff: BackoffRegistry,
     backoff_saver: BackoffSaver,
     cataloguer: Cataloguer,
     status_reading_writer: StatusReadingWriter,
     node_health: NodeHealth,
     dispatch: EventDispatch,
+    waker: Waker,
     wall_clock: WallClock,
     monotonic_clock: MonotonicClock,
     time_limits: AmuleWorkTimeLimits,
     health: HealthConfig,
     node_id: NodeId,
 ) -> list[SupervisedWork]:
-    """The status reading, the tracking unless ``download_steps`` is ``None``, the searches, which
+    """The status reading, the tracking unless ``download_config`` is ``None``, the searches, which
     send their requests last, then the stall watch, which sends none."""
     # Each channel's readings and the refusals of its searches are recorded on one part.
     channel_dependencies = {
@@ -68,7 +94,93 @@ def supervised_works(
         logger=StdlibLogger(SearchWorker.__module__),
     )
     crawl = [WatchedCrawl(client_name=client_name, channel=channel) for channel in channels]
-    downloads = [] if download_steps is None else [WatchedDownloads(client_name=client_name)]
+    tracking: list[SupervisedWork] = []
+    if download_config is not None:
+        # Both share ``local_connection`` and the catalog's stores: one writer, on the event loop.
+        tracked_download_store = SqliteTrackedDownloadStore(local_connection)
+        source_point_store = SqliteSourcePointStore(catalog_connection)
+        labeler = DownloadLabeler(
+            observation_reader=observation_store,
+            decision_reader=decision_store,
+            tracked_download_reader=tracked_download_store,
+            targets=targets,
+        )
+        tracker = DownloadTracker(
+            tracked_download_writer=tracked_download_store,
+            tracked_download_reader=tracked_download_store,
+            download_labeler=labeler,
+            lost_after=download_config.lost_after,
+            wall_clock=wall_clock,
+            monotonic_clock=monotonic_clock,
+            dispatch=dispatch,
+            node_id=node_id,
+            logger=StdlibLogger(DownloadTracker.__module__),
+        )
+        tracking = [
+            SupervisedWork(
+                work=DownloadCycle(
+                    client_name=client_name,
+                    download_client=amule_client,
+                    download_tracker=tracker,
+                    download_decider=DownloadDecider(
+                        free_space_meter=ShutilFreeSpaceMeter(download_config.output_directory),
+                        min_free_bytes=download_config.min_free_bytes,
+                        decision_reader=decision_store,
+                        observation_reader=observation_store,
+                        tracked_download_writer=tracked_download_store,
+                        tracked_download_reader=tracked_download_store,
+                        targets=targets,
+                        download_tracker=tracker,
+                        wall_clock=wall_clock,
+                        dispatch=dispatch,
+                        node_health=node_health,
+                        download_disk_dependency=download_disk_dependency(
+                            client_name,
+                            min_free_bytes=download_config.min_free_bytes,
+                            node_id=node_id,
+                        ),
+                        logger=StdlibLogger(DownloadDecider.__module__),
+                    ),
+                    download_starter=DownloadStarter(
+                        client_name=client_name,
+                        download_client=amule_client,
+                        tracked_download_writer=tracked_download_store,
+                        tracked_download_reader=tracked_download_store,
+                        observation_reader=observation_store,
+                        dispatch=dispatch,
+                        node_id=node_id,
+                        logger=StdlibLogger(DownloadStarter.__module__),
+                    ),
+                    function_progress=function_progress,
+                    poll_interval_seconds=download_config.poll_interval_seconds,
+                    monotonic_clock=monotonic_clock,
+                    waker=waker,
+                    logger=StdlibLogger(DownloadCycle.__module__),
+                ),
+                time_limit=time_limits.of_tracking(),
+            ),
+            SupervisedWork(
+                work=SourceWatcher(
+                    client_name=client_name,
+                    download_client=amule_client,
+                    source_client=amule_client,
+                    tracked_download_reader=tracked_download_store,
+                    source_point_writer=source_point_store,
+                    source_point_reader=source_point_store,
+                    download_labeler=labeler,
+                    reappeared_after=download_config.reappeared_after,
+                    sources_interval=download_config.sources_interval,
+                    time_between_source_reads=download_config.time_between_source_reads,
+                    wall_clock=wall_clock,
+                    monotonic_clock=monotonic_clock,
+                    dispatch=dispatch,
+                    node_id=node_id,
+                    logger=StdlibLogger(SourceWatcher.__module__),
+                ),
+                time_limit=time_limits.of_tracking(),
+            ),
+        ]
+    downloads = [] if download_config is None else [WatchedDownloads(client_name=client_name)]
     return [
         SupervisedWork(
             work=StatusWatcher(
@@ -87,15 +199,7 @@ def supervised_works(
             ),
             time_limit=time_limits.of_status_reading(),
         ),
-        *(
-            ()
-            if download_steps is None
-            else download_steps.works_over(
-                amule_client,
-                time_limit=time_limits.of_tracking(),
-                function_progress=function_progress,
-            )
-        ),
+        *tracking,
         *(
             SupervisedWork(
                 work=KeywordSearch(

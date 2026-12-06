@@ -42,7 +42,10 @@ from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartS
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+    open_catalog,
+    open_local,
+)
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import VirtualLoop
 
@@ -59,9 +62,17 @@ def catalog_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     connection.close()
 
 
+@pytest.fixture
+def local_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = open_local(tmp_path / "local.db")
+    yield connection
+    connection.close()
+
+
 def _works(
     catalog_connection: sqlite3.Connection,
     *,
+    local_connection: sqlite3.Connection,
     client: AmuleApiClient,
     keywords: Sequence[str],
     request_bound: timedelta,
@@ -98,7 +109,12 @@ def _works(
         client_name=_AMULED,
         channels=CHANNELS,
         keywords=keywords,
-        download_steps=None,
+        download_config=None,
+        targets=read_targets(_TARGETS),
+        catalog_connection=catalog_connection,
+        local_connection=local_connection,
+        observation_store=observation_store,
+        decision_store=decision_store,
         backoff=backoff,
         backoff_saver=BackoffSaver(
             backoff=backoff, backoff_state_writer=backoff_state_store, logger=FakeLogger()
@@ -114,6 +130,7 @@ def _works(
         status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
         node_health=build_node_health(),
         dispatch=dispatch,
+        waker=FakeWaker(),
         wall_clock=wall_clock,
         monotonic_clock=monotonic_clock,
         time_limits=AmuleWorkTimeLimits(
@@ -130,7 +147,10 @@ def _works(
 
 
 def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limit(
-    *, virtual_loop: VirtualLoop, catalog_connection: sqlite3.Connection
+    *,
+    virtual_loop: VirtualLoop,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
 ) -> None:
     # Each search held for its whole budget; requests bounded at 10 s, so that a limit counting
     # no search ahead on the client would cut the last keywords' searches.
@@ -157,6 +177,7 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
     )
     works = _works(
         catalog_connection,
+        local_connection=local_connection,
         client=client,
         keywords=keywords,
         request_bound=request_bound,
