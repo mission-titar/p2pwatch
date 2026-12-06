@@ -91,13 +91,13 @@ cancelled only once the process has finished, `asyncio`'s teardown included.
 | 70 | #899 | `refactor/download-works-in-supervised-works` | the download and source tracking in it too | 499, 7 (250, 4) |
 | 80 | #900 | `refactor/every-work-in-supervised-works` | the webui's watch and the notifier's works in it too | 494, 12 (350, 8) |
 | 85 | | (to come) | the last-resort exit armed once the stop is decided, cancelled once the process has finished | |
-| 90 | #TBD | `docs/composition-top-down-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 408, 11 (50, 4) |
+| 90 | #TBD | `docs/composition-top-down-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 410, 12 (50, 4) |
 
 - **11 blocks**, block 85 inserted after the holistic review (below) and not yet written; each measured by the
   workflow's commands against its parent branch, as its report states; the estimates are the spec's section 5. The
   lot at block 90's tip, block 85 not written: 48 files, +1 930 / -1 549 outside `agents/` (`git diff --shortstat
   main...HEAD`, 2026-12-06).
-- **Close to the 500-line bound**: blocks 10 (498), 30 (483), 60 (481), 70 (499), 80 (494) and 90 (408). A fix-back in
+- **Close to the 500-line bound**: blocks 10 (498), 30 (483), 60 (481), 70 (499), 80 (494) and 90 (410). A fix-back in
   any of them may pass it. No block passed a bound in its final state; block 30 first did (below).
 - **Block 30 first measured 545 lines and 8 files** (commit `2181a7de`, never pushed). Of the two cuts the lead
   offered, the operator chose to move its clean stop test into a new block 25 ahead of it, rather than defer the
@@ -138,7 +138,7 @@ cancelled only once the process has finished, `asyncio`'s teardown included.
     dependencies (`backoff_state_writer`, `notifier`).
   - **90**: `_closing` made public as `closing_database` for its test, which cancels inside it rather than raising,
     the deadline's path; the review's optional deadline-cut stop reading both databases closed not written, the unit
-    test and the statement's shape holding the close (the block at 408 lines); the shared builder takes the client,
+    test and the statement's shape holding the close (the block at 410 lines); the shared builder takes the client,
     built by `amule_api_client` beside it, and reads the golden targets for every module;
     `test_each_channel_and_keyword_searches_in_its_own_task` renamed `test_no_search_waits_for_another`, its claim;
     three findings left to block 85, and #892's departure unmarked, appendix A's block 20 being block 85's to rewrite.
@@ -289,8 +289,9 @@ Each block's report lists every red step with its failure line, in its pull requ
 
 ## `BACKLOG.md`
 
-Reconciled by block 90: the lot shipped no entry of `BACKLOG.md`, and no finding left one to add. Lot 7's operator
-pages are to tell the last resort's exit (the section above, and the spec's adjacent items).
+Reconciled by block 90: the lot shipped no entry of `BACKLOG.md`, and no finding left one to add. Lot 7's entry now
+names the composition lot's behaviour, its last-resort exit included, so its operator pages tell it (the operator's
+agreement, 2026-12-06; the section above, and the spec's adjacent items).
 
 ## Friction
 
@@ -298,7 +299,7 @@ pages are to tell the last resort's exit (the section above, and the spec's adja
   correction and two review passes.
 - **Serena's index**, stale after edits made outside it, in every block that deleted a symbol.
 - **Background waits** that did not wake their teammate (30, 40).
-- **The closing block**: estimated at 50 lines, measured 408 once 8 of the review's 11 findings were fixed; the test
+- **The closing block**: estimated at 50 lines, measured 410 once 8 of the review's 11 findings were fixed; the test
   builders' merge alone took 330 (its four modules).
 
 ## Next step
