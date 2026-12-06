@@ -31,7 +31,7 @@ from p2pwatch.application.steps.download_labeler import DownloadLabeler
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.function_progress import FunctionProgress
-from p2pwatch.application.steps.keyword_search import keyword_searches
+from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.application.steps.search_worker import SearchWorker
@@ -42,7 +42,7 @@ from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
 from p2pwatch.domain.download.disk_space import download_disk_dependency
-from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
+from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.status_reading import channel_dependency, client_dependency
 from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
@@ -278,16 +278,23 @@ class AmuleClientWorks:
                     function_progress=self._function_progress,
                 )
             ),
-            searches=keyword_searches(
-                search_workers=[search_worker],
-                keywords=self._keywords,
-                backoff_saver=self._backoff_saver,
-                monotonic_clock=self._monotonic_clock,
-                time_limit_of=self._time_limits.of_search,
-                node_health=self._node_health,
-                channel_dependencies=self._channel_dependencies.values(),
-                function_progress=self._function_progress,
-            ),
+            searches=[
+                SupervisedWork(
+                    work=KeywordSearch(
+                        keyword=keyword,
+                        channel=channel,
+                        search_worker=search_worker,
+                        backoff_saver=self._backoff_saver,
+                        monotonic_clock=self._monotonic_clock,
+                        node_health=self._node_health,
+                        channel_dependency=self._channel_dependencies[channel],
+                        function_progress=self._function_progress,
+                    ),
+                    time_limit=self._time_limits.of_search(keyword, channel=channel),
+                )
+                for channel in search_worker.channels
+                for keyword in map(Keyword, self._keywords)
+            ],
         )
         # Its turn awaits nothing: the margin alone.
         return [
