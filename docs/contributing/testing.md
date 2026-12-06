@@ -289,7 +289,13 @@ sollicitée). Sept choses :
    par le vrai chemin HTTP vers `ed2k:4711` ;
 5. amuled ou le port-sync tué arrête `ed2k`, `s6-svc -d` sur amuled le laisse tourner,
    `docker compose stop` laisse amuled sauver ses fichiers, et `ed2k` passe `unhealthy` sans
-   amuleapi puis `healthy` après `docker compose restart ed2k` ;
+   amuleapi puis `healthy` après `docker compose restart ed2k`. Le cœur, arrêté par
+   `docker compose stop` ou par le bouton de redémarrage de sa webui, sort 0 avant son délai
+   d'arrêt (`shutdown_deadline_seconds`, 5 s sur la pile smoke) ; `ed2k` gelé
+   (`docker compose pause`), le délai coupe la déconnexion d'amuled (« Shutdown deadline
+   elapsed ») et le cœur sort 0 avant les 5 s de plus qui déclenchent sa sortie de dernier
+   recours. Chaque arrêt est chronométré depuis le test, appels de compose compris, et l'arrêt par
+   compose laisse au cœur les 30 s de grâce de `deploy/compose.yml` ;
 6. `deploy/` se rend avec `docker compose config` dans ses deux variantes : services, alias,
    `network_mode`, `PORT_SYNC`, montages d'`ed2k` sous `ed2k/`, **aucun volume nommé** ;
 7. sur la **pile de pannes**, la pile smoke sous `tests/faults/compose.yaml`, un serveur gotify
@@ -358,7 +364,7 @@ en root** : un `PUID` à 0 ferait passer la vérification de propriété sur un 
     créer de réseau et `docker run` échoue sur
     `failed to add the host (veth…) <=> sandbox (veth…) pair interfaces: operation not supported`.
 
-**Attendu.** **18 tests passés** sur un moteur aux vrais montages du noyau : les deux tests du
+**Attendu.** **21 tests passés** sur un moteur aux vrais montages du noyau : les deux tests du
 harnais (`test_the_harness_hides_everything_but_the_daemon_selectors`,
 `test_a_chosen_daemon_that_answers_nothing_fails_the_call`), `test_build_succeeds`,
 `test_the_two_containers_work_together`,
@@ -368,13 +374,16 @@ les 2 cas paramétrés de `test_a_service_that_dies_unasked_stops_the_container`
 `port-sync`), `test_a_service_stopped_through_s6_leaves_the_container_up`,
 `test_a_compose_stop_lets_amuled_save_and_exit`,
 `test_ed2k_is_unhealthy_without_amuleapi_until_restarted`,
+les trois arrêts du cœur, `test_a_compose_stop_of_the_core_exits_0_before_its_deadline`,
+`test_a_compose_stop_with_ed2k_frozen_exits_0_once_the_deadline_cuts_the_logout` et
+`test_the_webui_s_restart_exits_the_core_0_before_its_deadline`,
 les 2 cas paramétrés de `test_the_deploy_layout_renders` (`direct` et `vpn`),
 `test_gluetun_opens_only_the_forwarded_port_read`, `test_a_file_amuled_shares_is_recorded_completed`,
 et les trois de la pile de pannes, `test_amuled_stopped_then_started_is_alerted_then_ended`,
 `test_a_service_refusing_our_sends_is_alerted_on_the_other` et
 `test_the_disk_filled_past_its_floor_then_freed_is_alerted_then_ended`.
-Sous Docker Desktop : 17 passés, 1 échec (l'encadré ci-dessus). En CI les images sont préconstruites
-et `IMAGE_TAG` est posée, si bien que `test_build_succeeds` est **ignoré** (17 passés, 1 skip) et que
+Sous Docker Desktop : 20 passés, 1 échec (l'encadré ci-dessus). En CI les images sont préconstruites
+et `IMAGE_TAG` est posée, si bien que `test_build_succeeds` est **ignoré** (20 passés, 1 skip) et que
 le `up` réutilise les images préconstruites. Le teardown est un `docker compose down -v` plus le
 répertoire d'état jetable, dans un `finally`. Prévoyez plusieurs minutes (le build et le up tiennent sous des timeouts de 1 800 s).
 

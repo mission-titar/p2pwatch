@@ -12,7 +12,9 @@ the core `p2pwatch` and the aMule container `ed2k`, and asserts the WIRING, NO r
      sets amuled's ports live through amuleapi only when the forwarded port moved.
   5. amuled or port-sync dying unasked stops `ed2k`; `s6-svc -d` and `docker compose stop` do
      not; `ed2k` turns `unhealthy` without amuleapi.
-  6. on the fault stack, the smoke stack under tests/faults/compose.yaml, gotify receives the
+  6. the core stopped by `docker compose stop`, `ed2k` answering or frozen, or by the webui's
+     restart, exits 0 within its budget.
+  7. on the fault stack, the smoke stack under tests/faults/compose.yaml, gotify receives the
      alert and the end of amuled stopped then started, of a service refusing our sends, and of
      the download disk filled past its floor then freed.
 Tear-down: `docker compose down -v` plus the throwaway state directory, in a finally.
@@ -51,11 +53,13 @@ import tomllib
 import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.compose_integration
 
@@ -602,6 +606,126 @@ def test_ed2k_is_unhealthy_without_amuleapi_until_restarted(
     compose_run = _run("restart", _AMULE, files=project_files, timeout=120)
     assert compose_run.returncode == 0, compose_run.stderr
     _wait_for(f"{_AMULE} health", probe=health, target="healthy", files=project_files)
+
+
+# --- The core's stop ---------------------------------------------------------------------------
+#
+# Timed from the test, compose's own calls included. The smoke stack sets no restart policy, so a
+# core that exits stays `exited`.
+
+# The composition's CLOSE_TIMEOUT_SECONDS: past the deadline plus this, the last resort exits 1.
+_LAST_RESORT_MARGIN_SECONDS = 5.0
+# deploy/compose.yml's stop_grace_period, past which Docker kills the core.
+_STOP_GRACE_SECONDS = 30
+
+# The dashboard's restart button: its POST, whose redirect is not followed.
+_RESTART_FROM_THE_WEBUI = (
+    "import http.client;"
+    "connection = http.client.HTTPConnection('localhost', 8080);"
+    "connection.request('POST', '/controls/restart');"
+    "print(connection.getresponse().status)"
+)
+
+
+def _shutdown_deadline_seconds() -> float:
+    """tests/smoke/crawler.yml's `shutdown_deadline_seconds`."""
+    config = yaml.safe_load((_REPOSITORY_ROOT / "tests/smoke/crawler.yml").read_text())
+    return float(config["shutdown_deadline_seconds"])
+
+
+def _up_until_the_core_reads_amuled(files: tuple[Path, ...]) -> None:
+    """Up until the supervisor runs, which arms the deadline once it sees the shutdown."""
+    _up_until_ed2k_is_healthy(files)
+    _wait_for(
+        "dashboard reading of amuled",
+        probe=lambda: _exec(_CORE, "python", "-c", _DASHBOARD_READS_AMULED, files=files),
+        target="True",
+        files=files,
+        attempts=60,
+    )
+
+
+def _compose_stop_of_the_core(files: tuple[Path, ...]) -> None:
+    compose_run = _run(
+        "stop", "--timeout", str(_STOP_GRACE_SECONDS), _CORE, files=files, timeout=120
+    )
+    assert compose_run.returncode == 0, compose_run.stderr
+
+
+def _restart_from_the_webui(files: tuple[Path, ...]) -> None:
+    """The shutdown requested inside the process, then the core's exit awaited."""
+    assert _exec(_CORE, "python", "-c", _RESTART_FROM_THE_WEBUI, files=files) == "303"
+    # Its own exit code is the core's, which the test reads apart.
+    _run("wait", _CORE, files=files, timeout=120)
+
+
+class CoreStop(Protocol):
+    """Stops the core, returning once it has exited."""
+
+    def __call__(self, files: tuple[Path, ...]) -> None: ...
+
+
+@dataclass(frozen=True, kw_only=True)
+class _StoppedCore:
+    seconds: float
+    state_and_exit_code: tuple[str, str]
+    log: str
+
+
+def _timed(stop: CoreStop, *, files: tuple[Path, ...]) -> _StoppedCore:
+    """`stop` timed, then the core's state, its exit code and its log."""
+    start = time.monotonic()  # noqa: TID251
+    stop(files)
+    seconds = time.monotonic() - start  # noqa: TID251
+    return _StoppedCore(
+        seconds=seconds,
+        # A running container's exit code is 0 too.
+        state_and_exit_code=(
+            _ps_field(_CORE, field="State", files=files),
+            _ps_field(_CORE, field="ExitCode", files=files),
+        ),
+        log=_run("logs", "--no-color", _CORE, files=files, timeout=60).stdout,
+    )
+
+
+def test_a_compose_stop_of_the_core_exits_0_before_its_deadline(
+    project_files: tuple[Path, ...],
+) -> None:
+    _up_until_the_core_reads_amuled(project_files)
+
+    stop = _timed(_compose_stop_of_the_core, files=project_files)
+
+    assert stop.state_and_exit_code == ("exited", "0"), stop.log[-4000:]
+    assert "Databases closed: exiting." in stop.log, stop.log[-4000:]
+    assert stop.seconds < _shutdown_deadline_seconds()
+
+
+def test_a_compose_stop_with_ed2k_frozen_exits_0_once_the_deadline_cuts_the_logout(
+    project_files: tuple[Path, ...],
+) -> None:
+    _up_until_the_core_reads_amuled(project_files)
+    assert _run("pause", _AMULE, files=project_files, timeout=60).returncode == 0
+
+    try:
+        stop = _timed(_compose_stop_of_the_core, files=project_files)
+    finally:
+        _run("unpause", _AMULE, files=project_files, timeout=60)
+
+    assert stop.state_and_exit_code == ("exited", "0"), stop.log[-4000:]
+    assert "Shutdown deadline elapsed" in stop.log, stop.log[-4000:]
+    assert stop.seconds < _shutdown_deadline_seconds() + _LAST_RESORT_MARGIN_SECONDS
+
+
+def test_the_webui_s_restart_exits_the_core_0_before_its_deadline(
+    project_files: tuple[Path, ...],
+) -> None:
+    _up_until_the_core_reads_amuled(project_files)
+
+    stop = _timed(_restart_from_the_webui, files=project_files)
+
+    assert stop.state_and_exit_code == ("exited", "0"), stop.log[-4000:]
+    assert "Databases closed: exiting." in stop.log, stop.log[-4000:]
+    assert stop.seconds < _shutdown_deadline_seconds()
 
 
 def _render(variant: str, *, tmp_path: Path) -> Any:
