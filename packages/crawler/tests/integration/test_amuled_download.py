@@ -48,7 +48,7 @@ async def test_start_then_appears_in_downloads(amuled: ApiEndpoint) -> None:
         search_start_reader=search_start_store,
         transport_factory=httpx.AsyncHTTPTransport,
     )
-    try:
+    async with client:
         file = FileKey(network=Network.ED2K, native_id=_HASH)
         try:
             await client.start(
@@ -64,5 +64,3 @@ async def test_start_then_appears_in_downloads(amuled: ApiEndpoint) -> None:
         listed = {download.file: download for download in await client.downloads()}
         assert listed[file].size_bytes == _SIZE
         assert not listed[file].completed
-    finally:
-        await client.close()

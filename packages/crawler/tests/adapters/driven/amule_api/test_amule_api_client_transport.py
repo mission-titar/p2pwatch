@@ -18,6 +18,7 @@ from p2pwatch.domain.identifiers import ClientName
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.fake_amule_api import PASSWORD
+from tests.support.adapters.driven.amule_api.entered_clients import EnterClient
 
 
 class ConnectionHandler(Protocol):
@@ -85,18 +86,17 @@ async def _close_after_the_request(
     ids=["reset", "closed without an answer"],
 )
 async def test_a_connection_lost_before_its_answer_is_an_unreachable_daemon(
-    handler: ConnectionHandler,
+    *, handler: ConnectionHandler, enter: EnterClient
 ) -> None:
     async with _serving(handler) as port:
-        client = _client(port)
+        client = await enter(_client(port))
 
         with pytest.raises(ClientUnreachableError, match="POST /auth/login"):
             await client.status()
-        await client.close()
 
 
 @pytest.mark.asyncio
-async def test_an_answer_past_the_timeout_is_an_unreachable_daemon() -> None:
+async def test_an_answer_past_the_timeout_is_an_unreachable_daemon(enter: EnterClient) -> None:
     released = asyncio.Event()
 
     async def answer_nothing(*, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -104,17 +104,18 @@ async def test_an_answer_past_the_timeout_is_an_unreachable_daemon() -> None:
         writer.close()
 
     async with _serving(answer_nothing) as port:
-        client = _client(port, timeout_seconds=0.1)
+        client = await enter(_client(port, timeout_seconds=0.1))
         try:
             with pytest.raises(ClientUnreachableError, match="POST /auth/login"):
                 await client.status()
         finally:
             released.set()
-        await client.close()
 
 
 @pytest.mark.asyncio
-async def test_an_answer_trickled_past_the_request_bound_is_an_unreachable_daemon() -> None:
+async def test_an_answer_trickled_past_the_request_bound_is_an_unreachable_daemon(
+    enter: EnterClient,
+) -> None:
     """Each byte comes within the 1 s each read may take, so only the bound on the whole request,
     2 s, can end it."""
     released = asyncio.Event()
@@ -131,7 +132,7 @@ async def test_an_answer_trickled_past_the_request_bound_is_an_unreachable_daemo
 
     async with _serving(trickle) as port:
         # A byte every 0.05 s: a loaded machine stalling the loop up to 0.95 s never ends a read.
-        client = _client(port, timeout_seconds=1.0, request_bound_seconds=2.0)
+        client = await enter(_client(port, timeout_seconds=1.0, request_bound_seconds=2.0))
         status = asyncio.create_task(client.status())
         try:
             # Four times the bound, so a loaded machine's slowness never fails the test.
@@ -145,15 +146,13 @@ async def test_an_answer_trickled_past_the_request_bound_is_an_unreachable_daemo
         finally:
             released.set()
             status.cancel()
-        await client.close()
 
 
 @pytest.mark.asyncio
-async def test_a_refused_connection_is_an_unreachable_daemon() -> None:
+async def test_a_refused_connection_is_an_unreachable_daemon(enter: EnterClient) -> None:
     with socket.create_server(("127.0.0.1", 0)) as bound:
         port = bound.getsockname()[1]
-    client = _client(port)
+    client = await enter(_client(port))
 
     with pytest.raises(ClientUnreachableError, match="POST /auth/login"):
         await client.status()
-    await client.close()

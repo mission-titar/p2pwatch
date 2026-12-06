@@ -1,15 +1,15 @@
 """``AmuleApiClient`` keeps the four client ports' promises over a loopback socket, an amuled
 stopped and an amuleapi that no longer reaches it included."""
 
-from collections.abc import AsyncIterator
-from contextlib import ExitStack
+import asyncio
+from collections.abc import Iterator
+from contextlib import AsyncExitStack, ExitStack
 from datetime import timedelta
 from enum import StrEnum
 from typing import Protocol
 
 import httpx
 import pytest
-import pytest_asyncio
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
@@ -53,7 +53,7 @@ class _Outage(StrEnum):
 
 
 class _Serve(Protocol):
-    def __call__(self, api: FakeAmuleApi, /) -> AmuleApiClient: ...
+    def __call__(self, api: FakeAmuleApi, /, *, stopped: bool = False) -> AmuleApiClient: ...
 
 
 def _client(server: FakeAmuleApiServer, *, api: FakeAmuleApi) -> AmuleApiClient:
@@ -75,19 +75,25 @@ def _client(server: FakeAmuleApiServer, *, api: FakeAmuleApi) -> AmuleApiClient:
     )
 
 
-@pytest_asyncio.fixture
-async def serve() -> AsyncIterator[_Serve]:
-    """Serves each api on a socket of its own; its client is closed, then its server stopped."""
-    clients: list[AmuleApiClient] = []
+@pytest.fixture
+def serve(running_loop: asyncio.AbstractEventLoop) -> Iterator[_Serve]:
+    """Serves each api on a socket of its own, or one stopped at once, and enters its client on
+    the loop, the contracts' fixtures being synchronous; at the end, each exits, then its server."""
     with ExitStack() as servers:
+        clients = AsyncExitStack()
 
-        def client_of(api: FakeAmuleApi) -> AmuleApiClient:
-            clients.append(_client(servers.enter_context(FakeAmuleApiServer(api)), api=api))
-            return clients[-1]
+        def client_of(api: FakeAmuleApi, /, *, stopped: bool = False) -> AmuleApiClient:
+            server = FakeAmuleApiServer(api)
+            if stopped:
+                with server:
+                    pass
+            else:
+                servers.enter_context(server)
+            entry = clients.enter_async_context(_client(server, api=api))
+            return running_loop.run_until_complete(entry)
 
         yield client_of
-        for client in clients:
-            await client.close()
+        running_loop.run_until_complete(clients.aclose())
 
 
 @pytest.fixture(params=list(_Outage), ids=str)
@@ -111,10 +117,7 @@ def _unreachable(outage: _Outage, *, serve: _Serve, routes: tuple[_Route, ...]) 
     login, then ``routes`` 503, amuled out of its reach."""
     if outage is _Outage.WITHOUT_AMULED:
         return serve(_answering(error(503, code="ec_unavailable"), *routes))
-    api = FakeAmuleApi()
-    with FakeAmuleApiServer(api) as server:
-        pass
-    return _client(server, api=api)
+    return serve(FakeAmuleApi(), stopped=True)
 
 
 class TestAmuleApiClient(
