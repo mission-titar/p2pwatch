@@ -18,9 +18,10 @@ Works: one search per channel and keyword (``KeywordSearch``), the status watche
 source tracking when configured, the stall watch, the webui's thread watch, and the
 notifications' sending when a service is configured, which ``CrawlerLifecycle`` runs until
 ``PosixProcess`` or the webui requests the shutdown.
-OBSERVABLE & BOUNDED shutdown (spec §6): long-lived resources are closed AFTER the full unwind of
-the works (no worker can write anymore), all within ``shutdown_deadline_seconds``, what a fired
-deadline leaves within ``CLOSE_TIMEOUT_SECONDS``, past which the last resort exits the process.
+OBSERVABLE & BOUNDED shutdown (spec §6): long-lived resources, entered in one ``async with``, are
+closed by it in the reverse order AFTER the full unwind of the works (no worker can write anymore),
+all within ``shutdown_deadline_seconds``, past which the last resort exits the process
+``CLOSE_TIMEOUT_SECONDS`` later.
 """
 
 import asyncio
@@ -30,12 +31,11 @@ import logging
 import sqlite3
 import sys
 from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from importlib.metadata import version
 from pathlib import Path, PurePath
-from typing import Protocol
 
 import apprise
 import httpx
@@ -177,33 +177,14 @@ def _print_progress(message: str) -> None:
 
 
 @asynccontextmanager
-async def resource_stack(*, close_timeout_seconds: float) -> AsyncIterator[AsyncExitStack]:
-    """The stack of the resources the crawler holds, closed on exit, the close cut past
-    ``close_timeout_seconds``, what is left then closed by the process's exit."""
-    resources = AsyncExitStack()
-    try:
-        yield resources
-    finally:
-        # Best effort after a fired deadline or a failed setup: its failures never mask the first.
-        with suppress(BaseException):
-            async with asyncio.timeout(close_timeout_seconds):
-                await resources.aclose()
-
-
-class ShutdownClose(Protocol):
-    async def __call__(self) -> None: ...
-
-
-@asynccontextmanager
 async def shutdown_bound(
     *,
     deadline_seconds: float,
     close_margin_seconds: float,
     exit_timer: FaulthandlerExitTimer,
-    close: ShutdownClose,
 ) -> AsyncIterator[ShutdownBoundArmer]:
     """Cut ``deadline_seconds`` after armed by ``ShutdownDeadlineError``, and the process by
-    ``exit_timer`` ``close_margin_seconds`` later; ``close`` runs within it once its body ended."""
+    ``exit_timer`` ``close_margin_seconds`` later, unless all it holds has closed by then."""
     loop = asyncio.get_running_loop()
 
     def arm() -> None:
@@ -213,13 +194,21 @@ async def shutdown_bound(
     try:
         async with asyncio.timeout(None) as timeout:
             yield arm
-            await close()
     except TimeoutError as error:
         if not timeout.expired():
             raise
         raise ShutdownDeadlineError(f"cut after {deadline_seconds:g} s") from error
     finally:
         exit_timer.cancel()
+
+
+@asynccontextmanager
+async def _closing(connection: sqlite3.Connection) -> AsyncIterator[sqlite3.Connection]:
+    """``contextlib.closing`` for an ``async with``, which takes no synchronous context manager."""
+    try:
+        yield connection
+    finally:
+        connection.close()
 
 
 def _backoff_policy(config: CrawlerConfig) -> BackoffPolicy:
@@ -231,16 +220,6 @@ def _backoff_policy(config: CrawlerConfig) -> BackoffPolicy:
         factor=backoff.factor,
         jitter_ratio=backoff.jitter_ratio,
     )
-
-
-@dataclass(kw_only=True, frozen=True)
-class _Databases:
-    """``catalog.db`` and ``local.db``, opened and migrated, and their opener, which opens the
-    webui's read connections."""
-
-    opener: SqliteDatabaseOpener
-    catalog: sqlite3.Connection
-    local: sqlite3.Connection
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -257,16 +236,6 @@ class _Observability:
     node_metric_store: InMemoryNodeMetricStore
     open_alert_store: InMemoryOpenAlertStore
     status_reading_store: InMemoryStatusReadingStore
-
-
-@dataclass(kw_only=True, frozen=True)
-class _SupervisedWorks:
-    """Every work the supervisor runs, and what the lifecycle shares with them: the backoff, whose
-    waits it resumes, and the file judge, which judges the catalog again."""
-
-    works: Sequence[SupervisedWork]
-    backoff: BackoffRegistry
-    file_judge: FileJudge
 
 
 class CrawlerComposition(CrawlerRunner):
@@ -410,10 +379,11 @@ class CrawlerComposition(CrawlerRunner):
     async def run_crawler(
         self, *, config_path: PurePath, targets_path: PurePath, matcher_path: PurePath
     ) -> None:
-        """Opens the resources under ``PosixProcess``, runs ``CrawlerLifecycle`` to shutdown (§6).
+        """Opens the resources in one ``async with``, runs ``CrawlerLifecycle`` in it to shutdown,
+        then closes them in the reverse order (§6).
 
-        Only the shutdown is bounded: an overrun raises ``ShutdownDeadlineError``, and the resource
-        stack then closes what is left, before ``PosixProcess`` gives the signals back.
+        Only the shutdown is bounded: an overrun raises ``ShutdownDeadlineError`` once all is
+        closed, and a close still holding the process ``CLOSE_TIMEOUT_SECONDS`` later exits it.
         """
         config = load_config(
             Path(config_path),
@@ -433,6 +403,7 @@ class CrawlerComposition(CrawlerRunner):
         # On the crawler's OWN loop, so the webui thread changes it thread-safely.
         run_state_store = AsyncioRunStateStore(loop=asyncio.get_running_loop())
         shutdown_requester = RequestShutdown(run_state_store)
+        process = PosixProcess(shutdown_requester)
         # The one owner of faulthandler's one timer: the frozen loop's exit, then the last resort.
         exit_timer = FaulthandlerExitTimer(
             dump_traceback_later=faulthandler.dump_traceback_later,
@@ -440,147 +411,160 @@ class CrawlerComposition(CrawlerRunner):
             timeout=_LOOP_WATCHDOG_TIMEOUT,
             beat=_LOOP_WATCHDOG_BEAT,
         )
-        # The last context exits first: the resources close, then the signal handlers go.
-        async with (
-            PosixProcess(shutdown_requester) as process,
-            resource_stack(close_timeout_seconds=CLOSE_TIMEOUT_SECONDS) as stack,
-        ):
-            try:
-                databases = _open_databases(
-                    crawler_config,
-                    stack=stack,
-                    is_shutdown_requested=process.is_signalled,
-                    wall_clock=wall_clock,
-                    monotonic_clock=monotonic_clock,
-                )
-            except OpeningInterruptedError as interruption:
-                _print_progress(f"Shutdown requested during the start: {interruption}; exiting.")
-                return
-            observability = _observability(
-                databases, crawler_config=crawler_config, waker=waker, wall_clock=wall_clock
-            )
-            engine = MatchingEngine(
-                config.matcher_config,
-                targets=config.targets,
-                max_filename_length=_MAX_FILENAME_LENGTH,
-            )
-            webui_watch = await self._serve_webui(
-                observability,
-                config=config,
-                databases=databases,
-                engine=engine,
-                shutdown_requester=shutdown_requester,
-                stack=stack,
-                wall_clock=wall_clock,
-                monotonic_clock=monotonic_clock,
-            )
-            supervised = await self._supervised_works(
-                webui_watch,
-                config=config,
-                databases=databases,
-                observability=observability,
-                engine=engine,
-                stack=stack,
-                waker=waker,
-                wall_clock=wall_clock,
-                monotonic_clock=monotonic_clock,
-            )
-            lifecycle = _lifecycle(
-                supervised,
-                crawler_config=crawler_config,
-                databases=databases,
-                observability=observability,
-                run_state_store=run_state_store,
-                monotonic_clock=monotonic_clock,
-                exit_timer=exit_timer,
-            )
-            await _run_then_close(
-                lifecycle,
-                stack=stack,
-                deadline_seconds=crawler_config.shutdown_deadline_seconds,
-                exit_timer=exit_timer,
-            )
-
-    async def _serve_webui(
-        self,
-        observability: _Observability,
-        *,
-        config: LoadedConfig,
-        databases: _Databases,
-        engine: MatchingEngine,
-        shutdown_requester: RequestShutdown,
-        stack: AsyncExitStack,
-        wall_clock: WallClock,
-        monotonic_clock: MonotonicClock,
-    ) -> SupervisedWork:
-        """Serves the webui on a thread of its own until ``stack`` closes; the work that relaunches
-        that thread once it finds it ended."""
+        opener = _database_opener(
+            is_shutdown_requested=process.is_signalled,
+            wall_clock=wall_clock,
+            monotonic_clock=monotonic_clock,
+        )
+        engine = MatchingEngine(
+            config.matcher_config,
+            targets=config.targets,
+            max_filename_length=_MAX_FILENAME_LENGTH,
+        )
+        status_reading_store = InMemoryStatusReadingStore((_AMULE_CLIENT_NAME,))
+        node_metric_store = InMemoryNodeMetricStore()
+        open_alert_store = InMemoryOpenAlertStore()
 
         def build_webui_thread() -> UvicornServerThread:
             return self._webui_thread(
                 config=config,
-                status_reading_store=observability.status_reading_store,
-                node_metric_store=observability.node_metric_store,
-                open_alert_store=observability.open_alert_store,
+                status_reading_store=status_reading_store,
+                node_metric_store=node_metric_store,
+                open_alert_store=open_alert_store,
                 shutdown_requester=shutdown_requester,
                 engine=engine,
                 wall_clock=wall_clock,
                 monotonic_clock=monotonic_clock,
-                database_opener=databases.opener,
+                database_opener=opener,
             )
 
-        webui = await stack.enter_async_context(serve_webui(build_webui_thread))
-        webui_watch = WebuiThreadWatch(
-            thread_alive=webui.is_alive,
-            relaunch=webui.relaunch,
-            monotonic_clock=monotonic_clock,
-        )
-        # A relaunch: the latest thread's join, then a new one's start.
-        relaunch_bound = timedelta(
-            seconds=_WEBUI_JOIN_TIMEOUT_SECONDS + _WEBUI_START_TIMEOUT_SECONDS
-        )
-        return SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN)
+        try:
+            # Opened in this order, closed in the reverse: the signal handlers go last.
+            async with (
+                process,
+                # Entered disarmed, the steady state unbounded: the run arms it at the shutdown.
+                shutdown_bound(
+                    deadline_seconds=crawler_config.shutdown_deadline_seconds,
+                    close_margin_seconds=CLOSE_TIMEOUT_SECONDS,
+                    exit_timer=exit_timer,
+                ) as arm_shutdown_bound,
+                _closing(opener.open_catalog(Path(crawler_config.catalog_db_path))) as catalog,
+                _closing(opener.open_local(Path(crawler_config.local_db_path))) as local,
+                serve_webui(build_webui_thread) as webui,
+                # Tolerates amuled down and a refused password.
+                self._amule_api_client(
+                    crawler_config,
+                    monotonic_clock=monotonic_clock,
+                    wall_clock=wall_clock,
+                    search_start_store=SqliteSearchStartStore(local),
+                ) as amule_client,
+            ):
+                node_id_store = SqliteNodeIdStore(local)
+                # Read from local.db, or written there at the node's first start.
+                node_id = NodeIdResolver(
+                    node_id_reader=node_id_store,
+                    node_id_writer=node_id_store,
+                    node_id_generator=Uuid4NodeIdGenerator(),
+                    wall_clock=wall_clock,
+                ).resolve()
+                observability = _observability(
+                    node_id,
+                    crawler_config=crawler_config,
+                    node_metric_store=node_metric_store,
+                    open_alert_store=open_alert_store,
+                    status_reading_store=status_reading_store,
+                    waker=waker,
+                    wall_clock=wall_clock,
+                )
+                observation_store = SqliteObservationStore(catalog)
+                decision_store = SqliteDecisionStore(catalog)
+                backoff_state_store = SqliteBackoffStateStore(local)
+                backoff = BackoffRegistry(
+                    _backoff_policy(crawler_config),
+                    wall_clock=wall_clock,
+                    monotonic_clock=monotonic_clock,
+                    jitter_generator=RandomJitterGenerator(
+                        jitter_seed=None
+                    ),  # seeded by the system's entropy
+                    backoff_state_reader=backoff_state_store,
+                )
+                file_judge = FileJudge(
+                    observation_reader=observation_store,
+                    decision_writer=decision_store,
+                    decision_reader=decision_store,
+                    engine=engine,
+                    waker=waker,
+                    dispatch=observability.dispatch,
+                    wall_clock=wall_clock,
+                    node_id=node_id,
+                )
+                webui_watch = WebuiThreadWatch(
+                    thread_alive=webui.is_alive,
+                    relaunch=webui.relaunch,
+                    monotonic_clock=monotonic_clock,
+                )
+                # A relaunch: the latest thread's join, then a new one's start.
+                relaunch_bound = timedelta(
+                    seconds=_WEBUI_JOIN_TIMEOUT_SECONDS + _WEBUI_START_TIMEOUT_SECONDS
+                )
+                works = self._supervised_works(
+                    SupervisedWork(work=webui_watch, time_limit=relaunch_bound + TIME_LIMIT_MARGIN),
+                    amule_client=amule_client,
+                    config=config,
+                    catalog=catalog,
+                    local=local,
+                    observation_store=observation_store,
+                    decision_store=decision_store,
+                    backoff_state_store=backoff_state_store,
+                    backoff=backoff,
+                    file_judge=file_judge,
+                    observability=observability,
+                    waker=waker,
+                    wall_clock=wall_clock,
+                    monotonic_clock=monotonic_clock,
+                )
+                lifecycle = _lifecycle(
+                    works,
+                    backoff=backoff,
+                    file_judge=file_judge,
+                    crawler_config=crawler_config,
+                    catalog=catalog,
+                    observability=observability,
+                    run_state_store=run_state_store,
+                    monotonic_clock=monotonic_clock,
+                    exit_timer=exit_timer,
+                )
+                await lifecycle.run(arm_shutdown_bound=arm_shutdown_bound)
+                _print_progress("Workers stopped.")
+                _print_progress("amuled session closing…")
+        except OpeningInterruptedError as interruption:
+            _print_progress(f"Shutdown requested during the start: {interruption}; exiting.")
+        else:
+            _print_progress("Databases closed: exiting.")
 
-    async def _supervised_works(
+    def _supervised_works(
         self,
         webui_watch: SupervisedWork,
         *,
+        amule_client: AmuleApiClient,
         config: LoadedConfig,
-        databases: _Databases,
+        catalog: sqlite3.Connection,
+        local: sqlite3.Connection,
+        observation_store: SqliteObservationStore,
+        decision_store: SqliteDecisionStore,
+        backoff_state_store: SqliteBackoffStateStore,
+        backoff: BackoffRegistry,
+        file_judge: FileJudge,
         observability: _Observability,
-        engine: MatchingEngine,
-        stack: AsyncExitStack,
         waker: Waker,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
-    ) -> _SupervisedWorks:
-        """``webui_watch``, then the works over the aMule client, which logs in here and out once
-        ``stack`` closes, then a work per notification service."""
+    ) -> Sequence[SupervisedWork]:
+        """``webui_watch``, then the works over ``amule_client``, then a work per notification
+        service."""
         crawler_config = config.crawler_config
         # Download enabled ⟺ the ``download`` section is present (``enabled: true``).
         download_config = crawler_config.download
-        observation_store = SqliteObservationStore(databases.catalog)
-        decision_store = SqliteDecisionStore(databases.catalog)
-        backoff_state_store = SqliteBackoffStateStore(databases.local)
-        backoff = BackoffRegistry(
-            _backoff_policy(crawler_config),
-            wall_clock=wall_clock,
-            monotonic_clock=monotonic_clock,
-            jitter_generator=RandomJitterGenerator(
-                jitter_seed=None
-            ),  # seeded by the system's entropy
-            backoff_state_reader=backoff_state_store,
-        )
-        file_judge = FileJudge(
-            observation_reader=observation_store,
-            decision_writer=decision_store,
-            decision_reader=decision_store,
-            engine=engine,
-            waker=waker,
-            dispatch=observability.dispatch,
-            wall_clock=wall_clock,
-            node_id=observability.node_id,
-        )
         cataloguer = Cataloguer(
             observation_writer=observation_store,
             file_judge=file_judge,
@@ -589,7 +573,6 @@ class CrawlerComposition(CrawlerRunner):
             node_id=observability.node_id,
             logger=StdlibLogger(Cataloguer.__module__),
         )
-        search_start_store = SqliteSearchStartStore(databases.local)
         client_works = AmuleClientWorks(
             client_name=_AMULE_CLIENT_NAME,
             channels=CHANNELS,
@@ -601,8 +584,8 @@ class CrawlerComposition(CrawlerRunner):
                     download_config,
                     client_name=_AMULE_CLIENT_NAME,
                     targets=config.targets,
-                    local_connection=databases.local,
-                    catalog_connection=databases.catalog,
+                    local_connection=local,
+                    catalog_connection=catalog,
                     observation_store=observation_store,
                     decision_store=decision_store,
                     waker=waker,
@@ -633,13 +616,6 @@ class CrawlerComposition(CrawlerRunner):
             health=crawler_config.health,
             node_id=observability.node_id,
         )
-        amule_client = self._amule_api_client(
-            crawler_config,
-            monotonic_clock=monotonic_clock,
-            wall_clock=wall_clock,
-            search_start_store=search_start_store,
-        )
-        await stack.enter_async_context(amule_client)  # tolerates amuled down, a refused password
         timeout_seconds = crawler_config.observability.notification_timeout_seconds
         works = [
             webui_watch,
@@ -654,21 +630,16 @@ class CrawlerComposition(CrawlerRunner):
         for supervised in works:
             seconds = supervised.time_limit.total_seconds()
             _logger.debug("%s: time limit %g s", supervised.work, seconds)
-        return _SupervisedWorks(works=works, backoff=backoff, file_judge=file_judge)
+        return works
 
 
-def _open_databases(
-    crawler_config: CrawlerConfig,
-    *,
-    stack: AsyncExitStack,
-    is_shutdown_requested: ShutdownCheck,
-    wall_clock: WallClock,
-    monotonic_clock: MonotonicClock,
-) -> _Databases:
-    """Both databases opened and migrated, each closed by ``stack``; a shutdown requested during
-    their copy or their migrations raises ``OpeningInterruptedError``."""
+def _database_opener(
+    *, is_shutdown_requested: ShutdownCheck, wall_clock: WallClock, monotonic_clock: MonotonicClock
+) -> SqliteDatabaseOpener:
+    """The opener of both databases, which copies and migrates them, a shutdown requested meanwhile
+    raising ``OpeningInterruptedError``, and of the webui's read connections."""
     ticker = ThreadingTicker(monotonic_clock)
-    opener = SqliteDatabaseOpener(
+    return SqliteDatabaseOpener(
         SqlitePreMigrationCopier(
             wall_clock,
             ticker=ticker,
@@ -680,26 +651,19 @@ def _open_databases(
         memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
         is_shutdown_requested=is_shutdown_requested,
     )
-    catalog = opener.open_catalog(Path(crawler_config.catalog_db_path))
-    stack.callback(catalog.close)
-    local = opener.open_local(Path(crawler_config.local_db_path))
-    stack.callback(local.close)
-    return _Databases(opener=opener, catalog=catalog, local=local)
 
 
 def _observability(
-    databases: _Databases, *, crawler_config: CrawlerConfig, waker: Waker, wall_clock: WallClock
+    node_id: NodeId,
+    *,
+    crawler_config: CrawlerConfig,
+    node_metric_store: InMemoryNodeMetricStore,
+    open_alert_store: InMemoryOpenAlertStore,
+    status_reading_store: InMemoryStatusReadingStore,
+    waker: Waker,
+    wall_clock: WallClock,
 ) -> _Observability:
-    """The node's id, read from ``local.db`` or written there at its first start, and what tells
-    how the node runs."""
-    node_id_store = SqliteNodeIdStore(databases.local)
-    node_id = NodeIdResolver(
-        node_id_reader=node_id_store,
-        node_id_writer=node_id_store,
-        node_id_generator=Uuid4NodeIdGenerator(),
-        wall_clock=wall_clock,
-    ).resolve()
-    node_metric_store = InMemoryNodeMetricStore()
+    """What tells how the node ``node_id`` runs, through the stores the webui reads in memory."""
     notifier = _notifier(crawler_config.observability)
     service_parts = notification_service_dependencies(notifier.services(), node_id=node_id)
     outbox = NotificationOutbox(waker=waker)
@@ -709,7 +673,6 @@ def _observability(
         leave_notification=outbox.leave,
         services=tuple(service_parts),
     ).dispatch
-    open_alert_store = InMemoryOpenAlertStore()
     node_health = NodeHealth(
         logger=StdlibLogger(NodeHealth.__module__),
         dispatch=dispatch,
@@ -725,7 +688,7 @@ def _observability(
         service_parts=service_parts,
         node_metric_store=node_metric_store,
         open_alert_store=open_alert_store,
-        status_reading_store=InMemoryStatusReadingStore((_AMULE_CLIENT_NAME,)),
+        status_reading_store=status_reading_store,
     )
 
 
@@ -756,19 +719,22 @@ def _notification_senders(
 
 
 def _lifecycle(
-    supervised: _SupervisedWorks,
+    works: Sequence[SupervisedWork],
     *,
+    backoff: BackoffRegistry,
+    file_judge: FileJudge,
     crawler_config: CrawlerConfig,
-    databases: _Databases,
+    catalog: sqlite3.Connection,
     observability: _Observability,
     run_state_store: AsyncioRunStateStore,
     monotonic_clock: MonotonicClock,
     exit_timer: FaulthandlerExitTimer,
 ) -> CrawlerLifecycle:
-    """The crawler from its start to its stop, the supervisor running ``supervised``'s works, its
-    last sends through a notifier of its own."""
+    """The crawler from its start to its stop, ``backoff``'s waits resumed, the catalog judged again
+    by ``file_judge``, the supervisor running ``works``, its last sends through a notifier of its
+    own."""
     supervisor = Supervisor(
-        works=supervised.works,
+        works=works,
         run_state_reader=run_state_store,
         monotonic_clock=monotonic_clock,
         node_health=observability.node_health,
@@ -779,8 +745,8 @@ def _lifecycle(
         node_id=observability.node_id,
         dispatch=observability.dispatch,
         catalog_reevaluator=CatalogReevaluator(
-            file_judge=supervised.file_judge,
-            catalog_scan_reader=SqliteCatalogScanReader(databases.catalog),
+            file_judge=file_judge,
+            catalog_scan_reader=SqliteCatalogScanReader(catalog),
             progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
             run_state_reader=run_state_store,
             monotonic_clock=monotonic_clock,
@@ -788,7 +754,7 @@ def _lifecycle(
             node_id=observability.node_id,
             logger=StdlibLogger(CatalogReevaluator.__module__),
         ),
-        backoff=supervised.backoff,
+        backoff=backoff,
         download_enabled=crawler_config.download is not None,
         supervisor=supervisor,
         # A notifier of its own, for the sends left once every work has stopped.
@@ -801,29 +767,3 @@ def _lifecycle(
         loop_watchdog=exit_timer,
         logger=StdlibLogger(CrawlerLifecycle.__module__),
     )
-
-
-async def _run_then_close(
-    lifecycle: CrawlerLifecycle,
-    *,
-    stack: AsyncExitStack,
-    deadline_seconds: float,
-    exit_timer: FaulthandlerExitTimer,
-) -> None:
-    """Runs ``lifecycle`` until the shutdown, then closes ``stack``, both cut ``deadline_seconds``
-    after the shutdown is requested, and the process ``CLOSE_TIMEOUT_SECONDS`` later."""
-
-    async def close() -> None:
-        _print_progress("Workers stopped.")
-        _print_progress("amuled session closing…")
-        await stack.aclose()
-        _print_progress("Databases closed: exiting.")
-
-    # Entered disarmed, the steady state unbounded: the run arms it once the shutdown is requested.
-    async with shutdown_bound(
-        deadline_seconds=deadline_seconds,
-        close_margin_seconds=CLOSE_TIMEOUT_SECONDS,
-        exit_timer=exit_timer,
-        close=close,
-    ) as arm_shutdown_bound:
-        await lifecycle.run(arm_shutdown_bound=arm_shutdown_bound)
