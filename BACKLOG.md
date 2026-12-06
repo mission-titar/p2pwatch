@@ -24,8 +24,8 @@ An agent adds an entry only after the operator has agreed to it.
     out of v5. D14 to D16 of the umbrella spec.
   - **Lot 6, the release chain**: release candidates as GitHub prereleases with their own image tags, never `latest`.
     D17, D18 and D23 of the umbrella spec.
-  - **Lot 7, the migration guide and the docs**: rewritten last, against the behaviour lots 1 to 6 leave. D19 and D20
-    of the umbrella spec.
+  - **Lot 7, the migration guide and the docs**: rewritten last, against the behaviour lots 1 to 6 and the composition
+    lot leave, its last-resort exit included. D19 and D20 of the umbrella spec.
 
 - **The Grype scan back on p2pwatch right after the v5.0.0 tag**, once `latest` is published: one leg per image, `p2pwatch` and `p2pwatch-amule`, each with
   its versioned VEX and signed by `mission-titar/p2pwatch`, in place of v4's `mulewatch` leg. `.github/workflows/grype-scan.yml`, D21 of `agents/specs/2026-11-04-v5-release-readiness.md`.
