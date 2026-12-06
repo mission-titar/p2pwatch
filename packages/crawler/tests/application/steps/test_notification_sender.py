@@ -31,7 +31,6 @@ from p2pwatch.domain.observability.notification_sends import (
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.policy import plan_observability
 from p2pwatch.domain.observability.severity import Severity
-from tests.fakes.adapters.driven.fake_hanging_notifier import FakeHangingNotifier
 from tests.fakes.adapters.driven.fake_held_notifier import FakeHeldNotifier
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
@@ -179,7 +178,7 @@ async def test_a_refused_send_is_a_failed_send_logged_in_one_line_and_removed() 
 async def test_a_send_past_its_timeout_is_a_failed_send_logged_in_one_line_and_removed() -> None:
     logger, health_logger, outbox = FakeLogger(), FakeLogger(), _completed_left(times=3)
     sender = _sender(
-        FakeHangingNotifier(),
+        FakeNotifier(hanging=[_COMMUNITY]),
         outbox=outbox,
         logger=logger,
         timeout=0.01,

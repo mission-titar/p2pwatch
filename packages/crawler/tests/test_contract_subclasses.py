@@ -49,8 +49,6 @@ _EXEMPTIONS: dict[str, str] = {
     "::FakeShutdownRequestingTicker": "a stub requesting the shutdown as each run starts",
     "crawler/tests/fakes/adapters/driven/fake_raising_notifier.py"
     "::FakeRaisingNotifier": "a stub: it raises its test's error at every send, a bug included",
-    "crawler/tests/fakes/adapters/driven/fake_hanging_notifier.py"
-    "::FakeHangingNotifier": "never ends a send, by design",
     "crawler/tests/fakes/adapters/driven/fake_held_notifier.py"
     "::FakeHeldNotifier": "holds each send until it is cancelled, by design",
     "crawler/tests/fakes/adapters/driven/fake_timed_search_client.py"

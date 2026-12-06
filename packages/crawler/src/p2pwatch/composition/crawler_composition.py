@@ -18,7 +18,7 @@ Works: one search per channel and keyword (``KeywordSearch``), the status watche
 source tracking when configured, the stall watch, the webui's thread watch, and the
 notifications' sending when a service is configured, which ``CrawlerLifecycle`` runs until
 ``PosixProcess`` or the webui requests the shutdown.
-OBSERVABLE & BOUNDED shutdown (spec §6): long-lived resources, entered in one ``async with``, are
+OBSERVABLE & BOUNDED shutdown: long-lived resources, entered in one ``async with``, are
 closed by it in the reverse order AFTER the full unwind of the works (no worker can write anymore),
 all within ``shutdown_deadline_seconds`` counted from the request; the last resort exits the
 process ``LAST_RESORT_MARGIN_SECONDS`` past it, counted from the request or the run's error.
@@ -215,7 +215,7 @@ async def last_resort_armed_on_exit(
 
 
 @asynccontextmanager
-async def _closing(connection: sqlite3.Connection) -> AsyncIterator[sqlite3.Connection]:
+async def closing_database(connection: sqlite3.Connection) -> AsyncIterator[sqlite3.Connection]:
     """``contextlib.closing`` for an ``async with``, which takes no synchronous context manager."""
     try:
         yield connection
@@ -237,7 +237,7 @@ def _backoff_policy(config: CrawlerConfig) -> BackoffPolicy:
 @dataclass(kw_only=True, frozen=True)
 class _Observability:
     """The node's id and what tells how it runs: its events' dispatch, its health, the notifier of
-    its services, and what the webui reads in memory, such as the open alerts."""
+    its services."""
 
     node_id: NodeId
     dispatch: EventDispatch
@@ -245,9 +245,6 @@ class _Observability:
     outbox: NotificationOutbox
     notifier: AppriseNotifier
     service_parts: Mapping[NotificationService, ExternalDependency]
-    node_metric_store: InMemoryNodeMetricStore
-    open_alert_store: InMemoryOpenAlertStore
-    status_reading_store: InMemoryStatusReadingStore
 
 
 class CrawlerComposition(CrawlerRunner):
@@ -394,7 +391,7 @@ class CrawlerComposition(CrawlerRunner):
         self, *, config_path: PurePath, targets_path: PurePath, matcher_path: PurePath
     ) -> None:
         """Opens the resources in one ``async with``, runs ``CrawlerLifecycle`` in it to shutdown,
-        then closes them in the reverse order (§6).
+        then closes them in the reverse order.
 
         Only the shutdown is bounded, from its request: an overrun raises
         ``ShutdownDeadlineError`` once all is closed, and the process still held
@@ -470,8 +467,10 @@ class CrawlerComposition(CrawlerRunner):
                     deadline_seconds=crawler_config.shutdown_deadline_seconds,
                     run_state_reader=run_state_store,
                 ),
-                _closing(opener.open_catalog(Path(crawler_config.catalog_db_path))) as catalog,
-                _closing(opener.open_local(Path(crawler_config.local_db_path))) as local,
+                closing_database(
+                    opener.open_catalog(Path(crawler_config.catalog_db_path))
+                ) as catalog,
+                closing_database(opener.open_local(Path(crawler_config.local_db_path))) as local,
                 serve_webui(build_webui_thread) as webui,
                 # Tolerates amuled down and a refused password.
                 self._amule_api_client(
@@ -496,7 +495,6 @@ class CrawlerComposition(CrawlerRunner):
                     crawler_config=crawler_config,
                     node_metric_store=node_metric_store,
                     open_alert_store=open_alert_store,
-                    status_reading_store=status_reading_store,
                     waker=waker,
                     wall_clock=wall_clock,
                 )
@@ -608,7 +606,6 @@ def _observability(
     crawler_config: CrawlerConfig,
     node_metric_store: InMemoryNodeMetricStore,
     open_alert_store: InMemoryOpenAlertStore,
-    status_reading_store: InMemoryStatusReadingStore,
     waker: Waker,
     wall_clock: WallClock,
 ) -> _Observability:
@@ -635,9 +632,6 @@ def _observability(
         outbox=outbox,
         notifier=notifier,
         service_parts=service_parts,
-        node_metric_store=node_metric_store,
-        open_alert_store=open_alert_store,
-        status_reading_store=status_reading_store,
     )
 
 

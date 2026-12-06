@@ -25,14 +25,19 @@ from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonoto
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
+from tests.fakes.fake_amule_api import FakeAmuleApi
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
     open_catalog,
     open_local,
 )
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.composition.supervised_works import build_supervised_works
+from tests.support.composition.supervised_works import (
+    amule_api_client,
+    build_supervised_works,
+)
 from tests.support.virtual_time import VirtualLoop
 
 _COMMUNITY, _OPERATIONS = ONE_SERVICE_PER_AUDIENCE
@@ -65,10 +70,18 @@ def _left(outbox: NotificationOutbox, *, service: NotificationService) -> int:
 def _sending(
     connections: _Connections, *, outbox: NotificationOutbox, notifier: Notifier
 ) -> list[SupervisedWork]:
-    """Each service's work, sending ``outbox``'s entries through ``notifier``."""
+    """Each service's work, sending ``outbox``'s entries through ``notifier``; no other work turns,
+    so their client is never entered."""
     catalog, local = connections
+    time = FakeTime()
     works = build_supervised_works(
-        catalog, local_connection=local, outbox=outbox, notifier=notifier
+        catalog,
+        local_connection=local,
+        amule_client=amule_api_client(FakeAmuleApi(), wall_clock=time.wall),
+        wall_clock=time.wall,
+        monotonic_clock=time.monotonic,
+        outbox=outbox,
+        notifier=notifier,
     )
     return [supervised for supervised in works if isinstance(supervised.work, NotificationSender)]
 

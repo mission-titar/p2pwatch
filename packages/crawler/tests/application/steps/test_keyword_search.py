@@ -118,7 +118,7 @@ class _Searches:
         )
 
     def works(self, client: Any, *, keywords: list[str]) -> list[SupervisedWork]:
-        """One search per channel of ``client`` and keyword of ``keywords``, as the node lists them,
+        """The searches this test lists, one per channel of ``client`` and keyword of ``keywords``,
         over one client named ``amuled``."""
         dispatch = FakeEventDispatch()
         file_judge = FileJudge(
@@ -179,7 +179,7 @@ class _Searches:
         ]
 
     async def searching(self, client: Any, *, keywords: list[str]) -> None:
-        """Runs every search the node would list for ``keywords`` under the supervisor until the
+        """Runs the searches ``works`` lists for ``keywords`` under the supervisor until the
         shutdown is requested."""
         supervisor = Supervisor(
             works=self.works(client, keywords=keywords),
@@ -209,7 +209,7 @@ def searches(
     )
 
 
-def test_each_channel_and_keyword_searches_in_its_own_task(searches: _Searches) -> None:
+def test_no_search_waits_for_another(searches: _Searches) -> None:
     # A channel named `x` needs no code: the searches never test a channel's name.
     client = FakeTimedSearchClient({Channel("x"): 30.0, Channel("y"): 30.0})
     searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
