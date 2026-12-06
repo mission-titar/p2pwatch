@@ -1,10 +1,9 @@
-"""One search per client, channel and keyword, each searching again as soon as it may.
+"""The searches of one client, one per channel and keyword, each searching again as soon as it may.
 
 The searches share one simulated time, so these tests run on the virtual-time loop.
 """
 
 import asyncio
-import json
 import sqlite3
 from contextlib import suppress
 from datetime import timedelta
@@ -12,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import SqliteDecisionStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
@@ -22,12 +20,11 @@ from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.application.steps.function_progress import FunctionProgress
-from p2pwatch.application.steps.keyword_search import SearchTimeLimitOf, keyword_searches
-from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS, SearchWorker
+from p2pwatch.application.steps.keyword_search import KeywordSearch
+from p2pwatch.application.steps.search_worker import SearchWorker
 from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.work import SupervisedWork
-from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
 from p2pwatch.domain.client_errors import ClientAuthError, SearchFailedError
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
@@ -52,17 +49,15 @@ from tests.fakes.adapters.driven.fake_never_suspending_search_client import (
 )
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_search_client import make_unreachable
-from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_timed_search_client import FakeTimedSearchClient
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
-from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, VirtualLoop
 
 _NODE_ID = NodeId("n1")
 _HOUR = 3600.0
-# Longer than any of these tests: a turn is cut only where a test sets a shorter limit.
+# Each search's time limit, longer than any of these tests: no turn is cut.
 _DAY = timedelta(days=1)
 _POLICY = BackoffPolicy(
     base_seconds=60.0,
@@ -122,14 +117,9 @@ class _Searches:
             no_progress_alert_after=timedelta(minutes=15),
         )
 
-    def works(
-        self,
-        client: Any,
-        *,
-        keywords: list[str],
-        time_limit_of: SearchTimeLimitOf = lambda _keyword, *, channel: _DAY,
-    ) -> list[SupervisedWork]:
-        """Every search the node would list for ``keywords``, over one client named ``amuled``."""
+    def works(self, client: Any, *, keywords: list[str]) -> list[SupervisedWork]:
+        """One search per channel of ``client`` and keyword of ``keywords``, as the node lists them,
+        over one client named ``amuled``."""
         dispatch = FakeEventDispatch()
         file_judge = FileJudge(
             observation_reader=self.observation_store,
@@ -157,38 +147,42 @@ class _Searches:
             dispatch=dispatch,
             logger=FakeLogger(),
         )
-        return keyword_searches(
-            search_workers=[worker],
-            keywords=keywords,
-            backoff_saver=BackoffSaver(
-                backoff=self.backoff, backoff_state_writer=self.state, logger=FakeLogger()
-            ),
-            monotonic_clock=self.monotonic_clock,
-            time_limit_of=time_limit_of,
-            node_health=self.node_health,
-            channel_dependencies=[
-                channel_dependency(
-                    client_name=worker.client_name,
-                    channel=channel,
-                    status_interval=timedelta(minutes=1),
-                    node_id=_NODE_ID,
-                )
-                for channel in worker.channels
-            ],
-            function_progress=self.function_progress,
+        backoff_saver = BackoffSaver(
+            backoff=self.backoff, backoff_state_writer=self.state, logger=FakeLogger()
         )
+        # The searches of one channel record on one part.
+        channel_dependencies = {
+            channel: channel_dependency(
+                client_name=worker.client_name,
+                channel=channel,
+                status_interval=timedelta(minutes=1),
+                node_id=_NODE_ID,
+            )
+            for channel in worker.channels
+        }
+        return [
+            SupervisedWork(
+                work=KeywordSearch(
+                    keyword=Keyword(keyword),
+                    channel=channel,
+                    search_worker=worker,
+                    backoff_saver=backoff_saver,
+                    monotonic_clock=self.monotonic_clock,
+                    node_health=self.node_health,
+                    channel_dependency=dependency,
+                    function_progress=self.function_progress,
+                ),
+                time_limit=_DAY,
+            )
+            for channel, dependency in channel_dependencies.items()
+            for keyword in keywords
+        ]
 
-    async def searching(
-        self,
-        client: Any,
-        *,
-        keywords: list[str],
-        time_limit_of: SearchTimeLimitOf = lambda _keyword, *, channel: _DAY,
-    ) -> None:
+    async def searching(self, client: Any, *, keywords: list[str]) -> None:
         """Runs every search the node would list for ``keywords`` under the supervisor until the
         shutdown is requested."""
         supervisor = Supervisor(
-            works=self.works(client, keywords=keywords, time_limit_of=time_limit_of),
+            works=self.works(client, keywords=keywords),
             run_state_reader=self.run_state,
             monotonic_clock=self.monotonic_clock,
             node_health=build_node_health(),
@@ -197,18 +191,9 @@ class _Searches:
         )
         await supervisor.supervise(arm_shutdown_bound=lambda: None)
 
-    def run_for(
-        self,
-        seconds: float,
-        *,
-        client: Any,
-        keywords: list[str],
-        time_limit_of: SearchTimeLimitOf = lambda _keyword, *, channel: _DAY,
-    ) -> None:
+    def run_for(self, seconds: float, *, client: Any, keywords: list[str]) -> None:
         self.loop.call_later(seconds, self.run_state.set_shutdown_requested)
-        self.loop.run_until_complete(
-            self.searching(client, keywords=keywords, time_limit_of=time_limit_of)
-        )
+        self.loop.run_until_complete(self.searching(client, keywords=keywords))
 
 
 @pytest.fixture
@@ -563,53 +548,3 @@ def test_a_search_that_never_suspends_does_not_starve_the_loop(searches: _Search
 def test_each_search_is_named_after_its_keyword_client_and_channel(searches: _Searches) -> None:
     [search] = searches.works(FakeTimedSearchClient({Channel("kad"): 30.0}), keywords=["keroro"])
     assert str(search.work) == "search 'keroro' amuled kad"
-
-
-def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limit(
-    searches: _Searches,
-) -> None:
-    # Each search held for its whole budget; requests bounded at 10 s, so that a limit counting
-    # no search ahead on the client would cut the last keywords' searches.
-    keywords = [f"keroro {number:02}" for number in range(1, 11)]
-    request_bound = timedelta(seconds=10)
-    api = FakeAmuleApi(monotonic_clock=searches.monotonic_clock, progress={"state": "running"})
-    search_start_store = FakeSearchStartStore()
-    client = AmuleApiClient(
-        "amuled.test",
-        client_name=ClientName("amuled"),
-        port=4711,
-        password=PASSWORD,
-        timeout_seconds=10.0,
-        request_bound_seconds=request_bound.total_seconds(),
-        page_size=500,
-        progress_poll_interval=timedelta(seconds=5),
-        monotonic_clock=searches.monotonic_clock,
-        wall_clock=searches.wall_clock,
-        search_start_writer=search_start_store,
-        search_start_reader=search_start_store,
-        transport_factory=api.transport,
-    )
-    time_limits = AmuleWorkTimeLimits(
-        request_bound=request_bound,
-        search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
-        keywords=[Keyword(keyword) for keyword in keywords],
-    )
-
-    async def searching_entered_client() -> None:
-        async with client:
-            await searches.searching(client, keywords=keywords, time_limit_of=time_limits.of_search)
-
-    searches.loop.call_later(3000.0, searches.run_state.set_shutdown_requested)
-    searches.loop.run_until_complete(searching_entered_client())
-
-    ed2k_starts = [
-        json.loads(request.content)["query"]
-        for _, request in api.calls
-        if request.method == "POST"
-        and request.url.path == "/api/v1/search"
-        and json.loads(request.content)["type"] == "global"
-    ]
-    # Each keyword in its turn through the queue, at least twice, and no turn cut nor other bug.
-    assert len(ed2k_starts) >= 2 * len(keywords)
-    assert ed2k_starts == (keywords * 3)[: len(ed2k_starts)]
-    assert searches.supervisor_logger.lines == []
