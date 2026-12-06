@@ -21,7 +21,6 @@ from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_judge import FileJudge
 from p2pwatch.application.steps.work import SupervisedWork
-from p2pwatch.composition.amule_client_works import DownloadSteps
 from p2pwatch.composition.supervised_works import supervised_works
 from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
@@ -85,6 +84,11 @@ _KAD = Channel("kad")
 _ED2K_CRAWL = WatchedCrawl(client_name=_AMULED, channel=Channel("ed2k"))
 _KAD_CRAWL = WatchedCrawl(client_name=_AMULED, channel=_KAD)
 _DOWNLOADS = WatchedDownloads(client_name=_AMULED)
+_TIME_LIMITS = AmuleWorkTimeLimits(
+    request_bound=timedelta(seconds=60),
+    search_budget=timedelta(seconds=120),
+    keywords=[Keyword(keyword) for keyword in _KEYWORDS],
+)
 
 
 def _unreachable(*, for_seconds: float) -> ClientUnreachableAlert:
@@ -163,7 +167,12 @@ class _Node:
             client_name=_AMULED,
             channels=CHANNELS,
             keywords=_KEYWORDS,
-            download_steps=self._download_steps() if downloading else None,
+            download_config=self._download_config() if downloading else None,
+            targets=read_targets(_TARGETS),
+            catalog_connection=self.catalog_connection,
+            local_connection=self.local_connection,
+            observation_store=self.observation_store,
+            decision_store=self.decision_store,
             backoff=self.backoff,
             backoff_saver=BackoffSaver(
                 backoff=self.backoff,
@@ -174,13 +183,10 @@ class _Node:
             status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
             node_health=self.node_health,
             dispatch=self.dispatch,
+            waker=FakeWaker(),
             wall_clock=self.time.wall,
             monotonic_clock=self.time.monotonic,
-            time_limits=AmuleWorkTimeLimits(
-                request_bound=timedelta(seconds=60),
-                search_budget=timedelta(seconds=120),
-                keywords=[Keyword(keyword) for keyword in _KEYWORDS],
-            ),
+            time_limits=_TIME_LIMITS,
             health=health,
             node_id=_NODE_ID,
         )
@@ -205,28 +211,14 @@ class _Node:
         )
         return await self._enter(client)
 
-    def _download_steps(self) -> DownloadSteps:
-        return DownloadSteps(
-            DownloadConfig(
-                poll_interval_seconds=30.0,
-                min_free_bytes=_FLOOR_NO_DISK_REACHES,
-                lost_after=timedelta(days=1),
-                output_directory=str(self.tmp_path),
-                reappeared_after=timedelta(hours=12),
-                sources_interval=timedelta(minutes=5),
-            ),
-            client_name=_AMULED,
-            targets=read_targets(_TARGETS),
-            local_connection=self.local_connection,
-            catalog_connection=self.catalog_connection,
-            observation_store=self.observation_store,
-            decision_store=self.decision_store,
-            waker=FakeWaker(),
-            wall_clock=self.time.wall,
-            monotonic_clock=self.time.monotonic,
-            dispatch=self.dispatch,
-            node_health=self.node_health,
-            node_id=_NODE_ID,
+    def _download_config(self) -> DownloadConfig:
+        return DownloadConfig(
+            poll_interval_seconds=30.0,
+            min_free_bytes=_FLOOR_NO_DISK_REACHES,
+            lost_after=timedelta(days=1),
+            output_directory=str(self.tmp_path),
+            reappeared_after=timedelta(hours=12),
+            sources_interval=timedelta(minutes=5),
         )
 
     def _cataloguer(self) -> Cataloguer:
@@ -340,6 +332,18 @@ async def test_the_works_over_a_client_track_its_downloads_on_a_node_that_downlo
         *tracking,
         *_SEARCHES,
         "stall watch amuled",
+    ]
+
+
+async def test_the_download_and_source_tracking_are_each_cut_at_the_tracking_s_time_limit(
+    node: _Node,
+) -> None:
+    works = node.works(await node.client(FakeAmuleApi()), downloading=True)
+
+    limits = [(str(supervised.work), supervised.time_limit) for supervised in works]
+    assert [(name, limit) for name, limit in limits if name in _TRACKING] == [
+        ("download tracking amuled", _TIME_LIMITS.of_tracking()),
+        ("source tracking amuled", _TIME_LIMITS.of_tracking()),
     ]
 
 
