@@ -1,7 +1,8 @@
 # Handoff: the crawler's composition read top to bottom (tier Spec)
 
 Drafted by block 80's teammate from the block reports (#891, #892, #894 to #899, the collapsed "Block report" of each
-pull request body), its own and the lead's notes; to be corrected by the closing block (90) with the holistic review.
+pull request body), its own and the lead's notes; corrected by the closing block (90) with the holistic review
+(`.reviews/composition-top-down-holistic.md`: 0 CRITICAL, 1 MAJOR, 10 MINOR).
 Spec: `agents/specs/2026-12-05-composition-read-top-to-bottom.md`, decisions D1 to D7, a lot inserted before lot 5 of
 `agents/specs/2026-11-04-v5-release-readiness.md`. It replaces D63 of lot 4d's spec (the composition in named steps)
 and, in `agents/specs/2026-11-09-v5-fault-isolation.md`, the bounded shutdown's "the close after the deadline is
@@ -11,14 +12,16 @@ bounded, exit 0 is kept for a requested shutdown" (its section 6). The lot's bas
 
 - **The crawl's run is one function, its resources in one `async with`** (D1, D5). `run_crawler` loads the config,
   builds what holds no resource (the clocks, the run state, the process, the exit timer, the database opener, the
-  engine, the in-memory stores the webui reads), then enters `process`, `shutdown_bound(...)`, `_closing(catalog)`,
-  `_closing(local)`, `serve_webui(...)` and the aMule client, in that order; the language closes them in the reverse
-  order. Its body reads the node's id (now once every resource is open), builds the observability, the backoff and the
-  file judge, the works and the lifecycle, runs it, then writes "Workers stopped." and "amuled session closing…";
+  engine, the in-memory stores the webui reads), then enters `process`, `shutdown_bound(...)`,
+  `closing_database(catalog)`, `closing_database(local)`, `serve_webui(...)` and the aMule client, in that order; the
+  language closes them in the reverse order. Its body reads the node's id (now once every resource is open), builds
+  the observability, the backoff and the file judge, the works and the lifecycle, runs it, then writes "Workers
+  stopped." and "amuled session closing…";
   "Databases closed: exiting." is written in the `else` of the `try` around the statement. `resource_stack`,
   `_run_then_close`, `_open_databases`, `_Databases`, `_SupervisedWorks`, `_serve_webui` and `shutdown_bound`'s `close`
   are gone. The ast-grep rule `no-exit-stack-in-composition` refuses `ExitStack` and `AsyncExitStack` in every
-  package's `composition/`.
+  package's `composition/`. `closing_database`, public for its test, closes a database on any way out, a cancel
+  included.
 - **The aMule client is a context manager** (D2). `open` and `close` became `AmuleApiClient.__aenter__` and
   `__aexit__`, their behaviour kept (amuled down and a refused password tolerated at the entry, a logout after any
   login in flight at the exit). A call on a client never entered raises `RuntimeError` ("amuleapi client never
@@ -42,16 +45,23 @@ bounded, exit 0 is kept for a requested shutdown" (its section 6). The lot's bas
   outbox, notifier and service parts. The webui's start and join timeouts live in `served_webui.py`
   (`WEBUI_START_TIMEOUT_SECONDS`, `WEBUI_JOIN_TIMEOUT_SECONDS`). The run's body logs each work's time limit at
   `DEBUG`, as before. `keyword_searches`, `AmuleClientWorks`, `works_in_start_order`, `DownloadSteps`,
-  `amule_client_works.py`, `notification_sending.py` and `CrawlerComposition._supervised_works` are gone.
+  `amule_client_works.py`, `notification_sending.py` and `CrawlerComposition._supervised_works` are gone. The tests
+  build the works through one builder, `build_supervised_works` (`tests/support/composition/supervised_works.py`), and
+  `FakeNotifier(hanging=...)` is the one double hanging a send.
 - **The node's stop is timed on the Docker stack** (D7): three `compose_integration` tests stop the core by `docker
   compose stop` (amuled answering, then `ed2k` paused) and by the webui's restart, and read its state, exit code and
   log against the smoke's 5 s deadline plus the 5 s margin.
 - **The amuleapi fake server drops a request its client abandoned** (`FakeAmuleApiServer._serve_http` returns on an
   `http.disconnect`), which made the clean stop's test flaky.
+- **`compose_integration` passes whole under Docker Desktop**: `docs/contributing/testing.md` §3.4 no longer warns that
+  the completion test fails there (21 passed on 2026-12-06, context `desktop-linux`).
 
 ## Accepted limits
 
-The spec's section 6, unchanged by the blocks:
+The spec's section 6, unchanged by blocks 10 to 90. Block 85, inserted below the closing block on the operator's
+choice (2026-12-06), is to replace the first two: the last resort armed as soon as the stop is decided, whatever its
+cause (the shutdown request, signal or webui, the start included; a run ending on an error, before the closes), and
+cancelled only once the process has finished, `asyncio`'s teardown included.
 
 - The last resort arms once the supervisor runs: a signal during the start leaves the start's tail unbounded (the
   webui's start, the login up to its 60 s bound, the node's id, the reevaluation's stop). A start that fails closes
@@ -79,14 +89,16 @@ The spec's section 6, unchanged by the blocks:
 | 50 | #897 | `refactor/keyword-searches-in-client-works` | the client's works build each keyword search | 385, 4 (200, 4) |
 | 60 | #898 | `refactor/supervised-works-function` | the client's works built by one function | 481, 8 (450, 6) |
 | 70 | #899 | `refactor/download-works-in-supervised-works` | the download and source tracking in it too | 499, 7 (250, 4) |
-| 80 | #TBD | `refactor/every-work-in-supervised-works` | the webui's watch and the notifier's works in it too | 494, 12 (350, 8) |
-| 90 | | `docs/composition-top-down-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | (50, 4) |
+| 80 | #900 | `refactor/every-work-in-supervised-works` | the webui's watch and the notifier's works in it too | 494, 12 (350, 8) |
+| 85 | | (to come) | the last-resort exit armed once the stop is decided, cancelled once the process has finished | |
+| 90 | #TBD | `docs/composition-top-down-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 408, 11 (50, 4) |
 
-- **10 blocks**, each measured by the workflow's commands against its parent branch, as its report states; the
-  estimates are the spec's section 5. The lot at block 80's tip: 44 files, +1 989 / -1 454 outside `agents/` (`git
-  diff --shortstat main...HEAD`, 2026-12-06).
-- **Close to the 500-line bound**: blocks 10 (498), 30 (483), 60 (481), 70 (499) and 80 (494). A fix-back in any of
-  them may pass it. No block passed a bound in its final state; block 30 first did (below).
+- **11 blocks**, block 85 inserted after the holistic review (below) and not yet written; each measured by the
+  workflow's commands against its parent branch, as its report states; the estimates are the spec's section 5. The
+  lot at block 90's tip, block 85 not written: 48 files, +1 930 / -1 549 outside `agents/` (`git diff --shortstat
+  main...HEAD`, 2026-12-06).
+- **Close to the 500-line bound**: blocks 10 (498), 30 (483), 60 (481), 70 (499), 80 (494) and 90 (408). A fix-back in
+  any of them may pass it. No block passed a bound in its final state; block 30 first did (below).
 - **Block 30 first measured 545 lines and 8 files** (commit `2181a7de`, never pushed). Of the two cuts the lead
   offered, the operator chose to move its clean stop test into a new block 25 ahead of it, rather than defer the
   backoff and the file judge's move to block 60. The spec was corrected in Act (`(Corrected: ...)` marks, commit
@@ -124,10 +136,33 @@ The spec's section 6, unchanged by the blocks:
     `tests/support/composition/supervised_works.py` (below, Pitfalls); `FakeNotifier` gains `hanging=`, a service
     whose sends never end, since the function takes one notifier; `tach.toml` gains the composition's two port
     dependencies (`backoff_state_writer`, `notifier`).
+  - **90**: `_closing` made public as `closing_database` for its test, which cancels inside it rather than raising,
+    the deadline's path; the review's optional deadline-cut stop reading both databases closed not written, the unit
+    test and the statement's shape holding the close (the block at 408 lines); the shared builder takes the client,
+    built by `amule_api_client` beside it, and reads the golden targets for every module;
+    `test_each_channel_and_keyword_searches_in_its_own_task` renamed `test_no_search_waits_for_another`, its claim;
+    three findings left to block 85, and #892's departure unmarked, appendix A's block 20 being block 85's to rewrite.
 
 ## The holistic review's findings, and their exits
 
-To be written by the closing block.
+Over `git diff origin/main...origin/refactor/every-work-in-supervised-works` at `2748048b`. On the accepted limit, the
+operator chose a broader fix (2026-12-06): block 85, inserted below the closing block, takes it with the two findings
+on the same timer; the spec is corrected for it, reviewed and approved before block 85 starts. Every other finding is
+fixed in block 90.
+
+| Severity | Finding | Exit |
+|---|---|---|
+| MAJOR | No test checked that a database closes when the run unwinds on an exception: `resource_stack`'s test went in block 30, and the wiring test of the deadline asserts no close | fixed: `closing_database` public, `test_crawler_composition_closing_database.py` (a cancel inside it leaves the database closed), red against the review's mutation M2; appendix B and "What must not change" below name it |
+| MINOR | `_Observability`'s `node_metric_store`, `open_alert_store` and `status_reading_store` read nowhere | fixed: the three fields and `_observability`'s parameter feeding the third deleted |
+| MINOR | `cancel()` left `exit_after`'s flag set, so an open loop context's beats no longer moved the timer | goes to block 85 |
+| MINOR | The accepted limit names a start that fails only: a run ending without the shutdown armed, and a close failing after the deadline cut the body, now exiting as a crash | goes to block 85: the last resort armed as soon as the stop is decided, whatever its cause, and cancelled once the process has finished |
+| MINOR | Block 60's two reds were a `ValueError` before the assertion, never watched on it later | fixed: both watched red on their assertions against mutations (below) |
+| MINOR | One quantity, three names (`CLOSE_TIMEOUT_SECONDS`, `close_margin_seconds`, the compose test's `_LAST_RESORT_MARGIN_SECONDS`), the constant bounding no close; the exit timer's test builder named `watchdog()` | goes to block 85 |
+| MINOR | `FakeHangingNotifier` and `FakeNotifier(hanging=...)` both hang a send | fixed: `FakeHangingNotifier` and its contract exemption deleted |
+| MINOR | Four test-side builders of the works, one of them rebuilding the searches' list by hand | fixed: one builder for the three modules; `_Searches.works` described as the test's own list, its per-task test kept to its claim |
+| MINOR | Three lasting departures not marked in the spec (#892, #897, #898) | fixed for #897 and #898, marked `(Corrected: ...)`; #892's, in appendix A's block 20, left to block 85's rewrite of it |
+| MINOR | Two bare "§6" references in the composition | fixed: dropped |
+| MINOR | `testing.md`'s Docker Desktop count against the blocks' reports; CI's stop timings listed as not validated | fixed: the suite run under Docker Desktop (21 passed), the warning made a dated note; CI's timings moved to what was validated |
 
 ## The tests watched failing
 
@@ -141,16 +176,17 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 30 | the rule over a stub matching nothing (`MMMMM`), then on the tree before the stack went (7 errors); block 25's test by the same mutation on the new run | the refactor by the wiring tests, unchanged |
 | 40 | by hand, the image rebuilt: a database's close sleeping 15 s (`('exited', '1') == ('exited', '0')`, `Timeout (0:00:10)!`) for the stop and the restart; the webui's join sleeping 15 s for the frozen `ed2k` | |
 | 50 | the moved time limit test by a mutation, the searches' limit the margin (`At index 3 diff: 'keroro 01' != 'keroro 04'`) | |
-| 60 | 10 moved tests over a stub returning `[]` (8 on their assertion, 2 in `_named`'s unpacking); `DownloadSteps`' new test by a mutation | |
+| 60 | 10 moved tests over a stub returning `[]` (8 on their assertion, 2 in `_named`'s unpacking); `DownloadSteps`' new test by a mutation | the two unpacking reds watched on their assertions in block 90 |
 | 70 | 4 moved tests over a stub building no tracking (`At index 1 diff: "search 'keroro' amuled ed2k" != 'download tracking amuled'`); five wiring tests | |
 | 80 | 7 tests over a stub with the new signature building neither the watch nor the notifier's works: the start order (`At index 0 diff: 'status reading amuled' != 'webui thread watch'`, three cases), the notifier's works' time limit (`assert [] == [('notificati...seconds=305))]`), a hanging service (`assert [] == [(<Audience.O...ode_id='n1'))]`), the bugs a minute apart (`(0, [30, 30]) == (50, [5, 5])`), the one service's alert (`assert [] == [WorkBugsAler...node_id='n1')]`); checked again on the final layout | the wiring tests unchanged |
+| 90 | `closing_database`'s cancel against the review's M2, a close on a clean exit only (`Failed: DID NOT RAISE ProgrammingError`); block 60's channel test against the searches handed the other channel's part (`At index 0 diff: 'channel amuled ed2k' != 'channel amuled kad'`), its interval test against the stall watch's `look_interval` set to `no_progress_alert_after` (`At index 1 diff: datetime.timedelta(seconds=120) != datetime.timedelta(seconds=2)`) | each mutation restored from a copy under `PYTHONDONTWRITEBYTECODE=1`, `git diff` empty after |
 
 ## Section 4's rows, where each is held
 
 | Row | Held by |
 |---|---|
-| A reader opens the crawl's run | `no-exit-stack-in-composition` and its tests; `git grep -n -E 'AsyncExitStack\|enter_async_context\|push_async_callback\|stack\.callback' -- packages/crawler/src/p2pwatch/composition` empty (block 80's tip, 2026-12-06); that no other function enters a resource, read in review |
-| A reader looks for what the crawler runs | `git grep -n 'SupervisedWork(' -- packages/crawler/src`: 7 lines, all in `supervised_works.py` (block 80's tip, 2026-12-06); `test_supervised_works.py::test_the_works_over_a_client_track_its_downloads_on_a_node_that_downloads_alone` asserts the start order |
+| A reader opens the crawl's run | `no-exit-stack-in-composition` and its tests; `git grep -n -E 'AsyncExitStack\|enter_async_context\|push_async_callback\|stack\.callback' -- packages/crawler/src/p2pwatch/composition` empty (block 90's tip, 2026-12-06); that no other function enters a resource, read in review |
+| A reader looks for what the crawler runs | `git grep -n 'SupervisedWork(' -- packages/crawler/src`: 7 lines, all in `supervised_works.py` (block 90's tip, 2026-12-06); `test_supervised_works.py::test_the_works_over_a_client_track_its_downloads_on_a_node_that_downloads_alone` asserts the start order |
 | Code calls the aMule client outside its `async with` | `test_amule_api_client.py::test_a_call_on_a_client_never_entered_is_a_bug_asking_nothing`; `open` and `close` gone, mypy refusing them |
 | A close blocks the process after the shutdown is requested | `test_crawler_composition_shutdown_bound.py::test_a_main_thread_held_once_armed_exits_1_past_the_margin_with_every_thread_s_stack` |
 | A second close hangs after the deadline cut the first | `::test_an_exit_hanging_once_the_deadline_cut_another_exits_1_past_the_margin` |
@@ -164,27 +200,30 @@ Each block's report lists every red step with its failure line, in its pull requ
 
 | Check | Result |
 |---|---|
-| The crawl as the wiring tests drive it | `git diff main -- packages/crawler/tests/composition/test_crawler_composition_wiring.py` empty at block 80's tip, its tests passing (2026-12-06) |
+| The crawl as the wiring tests drive it | `git diff main -- packages/crawler/tests/composition/test_crawler_composition_wiring.py` empty at block 90's tip, its tests passing (2026-12-06) |
 | The order the resources open and close in | the statement, read in review |
-| A deadline cutting a logout amuled never answers | `test_crawler_composition_wiring.py::test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_answers` |
+| A deadline cutting a logout amuled never answers | `test_crawler_composition_wiring.py::test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_answers`; the databases' close on that path, `test_crawler_composition_closing_database.py` and the statement's shape |
 | The loop watchdog's exit | `test_faulthandler_exit_timer.py::test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack` |
 | Docker's grace | `test_crawler_composition_stop_grace.py`, unchanged |
 | The clean stop's lines | `test_crawler_composition_clean_stop.py::test_a_clean_stop_writes_its_three_lines_on_stderr_in_order`; the first line, `test_posix_process.py`; the deadline's, `test_argparse_command_line.py` |
 
 ## The lot's counts
 
-- **Fix-backs, cascaded rebases and re-triggered runs: none so far** beyond the insertion of block 25 (the lead's
-  notes, at block 80's pull request).
-- **The stack re-initialised locally twice to insert block 25**: `gh stack unstack --local`, then `gh stack init` of
-  every branch; `gh stack submit` then appended the new pull requests to the GitHub stack (#893) with no GitHub
-  unstack needed. The lead rebased block 30 onto block 25, cleanly, the clean stop's test file being byte-identical.
+- **Fix-backs: none. Cascaded rebases: none. Runs re-triggered: none**, over the 9 blocks pushed: one `PR` run per pull
+  request, green at its first push (`gh run list --branch <head>`, one run each): #891 `47642122203`, #892
+  `47643611379`, #894 `47657610584`, #895 `47658532805`, #896 `47662103719`, #897 `47663306873`, #898 `47664777067`,
+  #899 `47665941261`, #900 `47668888068`. No body called unreadable so far (the operator has not read the stack yet).
+- **Block 25's insertion**: the stack re-initialised locally twice (`gh stack unstack --local`, then `gh stack init`
+  of every branch); `gh stack submit` appended the new pull requests to the GitHub stack (#893) with no GitHub unstack
+  needed, and re-triggered no run. The lead rebased block 30 onto block 25, cleanly, the clean stop's test file being
+  byte-identical.
+- **The lead re-woke two teammates** whose background Docker run had ended without waking them (blocks 30 and 40).
 - **The spec's review**: pass 3 found the clean stop test flaky (12 failures in 20 runs on block 20's tree: the
   amuleapi fake server handled a search's `POST` cut by the shutdown as an empty body) and the stop's first line false
   on `main` ("finishing in-flight searches" while the supervisor cancels every work), a class 2 defect the operator
   chose to fix in block 25.
 - **The operator's choices**: the spec (2026-12-05); block 25 inserted rather than the backoff's move deferred, and the
   first line reworded there (2026-12-06).
-- **Runs**: to be listed by the closing block (`gh run list --commit` at each tip).
 
 ## For lot 7 (the operator pages)
 
@@ -226,11 +265,14 @@ Each block's report lists every red step with its failure line, in its pull requ
   `NamedTuple` in tests too (40); `ed2k` paused is unpaused in a `finally` (40).
 - **The clean stop's flake rate varies between samples** (12 and 10 in 20, then 3 in 20 and 11 in 40): a short sample
   on an unfixed fake can pass (25).
-- **`exit_after` leaves a flag `cancel()` does not clear**: the beats of a loop context still open would no longer
-  push the timer; the lifecycle's loop context always closes inside the bound, before its cancel (20).
+- **`exit_after` leaves a flag `cancel()` does not clear** (20): the beats of a loop context still open would no
+  longer push the timer; the lifecycle's loop context always closes inside the bound, before its cancel. Block 85's.
 - **The local hook refuses a shell command holding a long dash**, a grep pattern included (30).
-- **`FakeHangingNotifier` and `FakeNotifier(hanging=...)` now both hang a send** (80): the first could go, its one
-  user (`test_notification_sender.py`) taking the second.
+- **Serena's `rename_symbol` reaches no keyword argument and no name in a docstring or a comment** (90, before the
+  margin's renames went to block 85): a parameter is no symbol, `close_margin_seconds` refused as one;
+  `CLOSE_TIMEOUT_SECONDS`, renamed, stayed in two docstrings and a comment. `git grep -w` lists them.
+- **A dated warning outlives its cause**: `testing.md` held the completion test failing under Docker Desktop
+  (measured 2026-09-22 and 2026-10-11), when blocks 10, 30, 40, 80 and 90 ran it green there (90).
 
 ## Not validated
 
@@ -238,15 +280,17 @@ Each block's report lists every red step with its failure line, in its pull requ
   resource; block 10 ran `api_integration`, `download_integration` and `orchestration_integration` against a
   throwaway amuled.
 - **`compose_integration` under Docker Desktop at each block**: blocks 10, 30, 40 and 80 ran it locally (18, 18, 21
-  and 21 passed, the completion test included; block 80's in 4 min 46 s at `1771912a`, 2026-12-06); blocks 20, 25,
-  50, 60 and 70 left it to CI.
-- **The stops' timings on CI's runners** (40).
+  and 21 passed, the completion test included; block 80's in 4 min 46 s at `1771912a`), block 90 at `2748048b` (21
+  passed in 4 min 46 s, 2026-12-06), before its own changes; blocks 20, 25, 50, 60, 70 and 90's tip left it to CI.
+  Validated on CI's runners: every pull request's run passed `build-and-verify (amd64)` and `(arm64)`, which run the
+  suite, the three stops included from #896 on (20 passed, 1 skipped, read in #896's run `47662103719` and #900's
+  `47668888068`).
 - **The last resort's exit on a running node**, beyond the subprocess tests and block 40's red checks by hand.
 
 ## `BACKLOG.md`
 
-To be reconciled by the closing block. The spec names no adjacent item this lot closes; lot 7's entry is to tell the
-last resort's exit.
+Reconciled by block 90: the lot shipped no entry of `BACKLOG.md`, and no finding left one to add. Lot 7's operator
+pages are to tell the last resort's exit (the section above, and the spec's adjacent items).
 
 ## Friction
 
@@ -254,9 +298,12 @@ last resort's exit.
   correction and two review passes.
 - **Serena's index**, stale after edits made outside it, in every block that deleted a symbol.
 - **Background waits** that did not wake their teammate (30, 40).
+- **The closing block**: estimated at 50 lines, measured 408 once 8 of the review's 11 findings were fixed; the test
+  builders' merge alone took 330 (its four modules).
 
 ## Next step
 
-The holistic review over `git diff origin/main...origin/refactor/every-work-in-supervised-works`, then the closing
-block (90). Then the operator reads and merges the stack, rebased onto `main` if it moved. The lot changes what the
-image ships; a release is the operator's decision, v5 planned after lots 5 to 7. Then lot 5, the webui.
+Block 85, once its spec correction is reviewed and approved, then this block rebased onto it. Then the operator reads
+the stack and merges it with `gh stack merge --rebase`, the lead first rebasing it onto `main` if it moved. The lot
+changes what the image ships; a release is the operator's decision, v5 planned after lots 5 to 7. Then lot 5, the
+webui.
