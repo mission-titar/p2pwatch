@@ -924,7 +924,7 @@ que le journal.
 ### 10.3 Les bugs d'un `Work`, la webui relancée
 
 La composition construit chaque `Work` une fois et les donne tous au `Supervisor`, dans sa liste :
-la surveillance de la webui d'abord, puis les `Work` sur le client aMule (`AmuleClientWorks.over`),
+la surveillance de la webui d'abord, puis les `Work` sur le client aMule (`supervised_works`),
 puis le travail du notifieur de chaque service (`composition/notification_sending.py`). Un bug
 n'est pas une panne : c'est notre code qui l'a, jamais une partie, et aucune ligne ne dit qu'un
 canal a des bugs. Le `Supervisor` juge chaque `Work` sur ses propres tours, comptés dans sa tâche
@@ -996,7 +996,7 @@ sains n'alertent pas.
 
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
-| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/amule_client_works.py` (`AmuleClientWorks`, les `Work` sur le client aMule ; `DownloadSteps`, les étapes de téléchargement construites une fois), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf), `composition/notification_sending.py` (`notification_sending`, le travail du notifieur de chaque service) |
+| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/supervised_works.py` (`supervised_works`, les `Work` sur le client aMule), `composition/amule_client_works.py` (`DownloadSteps`, les étapes de téléchargement construites une fois), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf), `composition/notification_sending.py` (`notification_sending`, le travail du notifieur de chaque service) |
 | Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
 | Les `Work` | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un `Work`, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un `Work`), `download_cycle.py` (`DownloadCycle`, un `Work`, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un `Work`), `webui_thread_watch.py` (`WebuiThreadWatch`, un `Work`), `stall_watch.py` (`StallWatch`, un `Work`), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |

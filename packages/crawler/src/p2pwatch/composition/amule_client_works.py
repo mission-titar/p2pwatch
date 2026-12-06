@@ -1,5 +1,5 @@
-"""The works over the node's aMule client, such as its status reading and its searches, over its
-parts, such as the health of each channel."""
+"""Download and source tracking over the node's aMule client, from the download steps a node
+builds once."""
 
 import sqlite3
 from collections.abc import Sequence
@@ -19,41 +19,22 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
 from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
 from p2pwatch.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
-from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
-from p2pwatch.application.steps.backoff_registry import BackoffRegistry
-from p2pwatch.application.steps.backoff_saver import BackoffSaver
-from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.download_cycle import DownloadCycle
 from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.function_progress import FunctionProgress
-from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
-from p2pwatch.application.steps.search_worker import SearchWorker
 from p2pwatch.application.steps.source_watcher import SourceWatcher
-from p2pwatch.application.steps.stall_watch import StallWatch
-from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.work import SupervisedWork
-from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
-from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
+from p2pwatch.domain.crawler_config import DownloadConfig
 from p2pwatch.domain.download.disk_space import download_disk_dependency
-from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
+from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.models import TargetSegment
-from p2pwatch.domain.status_reading import channel_dependency, client_dependency
-from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
-
-
-def works_in_start_order[W](
-    *, status_watcher: W, tracking: Sequence[W], searches: Sequence[W]
-) -> list[W]:
-    """The works in the order the supervisor starts them: the status reading, then download and
-    source tracking where configured, then the searches, which send their requests last."""
-    return [status_watcher, *tracking, *searches]
 
 
 class DownloadSteps:
@@ -174,130 +155,3 @@ class DownloadSteps:
             SupervisedWork(work=download_cycle, time_limit=time_limit),
             SupervisedWork(work=source_watcher, time_limit=time_limit),
         )
-
-
-class AmuleClientWorks:
-    """Builds every work over one aMule client, such as its status reading and its searches, on
-    its parts, which the status reading and the searches of one channel share."""
-
-    def __init__(
-        self,
-        *,
-        client_name: ClientName,
-        channels: Sequence[Channel],
-        keywords: Sequence[str],
-        download_steps: DownloadSteps | None,
-        backoff: BackoffRegistry,
-        backoff_saver: BackoffSaver,
-        cataloguer: Cataloguer,
-        status_reading_writer: StatusReadingWriter,
-        node_health: NodeHealth,
-        dispatch: EventDispatch,
-        wall_clock: WallClock,
-        monotonic_clock: MonotonicClock,
-        time_limits: AmuleWorkTimeLimits,
-        health: HealthConfig,
-        node_id: NodeId,
-    ) -> None:
-        self._client_name = client_name
-        self._health = health
-        self._keywords = keywords
-        self._download_steps = download_steps  # None: the node downloads nothing
-        self._backoff = backoff
-        self._backoff_saver = backoff_saver
-        self._cataloguer = cataloguer
-        self._status_reading_writer = status_reading_writer
-        self._node_health = node_health
-        self._dispatch = dispatch
-        self._wall_clock = wall_clock
-        self._monotonic_clock = monotonic_clock
-        self._time_limits = time_limits
-        self._client_dependency = client_dependency(
-            client_name, status_interval=health.client_status_interval, node_id=node_id
-        )
-        # Each channel's readings and the refusals of its searches are recorded on one part.
-        self._channel_dependencies = {
-            channel: channel_dependency(
-                client_name=client_name,
-                channel=channel,
-                status_interval=health.client_status_interval,
-                node_id=node_id,
-            )
-            for channel in channels
-        }
-        self._node_id = node_id
-        crawl = [WatchedCrawl(client_name=client_name, channel=channel) for channel in channels]
-        downloads = [] if download_steps is None else [WatchedDownloads(client_name=client_name)]
-        self._watched: tuple[WatchedFunction, ...] = (*crawl, *downloads)
-        self._function_progress = FunctionProgress(monotonic_clock=monotonic_clock)
-
-    def over(self, client: AmuleApiClient) -> list[SupervisedWork]:
-        """Every work over ``client``, in the order the supervisor starts them, the stall watch
-        last: it sends no request."""
-        download_steps = self._download_steps
-        status_watcher = StatusWatcher(
-            client_name=self._client_name,
-            client=client,
-            wall_clock=self._wall_clock,
-            monotonic_clock=self._monotonic_clock,
-            dispatch=self._dispatch,
-            status_reading_writer=self._status_reading_writer,
-            node_health=self._node_health,
-            client_dependency=self._client_dependency,
-            channel_dependencies=self._channel_dependencies,
-            status_interval=self._health.client_status_interval,
-        )
-        search_worker = SearchWorker(
-            client_name=self._client_name,
-            client=client,
-            backoff=self._backoff,
-            cataloguer=self._cataloguer,
-            dispatch=self._dispatch,
-            logger=StdlibLogger(SearchWorker.__module__),
-        )
-        stall_watch = StallWatch(
-            client_name=self._client_name,
-            watched=self._watched,
-            function_progress=self._function_progress,
-            node_health=self._node_health,
-            monotonic_clock=self._monotonic_clock,
-            node_id=self._node_id,
-            look_interval=self._health.client_status_interval,
-            no_progress_alert_after=self._health.no_progress_alert_after,
-        )
-        works = works_in_start_order(
-            status_watcher=SupervisedWork(
-                work=status_watcher, time_limit=self._time_limits.of_status_reading()
-            ),
-            tracking=(
-                ()
-                if download_steps is None
-                else download_steps.works_over(
-                    client,
-                    time_limit=self._time_limits.of_tracking(),
-                    function_progress=self._function_progress,
-                )
-            ),
-            searches=[
-                SupervisedWork(
-                    work=KeywordSearch(
-                        keyword=keyword,
-                        channel=channel,
-                        search_worker=search_worker,
-                        backoff_saver=self._backoff_saver,
-                        monotonic_clock=self._monotonic_clock,
-                        node_health=self._node_health,
-                        channel_dependency=self._channel_dependencies[channel],
-                        function_progress=self._function_progress,
-                    ),
-                    time_limit=self._time_limits.of_search(keyword, channel=channel),
-                )
-                for channel in search_worker.channels
-                for keyword in map(Keyword, self._keywords)
-            ],
-        )
-        # Its turn awaits nothing: the margin alone.
-        return [
-            *works,
-            SupervisedWork(work=stall_watch, time_limit=TIME_LIMIT_MARGIN),
-        ]
