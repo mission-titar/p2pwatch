@@ -1043,13 +1043,14 @@ le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, su
 `FaulthandlerExitTimer` en tient le dernier recours de l'arrêt. Dès que l'arrêt est décidé, à sa
 demande par un signal ou le redémarrage de la webui (`RequestShutdown`), ou quand le run finit sur
 une erreur, à la sortie du dernier élément de son `async with`, le minuteur est réglé une dernière
-fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, et les battements ne
-le repoussent plus. Quand le `Supervisor` voit l'arrêt demandé, il arme le délai d'arrêt, et la
-sortie de la borne de l'arrêt annule le minuteur une fois tout fermé. Ce qui retient encore le
-processus, une fermeture synchrone comprise, que le délai ne coupe pas, le termine alors en 1, la
-pile de chaque thread sur stderr ; la sortie du processus ferme les bases. Le délai livré, 10 s,
-laisse 15 s de la grâce de Docker, 30 s ; au plus long que la configuration accepte, 25 s, le kill
-de Docker peut venir le premier, sans les piles.
+fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, les battements ne le
+repoussent plus, et seule la fin du processus l'annule, celles d'`asyncio` et de l'interpréteur
+comprises. Quand le `Supervisor` voit l'arrêt demandé, il arme le délai d'arrêt. Ce qui retient
+encore le processus et que le délai ne coupe pas, une fermeture synchrone, une seconde fermeture
+après la coupure ou un thread que la sortie de l'interpréteur attend, tel un envoi d'apprise, le
+termine alors en 1, la pile de chaque thread sur stderr ; la sortie du processus ferme les bases.
+Le délai livré, 10 s, laisse 15 s de la grâce de Docker, 30 s ; au plus long que la configuration
+accepte, 25 s, le kill de Docker peut venir le premier, sans les piles.
 
 **Un service qui sort sans que s6 l'ait demandé arrête le conteneur.** Le `finish` de chaque
 service (`packages/amule/docker/services.d/<service>/finish`) journalise sa sortie

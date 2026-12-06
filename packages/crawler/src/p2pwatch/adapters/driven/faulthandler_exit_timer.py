@@ -65,7 +65,7 @@ class FaulthandlerExitTimer(LoopWatchdog, LastResortExit):
     def exit_after(self, delay: timedelta) -> None:
         """Exits the process with every thread's stack once ``delay`` has passed since the first
         call, whatever holds it: a later call, the loop's beats and its context's exit no longer
-        move the timer."""
+        move the timer, which only the process's end cancels."""
         if self._exit_end is not None:
             return
         self._exit_end = self._monotonic_clock.now() + delay
@@ -78,7 +78,3 @@ class FaulthandlerExitTimer(LoopWatchdog, LastResortExit):
         if exit_end is not None:
             remaining = exit_end - self._monotonic_clock.now()
             self._dump_traceback_later(remaining.total_seconds(), exit=True)
-
-    def cancel(self) -> None:
-        """The exit ``exit_after`` set no longer comes."""
-        self._cancel_dump_traceback_later()
