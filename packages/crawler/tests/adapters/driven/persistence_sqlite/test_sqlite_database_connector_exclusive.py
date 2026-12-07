@@ -1,7 +1,8 @@
 """An exclusive opening: the database held from its first access until the connection closes."""
 
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -9,37 +10,34 @@ import pytest
 
 from p2pwatch.domain.held_database_error import HeldDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    catalog_scope,
     database_connector,
     database_connector_held_at_reopen,
-    open_catalog,
-    open_reader,
+    reader_scope,
 )
 
 _CATALOG_VERSION = database_connector().catalog_version()
 
 
 class _HolderOpening(Protocol):
-    def __call__(self, path: Path, /) -> sqlite3.Connection: ...
+    def __call__(self, path: Path, /) -> AbstractContextManager[sqlite3.Connection]: ...
 
 
-def _idle_reader(path: Path) -> sqlite3.Connection:
-    reader = open_reader(path)
-    try:
+@contextmanager
+def _idle_reader(path: Path) -> Iterator[sqlite3.Connection]:
+    with reader_scope(path) as reader:
         reader.execute("SELECT count(*) FROM sqlite_schema").fetchone()
-    except sqlite3.Error:
-        reader.close()
-        raise
-    return reader
+        yield reader
 
 
-def _idle_writer_at_5(path: Path) -> sqlite3.Connection:
-    return open_catalog_at(path, version=5)
+def _idle_writer_at_5(path: Path) -> AbstractContextManager[sqlite3.Connection]:
+    return catalog_scope_at(path, version=5)
 
 
 def _version(path: Path) -> int:
-    with closing(open_reader(path)) as connection:
+    with reader_scope(path) as connection:
         (row,) = rows(connection, sql="PRAGMA user_version")
         version: int = row["user_version"]
         return version
@@ -52,9 +50,14 @@ def test_an_exclusive_opening_beside_another_connection_raises_held_database_err
     *, tmp_path: Path, open_holder: _HolderOpening
 ) -> None:
     path = tmp_path / "catalog.db"
-    open_catalog_at(path, version=5).close()
-    with closing(open_holder(path)), pytest.raises(HeldDatabaseError) as refusal:
-        database_connector().open_catalog(path, exclusive=True)
+    with catalog_scope_at(path, version=5):
+        pass
+    with (
+        open_holder(path),
+        pytest.raises(HeldDatabaseError) as refusal,
+        database_connector().catalog(path, exclusive=True),
+    ):
+        pass
 
     assert str(refusal.value) == f"{path} is held by another process"
     assert _version(path) == 5
@@ -68,22 +71,25 @@ def test_an_exclusive_opening_holds_the_database_until_it_closes(
     *, tmp_path: Path, version: int
 ) -> None:
     path = tmp_path / "catalog.db"
-    open_catalog_at(path, version=version).close()
+    with catalog_scope_at(path, version=version):
+        pass
 
     with (
-        closing(database_connector().open_catalog(path, exclusive=True)),
+        database_connector().catalog(path, exclusive=True),
         pytest.raises(sqlite3.OperationalError, match="database is locked"),
+        _idle_reader(path),
     ):
-        _idle_reader(path)
+        pass
 
     assert _version(path) == _CATALOG_VERSION
 
 
 def test_a_database_held_alone_opens_in_wal_once_closed(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
-    database_connector().open_catalog(path, exclusive=True).close()
+    with database_connector().catalog(path, exclusive=True):
+        pass
 
-    with closing(open_catalog(path)) as connection:
+    with catalog_scope(path) as connection:
         assert rows(connection, sql="PRAGMA journal_mode") == [{"journal_mode": "wal"}]
 
 
@@ -91,20 +97,20 @@ def test_a_reopen_that_finds_the_database_held_raises_it_migrated_its_copy_kept(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "catalog.db"
-    open_catalog_at(path, version=5).close()
+    with catalog_scope_at(path, version=5):
+        pass
     holders: list[sqlite3.Connection] = []
-    connector = database_connector_held_at_reopen(path, holders=holders)
-
-    try:
-        with pytest.raises(HeldDatabaseError, match="is held by another process"):
-            connector.open_catalog(path, exclusive=True)
-    finally:
-        for holder in holders:
-            holder.close()
+    with ExitStack() as scopes:
+        connector = database_connector_held_at_reopen(path, holders=holders, scopes=scopes)
+        with (
+            pytest.raises(HeldDatabaseError, match="is held by another process"),
+            connector.catalog(path, exclusive=True),
+        ):
+            pass
 
     assert len(holders) == 1
     assert _version(path) == _CATALOG_VERSION
-    with closing(open_reader(path)) as connection:
+    with reader_scope(path) as connection:
         assert rows(connection, sql="PRAGMA quick_check") == [{"quick_check": "ok"}]
     assert [file.name.rpartition(".")[0] for file in tmp_path.glob("*.pre-*")] == [
         "catalog.db.pre-0006"

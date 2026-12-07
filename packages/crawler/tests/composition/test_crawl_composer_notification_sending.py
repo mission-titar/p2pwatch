@@ -24,8 +24,8 @@ from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifie
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_local,
+    catalog_scope,
+    local_scope,
 )
 from tests.support.composition.crawl_composer import (
     NODE_ID,
@@ -49,10 +49,11 @@ _NOTIFY_RESULT = {
 
 @pytest.fixture
 def connections(tmp_path: Path) -> Iterator[tuple[sqlite3.Connection, sqlite3.Connection]]:
-    catalog, local = open_catalog(tmp_path / "catalog.db"), open_local(tmp_path / "local.db")
-    yield catalog, local
-    catalog.close()
-    local.close()
+    with (
+        catalog_scope(tmp_path / "catalog.db") as catalog,
+        local_scope(tmp_path / "local.db") as local,
+    ):
+        yield catalog, local
 
 
 class _Node:

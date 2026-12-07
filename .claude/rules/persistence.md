@@ -8,4 +8,5 @@ paths:
 
 - Every row is read by column name through `NamedRow`, which refuses a read by index or by unpacking; the SQL console alone keeps positional rows, on a cursor of its own.
 - `SqliteDatabaseConnector` opens every connection, the readers' included, and alone sets their row factory.
+- It opens every connection as a scope, entered by `with` or `async with`, whose exit closes it: no other code closes one.
 - It migrates both databases, keeping a pre-migration copy beside a database before a migration marked `-- migration: copy-before`, and never deleting one: mark a migration that rewrites rows.

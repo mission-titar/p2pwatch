@@ -17,7 +17,7 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from tests.contracts.application.ports.driven.catalog_scan_reader_contract import (
     CatalogScanReaderContract,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import insert_file
 
 _HASH = "31d6cfe0d16ae931b73c59d7e0c089c0"
@@ -40,9 +40,8 @@ def _reported_file(*, filename: str) -> ReportedFile:
 
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    yield catalog
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        yield catalog
 
 
 @pytest.fixture

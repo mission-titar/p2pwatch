@@ -2,7 +2,7 @@ id: no-sqlite-connect
 language: python
 severity: error
 message: Only `SqliteDatabaseConnector` opens an SQLite connection, so every connection reads its rows by column name.
-note: "Receive a connection the connector opened, or its `open_reader`."
+note: "Receive a connection the connector opened, or its `reader`."
 files: ["packages/*/src/**/*.py"]
 ignores: ["packages/crawler/src/p2pwatch/adapters/driven/persistence_sqlite/sqlite_database_connector.py"]
 rule:

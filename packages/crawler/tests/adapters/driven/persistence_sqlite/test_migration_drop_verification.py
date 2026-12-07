@@ -20,8 +20,8 @@ from p2pwatch.domain.download.states import DownloadState
 from p2pwatch.domain.file_key import FileKey, Network
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_local,
+    catalog_scope,
+    local_scope,
 )
 
 _LOCAL_MIGRATIONS = (
@@ -51,9 +51,8 @@ def _write_legacy_local_db(path: Path) -> None:
 
 @pytest.fixture
 def catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_catalog(tmp_path / "catalog.db")
-    yield connection
-    connection.close()
+    with catalog_scope(tmp_path / "catalog.db") as connection:
+        yield connection
 
 
 def test_catalog_drops_the_file_verifications_table(catalog: sqlite3.Connection) -> None:
@@ -69,14 +68,11 @@ def test_catalog_drops_the_file_verifications_index(catalog: sqlite3.Connection)
 
 
 def test_local_drops_the_verification_tasks_table(tmp_path: Path) -> None:
-    connection = open_local(tmp_path / "local.db")
-    try:
+    with local_scope(tmp_path / "local.db") as connection:
         assert "verification_tasks" not in _names(connection, kind="table")
         assert not {
             name for name in _names(connection, kind="index") if "verification_tasks" in name
         }
-    finally:
-        connection.close()
 
 
 def test_local_rewrites_a_legacy_quarantined_download_as_completed(tmp_path: Path) -> None:
@@ -90,11 +86,8 @@ def test_local_rewrites_a_legacy_quarantined_download_as_completed(tmp_path: Pat
     )
     legacy.close()
 
-    connection = open_local(path)
-    try:
+    with local_scope(path) as connection:
         tracked_download_store = SqliteTrackedDownloadStore(connection)
         assert tracked_download_store.read_tracked_states() == {
             FileKey(network=Network.ED2K, native_id="a1" * 16): DownloadState.COMPLETED
         }
-    finally:
-        connection.close()

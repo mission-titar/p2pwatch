@@ -25,10 +25,10 @@ from p2pwatch.domain.observability.notification_service import Audience, Notific
 from p2pwatch.domain.store_error import StoreError
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_local,
+    catalog_scope,
+    local_scope,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     pre_migration_copies,
@@ -79,16 +79,14 @@ def _composer(
 
 @pytest.fixture
 def catalog_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_catalog(tmp_path / "catalog.db")
-    yield connection
-    connection.close()
+    with catalog_scope(tmp_path / "catalog.db") as connection:
+        yield connection
 
 
 @pytest.fixture
 def local_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_local(tmp_path / "local.db")
-    yield connection
-    connection.close()
+    with local_scope(tmp_path / "local.db") as connection:
+        yield connection
 
 
 def _request_the_shutdown(composer: ProcessComposer) -> None:
@@ -132,16 +130,21 @@ async def test_a_sigterm_to_the_entered_process_interrupts_an_opening_of_the_con
     async with composer.posix_process:
         assert signal.getsignal(signal.SIGTERM) is not default_sigterm  # else pytest would die
         signal.raise_signal(signal.SIGTERM)
-        with pytest.raises(OpeningInterruptedError):
-            composer.connector.open_catalog(tmp_path / "catalog.db")
+        with (
+            pytest.raises(OpeningInterruptedError),
+            composer.connector.catalog(tmp_path / "catalog.db"),
+        ):
+            pass
 
 
 @pytest.mark.asyncio
 async def test_the_connector_copies_an_older_catalog_before_its_migrations(tmp_path: Path) -> None:
-    open_catalog_at(tmp_path / "catalog.db", version=5).close()
+    with catalog_scope_at(tmp_path / "catalog.db", version=5):
+        pass
     composer = _composer(tmp_path, loop=asyncio.get_running_loop())
 
-    composer.connector.open_catalog(tmp_path / "catalog.db").close()
+    with composer.connector.catalog(tmp_path / "catalog.db"):
+        pass
 
     assert [prefix for prefix, _ in pre_migration_copies(tmp_path)] == ["catalog.db.pre-0006"]
 

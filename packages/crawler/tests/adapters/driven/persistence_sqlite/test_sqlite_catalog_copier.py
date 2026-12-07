@@ -7,7 +7,6 @@ and assert content + cardinality + reassigned ``id`` + idempotence.
 import hashlib
 import shutil
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -28,16 +27,16 @@ from tests.support.adapters.driven.persistence_sqlite.helpers import (
     variant_ids,
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    catalog_scope,
     database_connector,
-    open_catalog,
-    open_reader,
+    reader_scope,
 )
 from tests.support.catalog_rows import insert_file
 
 # The current catalog schema version = the last catalog migration's number.
-# open_catalog stamps the output to it; the guard rejects any source that is not at it.
+# The connector's catalog stamps the output to it; the guard rejects any source that is not at it.
 _CURRENT_SCHEMA_VERSION = 15
 _T1 = "2026-06-11T12:00:00.000000+00:00"
 _T2 = "2026-06-11T13:00:00.000000+00:00"
@@ -312,14 +311,11 @@ def test_t15_append_only_triggers_present_on_output(tmp_path: Path) -> None:
     destination = tmp_path / "out.db"
     _copy_catalogs(destination, source_catalogs=[src])
 
-    connection = open_catalog(destination)
-    try:
+    with catalog_scope(destination) as connection:
         with pytest.raises(sqlite3.IntegrityError, match="files is append-only"):
             connection.execute("UPDATE files SET size_bytes = 2")
         with pytest.raises(sqlite3.IntegrityError, match="files is append-only"):
             connection.execute("DELETE FROM files")
-    finally:
-        connection.close()
 
 
 def test_t16_merger_wraps_source_copy_in_a_transaction(tmp_path: Path) -> None:
@@ -329,7 +325,7 @@ def test_t16_merger_wraps_source_copy_in_a_transaction(tmp_path: Path) -> None:
     second = make_catalog(tmp_path / "second.db", content=_full_catalog("b", node_id="node-b"))
     destination = tmp_path / "out.db"
     _copy_catalogs(destination, source_catalogs=[good])
-    with closing(open_catalog(destination)) as connection:
+    with catalog_scope(destination) as connection:
         connection.execute(
             "CREATE TRIGGER refuse_decisions BEFORE INSERT ON match_decisions"
             " BEGIN SELECT RAISE(ABORT, 'decisions refused'); END"
@@ -398,7 +394,7 @@ def test_rejects_source_with_older_schema_version(tmp_path: Path) -> None:
 
 def test_rejects_source_with_newer_schema_version(tmp_path: Path) -> None:
     # Strict equality: a NEWER source (a future 0004 schema the code does not know) is
-    # refused too, consistent with open_catalog refusing a DB newer than the code.
+    # refused too, consistent with the connector's catalog refusing a DB newer than the code.
     src = make_catalog(tmp_path / "new.db", content=_full_catalog("a", node_id="node-a"))
     stamp_user_version(src, version=_CURRENT_SCHEMA_VERSION + 1)
     destination = tmp_path / "out.db"
@@ -455,7 +451,8 @@ def test_an_output_short_of_space_for_its_copy_raises_the_refusal_in_gigabytes(
 ) -> None:
     src = make_catalog(tmp_path / "a.db", content=_full_catalog("a", node_id="node-a"))
     destination = tmp_path / "out.db"
-    open_catalog_at(destination, version=5).close()
+    with catalog_scope_at(destination, version=5):
+        pass
     copier = SqliteCatalogCopier(database_connector(free_bytes=FakeFreeBytes(0).free_bytes))
 
     with pytest.raises(CatalogCopyError) as refusal:
@@ -466,7 +463,7 @@ def test_an_output_short_of_space_for_its_copy_raises_the_refusal_in_gigabytes(
         f"cannot open output {destination}: pre-migration copy of {destination}: "
     )
     assert line.endswith(f" GB needed in {tmp_path}, 0.0 GB free, 0.1 GB to free; nothing written")
-    with closing(open_reader(destination)) as connection:
+    with reader_scope(destination) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 5}]
 
 
@@ -475,7 +472,7 @@ def test_an_output_another_connection_holds_is_refused_unchanged(tmp_path: Path)
     destination = make_catalog(tmp_path / "out.db", content=_full_catalog("b", node_id="node-b"))
     before = [rows_without_id(destination, table=table) for table in _ALL_TABLES]
 
-    with closing(open_catalog(destination)), pytest.raises(CatalogCopyError) as refusal:
+    with catalog_scope(destination), pytest.raises(CatalogCopyError) as refusal:
         _copy_catalogs(destination, source_catalogs=[src])
 
     assert str(refusal.value) == (
@@ -489,7 +486,7 @@ def test_a_source_another_connection_holds_merges(tmp_path: Path) -> None:
     src = make_catalog(tmp_path / "a.db", content=_full_catalog("a", node_id="node-a"))
     destination = tmp_path / "out.db"
 
-    with closing(open_catalog(src)):
+    with catalog_scope(src):
         _copy_catalogs(destination, source_catalogs=[src])
 
     for table in _ALL_TABLES:
@@ -549,13 +546,13 @@ _ROWS_THE_SCHEMA_REFUSES = [
 
 
 def _with_a_row_the_schema_refuses(catalog: Path, *, sql: str) -> None:
-    with closing(open_catalog(catalog)) as connection:
+    with catalog_scope(catalog) as connection:
         connection.execute("PRAGMA ignore_check_constraints = ON")
         connection.execute(sql)
 
 
 def _digest(catalog: Path) -> bytes:
-    with closing(open_reader(catalog)) as reader:
+    with reader_scope(catalog) as reader:
         return database_digest(reader)
 
 
@@ -623,7 +620,7 @@ def test_a_source_holding_a_pending_wal_merges_and_keeps_its_bytes(tmp_path: Pat
     # A copy of a running node's catalog: its rows still wait in its -wal.
     live = tmp_path / "live.db"
     source = tmp_path / "source.db"
-    with closing(open_catalog(live)) as connection:
+    with catalog_scope(live) as connection:
         connection.execute("PRAGMA wal_autocheckpoint = 0")
         insert_file(connection, native_id=HASH_A)
         for suffix in ("", "-wal"):
@@ -674,7 +671,7 @@ _TEXTS_IN_AN_INTEGER_COLUMN = [
 def _with_a_text_in_an_integer_column(catalog: Path, *, table: str, column: str, sql: str) -> None:
     """Recreates ``table`` without ``STRICT``, its rows kept, then writes ``sql``'s row, whose
     ``column`` holds the text ``'abc'``."""
-    with closing(open_catalog(catalog)) as connection:
+    with catalog_scope(catalog) as connection:
         [schema] = rows(
             connection, sql="SELECT sql FROM sqlite_schema WHERE name = ?", parameters=(table,)
         )

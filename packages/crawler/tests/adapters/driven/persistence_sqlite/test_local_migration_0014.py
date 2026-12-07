@@ -1,15 +1,15 @@
 """Local 0014 rebuilds ``downloads`` STRICT, its four stamps as micros, without ``size_bytes``."""
 
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import ConnectionScope
 from p2pwatch.domain.file_key import FileKey, Network
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import local_scope_at
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import local_scope
 
 _A = FileKey(network=Network.ED2K, native_id="a" * 32)
 _B = FileKey(network=Network.ED2K, native_id="b" * 32)
@@ -20,36 +20,34 @@ _INSERT_V13_DOWNLOAD = (
 )
 
 
-def _migrated(tmp_path: Path) -> sqlite3.Connection:
+def _migrated(tmp_path: Path) -> ConnectionScope:
     """A local.db at 14 from one at 13 holding a completed download and a fresh one."""
     path = tmp_path / "local.db"
-    connection = open_local_at(path, version=13)
-    connection.execute(
-        _INSERT_V13_DOWNLOAD,
-        (
-            _A.file_id,
-            _A.native_id,
-            "completed",
-            "2026-06-11T12:00:00.123456+00:00",
-            "2026-06-12T12:00:00+00:00",
-            "2026-06-11T13:00:00.000001+00:00",
-            40,
-            "2026-06-11T12:30:00+02:00",
-            None,
-            "error",
-        ),
-    )
-    connection.execute(
-        _INSERT_V13_DOWNLOAD,
-        (_B.file_id, _B.native_id, "queued", "2026-06-11T12:00:00+00:00", *[None] * 6),
-    )
-    connection.close()
-    return open_local_at(path, version=14)
+    with local_scope_at(path, version=13) as connection:
+        connection.execute(
+            _INSERT_V13_DOWNLOAD,
+            (
+                _A.file_id,
+                _A.native_id,
+                "completed",
+                "2026-06-11T12:00:00.123456+00:00",
+                "2026-06-12T12:00:00+00:00",
+                "2026-06-11T13:00:00.000001+00:00",
+                40,
+                "2026-06-11T12:30:00+02:00",
+                None,
+                "error",
+            ),
+        )
+        connection.execute(
+            _INSERT_V13_DOWNLOAD,
+            (_B.file_id, _B.native_id, "queued", "2026-06-11T12:00:00+00:00", *[None] * 6),
+        )
+    return local_scope_at(path, version=14)
 
 
 def test_0014_converts_each_download_stamp_to_micros_and_keeps_a_null(tmp_path: Path) -> None:
-    connection = _migrated(tmp_path)
-    try:
+    with _migrated(tmp_path) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 14}]
         completed = {
             "file_id": _A.file_id,
@@ -81,13 +79,10 @@ def test_0014_converts_each_download_stamp_to_micros_and_keeps_a_null(tmp_path: 
             queued,
         ]
         assert rows(connection, sql="PRAGMA integrity_check") == [{"integrity_check": "ok"}]
-    finally:
-        connection.close()
 
 
 def test_0014_rebuilds_downloads_strict_with_its_stamps_typed(tmp_path: Path) -> None:
-    connection = _migrated(tmp_path)
-    try:
+    with _migrated(tmp_path) as connection:
         assert rows(
             connection, sql="SELECT strict FROM pragma_table_list WHERE name = 'downloads'"
         ) == [{"strict": 1}]
@@ -111,8 +106,6 @@ def test_0014_rebuilds_downloads_strict_with_its_stamps_typed(tmp_path: Path) ->
             connection.execute(
                 "UPDATE downloads SET completed_at_micros = '2026-06-12T12:00:00+00:00'"
             )
-    finally:
-        connection.close()
 
 
 def _download_columns(connection: sqlite3.Connection) -> set[str]:
@@ -120,19 +113,19 @@ def _download_columns(connection: sqlite3.Connection) -> set[str]:
 
 
 def test_a_created_local_db_has_no_size_bytes_on_its_downloads(tmp_path: Path) -> None:
-    with closing(open_local(tmp_path / "local.db")) as connection:
+    with local_scope(tmp_path / "local.db") as connection:
         assert "size_bytes" not in _download_columns(connection)
 
 
 def test_a_v4_local_db_migrated_keeps_its_downloads_without_their_size(tmp_path: Path) -> None:
     path = tmp_path / "local.db"
-    with closing(open_local_at(path, version=5)) as connection:
+    with local_scope_at(path, version=5) as connection:
         connection.execute(
             "INSERT INTO downloads (ed2k_hash, target_id, state, queued_at, size_bytes)"
             " VALUES (?, '062A', 'queued', '2026-06-11T12:00:00+00:00', 100)",
             (_A.native_id,),
         )
-    with closing(open_local(path)) as connection:
+    with local_scope(path) as connection:
         assert "size_bytes" not in _download_columns(connection)
         assert rows(connection, sql="SELECT native_id FROM downloads") == [
             {"native_id": _A.native_id}

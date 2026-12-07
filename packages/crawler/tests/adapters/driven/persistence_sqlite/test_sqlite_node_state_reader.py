@@ -2,7 +2,6 @@
 
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing
 from pathlib import Path
 from random import Random
 
@@ -24,8 +23,8 @@ from tests.contracts.application.ports.driven.node_state_reader_contract import 
     NodeStateReaderContract,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_local,
-    open_reader,
+    local_scope,
+    reader_scope,
 )
 from tests.support.domain.file_target_decision import draw_target_id
 from tests.support.domain.observation import draw_file
@@ -35,14 +34,13 @@ from tests.support.draws import draw_instant, draw_text
 
 @pytest.fixture
 def connection(local_db: Path) -> Iterator[sqlite3.Connection]:
-    local = open_local(local_db)
-    yield local
-    local.close()
+    with local_scope(local_db) as local:
+        yield local
 
 
 @pytest.fixture
 def read_connection(local_db: Path) -> Iterator[sqlite3.Connection]:
-    with closing(open_reader(local_db)) as read_connection:
+    with reader_scope(local_db) as read_connection:
         yield read_connection
 
 
@@ -65,7 +63,7 @@ class TestSqliteNodeStateReader(NodeStateReaderContract):
 
     @pytest.fixture
     def unreadable_reader(self, not_a_database: Path) -> Iterator[SqliteNodeStateReader]:
-        with closing(open_reader(not_a_database)) as read_connection:
+        with reader_scope(not_a_database) as read_connection:
             yield SqliteNodeStateReader(read_connection)
 
 

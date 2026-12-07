@@ -6,7 +6,7 @@ import ctypes
 import faulthandler
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
@@ -242,10 +242,9 @@ class ProcessComposer:
         """The webui's app on two read connections the entering thread opens, which alone may use
         them, both closed at the exit."""
         crawler_config = self._crawler_config
-        # closing() until the connector's openings are scopes of their own.
         with (
-            closing(self.connector.open_reader(Path(crawler_config.catalog_db_path))) as catalog,
-            closing(self.connector.open_reader(Path(crawler_config.local_db_path))) as local,
+            self.connector.reader(Path(crawler_config.catalog_db_path)) as catalog,
+            self.connector.reader(Path(crawler_config.local_db_path)) as local,
         ):
             yield ReadingComposer(
                 self._config,

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import local_scope_at
 
 _RENAME = re.compile(r"ALTER TABLE (\w+) RENAME COLUMN (\w+) TO (\w+)")
 
@@ -22,16 +22,14 @@ def _renamed(sql: str | None) -> str | None:
 
 def test_0013_renames_started_at_in_the_schema_and_keeps_every_value(tmp_path: Path) -> None:
     path = tmp_path / "local.db"
-    connection = open_local_at(path, version=12)
-    connection.execute(
-        "INSERT INTO backoff_states VALUES ('amule-1', 'kad', 2, 1781258400123456, 300.0)"
-    )
-    schema = _schema(connection)
-    backoff_states = rows(connection, sql="SELECT * FROM backoff_states")
-    connection.close()
+    with local_scope_at(path, version=12) as connection:
+        connection.execute(
+            "INSERT INTO backoff_states VALUES ('amule-1', 'kad', 2, 1781258400123456, 300.0)"
+        )
+        schema = _schema(connection)
+        backoff_states = rows(connection, sql="SELECT * FROM backoff_states")
 
-    connection = open_local_at(path, version=13)
-    try:
+    with local_scope_at(path, version=13) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 13}]
         assert _schema(connection) == [{**row, "sql": _renamed(row["sql"])} for row in schema]
         assert rows(connection, sql="SELECT * FROM backoff_states") == [
@@ -53,8 +51,6 @@ def test_0013_renames_started_at_in_the_schema_and_keeps_every_value(tmp_path: P
             )
             == []
         )
-    finally:
-        connection.close()
 
 
 def test_0013_holds_only_the_column_rename() -> None:

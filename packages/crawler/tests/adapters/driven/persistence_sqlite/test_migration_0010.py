@@ -10,9 +10,9 @@ import pytest
 from p2pwatch.domain.source import SourceRole
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
+    catalog_scope_at,
     insert_stage4_range,
     insert_stage4_variant,
-    open_catalog_at,
 )
 from tests.support.catalog_rows import file_id, insert_file, insert_source
 
@@ -30,11 +30,10 @@ _RANGE_COLUMNS = (
 
 @pytest.fixture
 def catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_catalog_at(tmp_path / "catalog.db", version=10)
-    insert_file(connection, native_id=_FILE)
-    insert_source(connection, user_hash=_USER)
-    yield connection
-    connection.close()
+    with catalog_scope_at(tmp_path / "catalog.db", version=10) as connection:
+        insert_file(connection, native_id=_FILE)
+        insert_source(connection, user_hash=_USER)
+        yield connection
 
 
 @pytest.fixture

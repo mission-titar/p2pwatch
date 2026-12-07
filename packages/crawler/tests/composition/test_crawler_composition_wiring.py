@@ -8,7 +8,6 @@ import re
 import signal
 import threading
 import warnings
-from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from importlib.metadata import version
@@ -48,13 +47,13 @@ from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
 from tests.fakes.fake_notification_sink import FakeNotificationSink
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
-    open_catalog_at,
-    open_local_at,
+    catalog_scope_at,
+    local_scope_at,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_local,
-    open_reader,
+    catalog_scope,
+    local_scope,
+    reader_scope,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     pre_migration_copies,
@@ -118,9 +117,8 @@ def _config(tmp_path: Path, **sections: object) -> dict[str, Any]:
 
 def _record_node_id(tmp_path: Path, *, node_id: NodeId) -> None:
     """``local.db`` holding ``node_id``, as a node started before."""
-    local = open_local(tmp_path / "local.db")
-    SqliteNodeIdStore(local).record_node_id(node_id, created_at=SystemWallClock().now())
-    local.close()
+    with local_scope(tmp_path / "local.db") as local:
+        SqliteNodeIdStore(local).record_node_id(node_id, created_at=SystemWallClock().now())
 
 
 def _write(path: Path, *, config: dict[str, Any]) -> Path:
@@ -277,10 +275,9 @@ async def test_full_mode_catalogues_queues_serves_the_webui_and_metrics_and_stop
     assert "🟢 node online (download on): alerts reset" in caplog.messages
     assert api.logins == 1  # one session per node: it searches, reads the status and downloads
     assert len(api.added_links) == 1 and _HASH in api.added_links[0].lower()
-    catalog = open_catalog(tmp_path / "catalog.db")
-    assert observation_node_ids(catalog) == {"wired-node"}
-    assert decision_node_ids(catalog) == {"wired-node"}
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        assert observation_node_ids(catalog) == {"wired-node"}
+        assert decision_node_ids(catalog) == {"wired-node"}
     assert (host, port != 8080) == ("127.0.0.1", True)
     assert metrics.status_code == 200
     assert metrics.headers["content-type"] == "text/plain; version=0.0.4; charset=utf-8"
@@ -313,16 +310,14 @@ def _has_read_the_sources_twice(api: FakeAmuleApi) -> bool:
 async def test_download_tracking_records_a_tracked_downloads_sources_under_the_nodes_id(
     tmp_path: Path,
 ) -> None:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    insert_file(catalog, native_id=_HASH)
-    catalog.close()
-    local = open_local(tmp_path / "local.db")
-    SqliteTrackedDownloadStore(local).record_queued(
-        FileKey(network=Network.ED2K, native_id=_HASH),
-        target_id=TargetId("062A"),
-        queued_at=SystemWallClock().now(),
-    )
-    local.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        insert_file(catalog, native_id=_HASH)
+    with local_scope(tmp_path / "local.db") as local:
+        SqliteTrackedDownloadStore(local).record_queued(
+            FileKey(network=Network.ED2K, native_id=_HASH),
+            target_id=TargetId("062A"),
+            queued_at=SystemWallClock().now(),
+        )
     download = {
         "enabled": True,
         "poll_interval_seconds": 0.05,
@@ -347,9 +342,8 @@ async def test_download_tracking_records_a_tracked_downloads_sources_under_the_n
         _send_sigterm(default_sigterm)
         await asyncio.wait_for(run, _WAIT_SECONDS)
 
-    catalog = open_catalog(tmp_path / "catalog.db")
-    assert source_variant_node_ids(catalog) == {"wired-node"}
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        assert source_variant_node_ids(catalog) == {"wired-node"}
 
 
 def _download_tracking_has_listed_twice(api: FakeAmuleApi) -> bool:
@@ -542,7 +536,7 @@ async def test_a_notification_a_stop_left_unsent_is_lost_once_the_node_starts_ag
         "node_id": "an-earlier-run",
     }
     # Left by a node of local.db's version 18, the last to keep its outbox there.
-    with closing(open_local_at(tmp_path / "local.db", version=18)) as local:
+    with local_scope_at(tmp_path / "local.db", version=18) as local:
         local.execute(
             "INSERT INTO pending_notifications"
             " VALUES (1, 'json', 'operations', 1, 'relayed_log_line', ?)",
@@ -588,7 +582,7 @@ async def test_a_node_whose_password_amuled_refuses_runs_alerts_and_logs_in_once
     assert alert in caplog.messages
     # Every work called amuled meanwhile, each refused at once: the next login waits a minute.
     assert [request.url.path for request in api.requests] == ["/api/v1/auth/login"]
-    with closing(open_local(tmp_path / "local.db")) as local:
+    with local_scope(tmp_path / "local.db") as local:
         assert SqliteNodeIdStore(local).read_node_id() is not None
 
 
@@ -793,15 +787,14 @@ def test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_an
 async def test_a_backoff_the_previous_run_saved_holds_the_ed2k_search(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    local = open_local(tmp_path / "local.db")
-    SqliteBackoffStateStore(local).set_backoff_states(
-        {
-            BackoffKey(client_name=ClientName("amuled"), channel=Channel("ed2k")): BackoffState(
-                attempts=1, started_at=SystemWallClock().now(), delay=timedelta(hours=1)
-            )
-        }
-    )
-    local.close()
+    with local_scope(tmp_path / "local.db") as local:
+        SqliteBackoffStateStore(local).set_backoff_states(
+            {
+                BackoffKey(client_name=ClientName("amuled"), channel=Channel("ed2k")): BackoffState(
+                    attempts=1, started_at=SystemWallClock().now(), delay=timedelta(hours=1)
+                )
+            }
+        )
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
     api = FakeAmuleApi()
     default_sigterm = signal.getsignal(signal.SIGTERM)
@@ -822,7 +815,7 @@ async def test_a_backoff_the_previous_run_saved_holds_the_ed2k_search(
 async def test_a_search_start_the_previous_run_wrote_holds_the_ed2k_search_and_kad_s_is_written(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with closing(open_local(tmp_path / "local.db")) as local:
+    with local_scope(tmp_path / "local.db") as local:
         SqliteSearchStartStore(local).set_latest_start(
             ClientName("amuled"),
             start=LatestSearchStart(
@@ -843,7 +836,7 @@ async def test_a_search_start_the_previous_run_wrote_holds_the_ed2k_search_and_k
         await asyncio.wait_for(run, _WAIT_SECONDS)
 
     assert _search_types(api) == ["kad"]
-    with closing(open_local(tmp_path / "local.db")) as local:
+    with local_scope(tmp_path / "local.db") as local:
         starts = SqliteSearchStartStore(local).read_latest_starts(ClientName("amuled"))
     assert sorted((start.channel, start.scope) for start in starts) == [
         ("ed2k", ""),
@@ -853,7 +846,7 @@ async def test_a_search_start_the_previous_run_wrote_holds_the_ed2k_search_and_k
 
 def _forget_the_search_starts(tmp_path: Path) -> None:
     """Each run must read a search within 10 s, where a start the run before wrote holds 60 s."""
-    with closing(open_local(tmp_path / "local.db")) as local:
+    with local_scope(tmp_path / "local.db") as local:
         local.execute("DELETE FROM latest_search_starts")
 
 
@@ -881,12 +874,11 @@ async def test_a_restart_on_the_same_policy_re_evaluates_the_catalogue_again(
 async def test_a_re_evaluation_logs_its_progress_under_its_module_s_name(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    for index in range(200):  # the composition's progress interval
-        native_id = f"{index:032x}"
-        insert_file(catalog, native_id=native_id)
-        insert_observation(catalog, native_id=native_id, filename=f"unrelated_{index}.avi")
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        for index in range(200):  # the composition's progress interval
+            native_id = f"{index:032x}"
+            insert_file(catalog, native_id=native_id)
+            insert_observation(catalog, native_id=native_id, filename=f"unrelated_{index}.avi")
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
     targets_path = tmp_path / "targets.yml"
     targets_path.write_text(_TARGET_062A, encoding="utf-8")
@@ -910,12 +902,11 @@ _STOPPED_PASS = re.compile(
 async def test_a_sigterm_during_a_re_evaluation_stops_its_pass_and_the_run_at_once(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    for index in range(400):  # twice the composition's progress interval
-        native_id = f"{index:032x}"
-        insert_file(catalog, native_id=native_id)
-        insert_observation(catalog, native_id=native_id, filename=f"unrelated_{index}.avi")
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        for index in range(400):  # twice the composition's progress interval
+            native_id = f"{index:032x}"
+            insert_file(catalog, native_id=native_id)
+            insert_observation(catalog, native_id=native_id, filename=f"unrelated_{index}.avi")
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
     # One target: the shipped ones cost about 45 ms a file under coverage.
     targets_path = tmp_path / "targets.yml"
@@ -955,7 +946,7 @@ async def test_a_sigterm_during_the_migrations_rolls_their_block_back_and_ends_t
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
 ) -> None:
     catalog_path = tmp_path / "catalog.db"
-    with closing(open_catalog_at(catalog_path, version=5)) as catalog:
+    with catalog_scope_at(catalog_path, version=5) as catalog:
         catalog.execute(_FILES_AT_5)
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
     api = FakeAmuleApi()
@@ -972,7 +963,7 @@ async def test_a_sigterm_during_the_migrations_rolls_their_block_back_and_ends_t
 
     interrupted = _INTERRUPTED_START.search(capsys.readouterr().err)
     assert interrupted is not None and interrupted.group(1) == str(catalog_path)
-    with closing(open_reader(catalog_path)) as catalog:
+    with reader_scope(catalog_path) as catalog:
         assert rows(catalog, sql="PRAGMA user_version") == [{"user_version": 5}]
     assert not (tmp_path / "local.db").exists()
     assert api.logins == 0
@@ -980,7 +971,8 @@ async def test_a_sigterm_during_the_migrations_rolls_their_block_back_and_ends_t
 
 @pytest.mark.asyncio
 async def test_a_version_5_catalog_is_copied_before_its_migrations(tmp_path: Path) -> None:
-    open_catalog_at(tmp_path / "catalog.db", version=5).close()
+    with catalog_scope_at(tmp_path / "catalog.db", version=5):
+        pass
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
     before = datetime.now(UTC).replace(microsecond=0)  # noqa: TID251
 

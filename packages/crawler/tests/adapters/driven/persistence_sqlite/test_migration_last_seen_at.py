@@ -10,7 +10,7 @@ from importlib import resources
 from pathlib import Path
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import local_scope_at
 
 _LOCAL_MIGRATIONS = (
     resources.files("p2pwatch.adapters.driven.persistence_sqlite") / "migrations/local"
@@ -38,10 +38,7 @@ def _write_local_db_at_version_4(path: Path) -> None:
 def test_backfills_last_seen_at_with_queued_at(tmp_path: Path) -> None:
     path = tmp_path / "local.db"
     _write_local_db_at_version_4(path)
-    connection = open_local_at(path, version=5)
-    try:
+    with local_scope_at(path, version=5) as connection:
         assert rows(
             connection, sql="SELECT last_seen_at FROM downloads WHERE ed2k_hash = 'a1'"
         ) == [{"last_seen_at": _QUEUED_AT}]
-    finally:
-        connection.close()

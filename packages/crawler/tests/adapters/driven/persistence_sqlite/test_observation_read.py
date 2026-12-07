@@ -13,7 +13,7 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Keyword, NodeId
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import insert_file, insert_observation
 
 _A, _B, _C = "a" * 32, "b" * 32, "c" * 32
@@ -28,9 +28,8 @@ def _key(native_id: str) -> FileKey:
 
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    yield catalog
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        yield catalog
 
 
 def _raw(

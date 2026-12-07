@@ -1,7 +1,7 @@
 """Shared test helpers for the merge script (real catalogs, never ``:memory:``).
 
-WAL requires a real file (``open_catalog`` rejects ``:memory:``): each helper creates a
-``catalog.db`` on disk via ``open_catalog`` (schema + append-only triggers), inserts the given
+WAL requires a real file (``catalog`` rejects ``:memory:``): each helper creates a
+``catalog.db`` on disk via ``catalog`` (schema + append-only triggers), inserts the given
 rows (FK: ``files`` before the journals), closes, and returns the path.
 """
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import (
     insert_decision,
     insert_file,
@@ -63,8 +63,7 @@ def make_catalog(path: Path, *, content: Mapping[str, Sequence[Mapping[str, Any]
     ``content`` maps a table name → rows, each holding its ``catalog_rows`` builder's arguments.
     Returns ``path`` for chaining.
     """
-    connection = open_catalog(path)
-    try:
+    with catalog_scope(path) as connection:
         for row in content.get("files", ()):
             insert_file(connection, **row)
         for row in content.get("observations", ()):
@@ -72,8 +71,6 @@ def make_catalog(path: Path, *, content: Mapping[str, Sequence[Mapping[str, Any]
         for row in content.get("match_decisions", ()):
             insert_decision(connection, **row)
         _insert_source_points(connection, source_points=content.get("source_observations", ()))
-    finally:
-        connection.close()
     return path
 
 
@@ -101,7 +98,7 @@ def _insert_source_points(
 def stamp_user_version(path: Path, *, version: int) -> None:
     """Force ``path``'s ``PRAGMA user_version`` to ``version`` (simulate an off-schema DB).
 
-    Uses a RAW ``sqlite3`` connection on purpose: ``open_catalog`` would refuse a DB newer
+    Uses a RAW ``sqlite3`` connection on purpose: ``catalog`` would refuse a DB newer
     than the code, and re-running it would re-stamp the current version. We only rewrite the
     header's version counter (the on-disk schema stays whatever ``make_catalog`` laid down),
     which is exactly what the merge guard reads.
@@ -116,21 +113,15 @@ def stamp_user_version(path: Path, *, version: int) -> None:
 
 def count(path: Path, *, table: str) -> int:
     """Number of rows of ``table`` in the catalog ``path``."""
-    connection = open_catalog(path)
-    try:
+    with catalog_scope(path) as connection:
         (row,) = rows(connection, sql=f"SELECT count(*) AS row_count FROM {table}")
         return int(row["row_count"])
-    finally:
-        connection.close()
 
 
 def rows_without_id(path: Path, *, table: str) -> list[dict[str, Any]]:
     """All rows of ``table`` by their natural key (no local id), sorted."""
-    connection = open_catalog(path)
-    try:
+    with catalog_scope(path) as connection:
         return sorted_by_values(rows(connection, sql=_ROWS_BY_TABLE[table]))
-    finally:
-        connection.close()
 
 
 def sorted_by_values(table_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -140,9 +131,6 @@ def sorted_by_values(table_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def variant_ids(path: Path) -> list[int]:
     """The (reassigned) ``variant_id`` values, sorted ascending."""
-    connection = open_catalog(path)
-    try:
+    with catalog_scope(path) as connection:
         variants = rows(connection, sql="SELECT variant_id FROM observation_variants ORDER BY 1")
         return [int(row["variant_id"]) for row in variants]
-    finally:
-        connection.close()

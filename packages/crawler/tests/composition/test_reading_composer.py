@@ -3,7 +3,6 @@ the database or the process's store the crawl writes it in."""
 
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,10 +24,10 @@ from p2pwatch.domain.status_reading import ClientStatus, StatusReading
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.application.use_cases.fake_shutdown_requester import FakeShutdownRequester
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    catalog_scope,
     database_connector,
-    open_catalog,
-    open_local,
-    open_reader,
+    local_scope,
+    reader_scope,
 )
 from tests.support.catalog_rows import (
     file_id,
@@ -64,14 +63,14 @@ def _config(tmp_path: Path) -> LoadedConfig:
 @pytest.fixture
 def catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     """catalog.db as the crawl writes it."""
-    with closing(open_catalog(tmp_path / "catalog.db")) as connection:
+    with catalog_scope(tmp_path / "catalog.db") as connection:
         yield connection
 
 
 @pytest.fixture
 def local(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     """local.db as the crawl writes it."""
-    with closing(open_local(tmp_path / "local.db")) as connection:
+    with local_scope(tmp_path / "local.db") as connection:
         yield connection
 
 
@@ -110,8 +109,8 @@ def app(
     ``catalog`` and ``local`` created."""
     config = _config(tmp_path)
     with (
-        closing(open_reader(tmp_path / "catalog.db")) as catalog_reading,
-        closing(open_reader(tmp_path / "local.db")) as local_reading,
+        reader_scope(tmp_path / "catalog.db") as catalog_reading,
+        reader_scope(tmp_path / "local.db") as local_reading,
     ):
         yield ReadingComposer(
             config,

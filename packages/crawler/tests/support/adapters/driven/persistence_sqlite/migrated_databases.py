@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_local,
+    catalog_scope,
+    local_scope,
 )
 
 _NOT_A_DATABASE = b"not a database\n" * 256
@@ -16,7 +16,8 @@ _NOT_A_DATABASE = b"not a database\n" * 256
 def catalog_db(tmp_path: Path) -> Path:
     """An empty catalog.db migrated by the crawler's own migrations."""
     path = tmp_path / "catalog.db"
-    open_catalog(path).close()
+    with catalog_scope(path):
+        pass
     return path
 
 
@@ -24,7 +25,8 @@ def catalog_db(tmp_path: Path) -> Path:
 def local_db(tmp_path: Path) -> Path:
     """An empty local.db migrated by the crawler's own migrations."""
     path = tmp_path / "local.db"
-    open_local(path).close()
+    with local_scope(path):
+        pass
     return path
 
 

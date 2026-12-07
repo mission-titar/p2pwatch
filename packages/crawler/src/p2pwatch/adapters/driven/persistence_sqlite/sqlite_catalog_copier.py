@@ -4,7 +4,7 @@ A check pass first refuses a source at another schema version, holding a value t
 write, or a row its keys do not derive (values-at-the-boundary spec, D9), before the output is
 opened: a refused merge writes nothing.
 
-Mechanism (merge spec §3/§4): the output is created/opened via ``open_catalog`` (the catalog
+Mechanism (merge spec §3/§4): the output is created/opened via ``catalog`` (the catalog
 migrations, NO duplicated DDL). For each source: we ``ATTACH`` it (outside a transaction),
 then INSIDE an explicit transaction (``BEGIN``…``COMMIT``, best-effort ``ROLLBACK`` on error)
 we copy its tables in **FK order** (identities first), then ``COMMIT`` and ``DETACH``. A half-copied
@@ -33,7 +33,7 @@ even the pending ``-wal`` of a copy taken from a running node.
 import logging
 import sqlite3
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
@@ -269,17 +269,19 @@ def _copy_catalogs(
 ) -> None:
     """Copies ``source_catalogs`` into ``destination``, idempotent.
 
-    ``destination`` is opened via ``open_catalog``: a new file gets the schema + the triggers, an
+    ``destination`` is opened via ``catalog``: a new file gets the schema + the triggers, an
     existing older catalog is first migrated in place, and the copy APPENDS (never a truncate).
 
-    ``open_catalog``'s ``RefusedDatabaseError`` or ``OutOfSpaceError`` raises ``CatalogCopyError``,
+    ``catalog``'s ``RefusedDatabaseError`` or ``OutOfSpaceError`` raises ``CatalogCopyError``,
     and so does the first source whose copy fails (a row the destination's schema refuses, FK…), a
     new ``destination`` then removed; a later one raises ``PartialCopyError``, naming the sources
     merged, which stay; a new ``destination`` it cannot remove is logged.
     """
+    merged_catalogs: list[str] = []
+    output = ExitStack()
     try:
         is_new = not destination.exists()
-        connection = database_connector.open_catalog(destination, exclusive=True)
+        connection = output.enter_context(database_connector.catalog(destination, exclusive=True))
     except OSError as error:
         raise CatalogCopyError(f"cannot open output {destination}: {error.strerror}") from error
     except HeldDatabaseError as error:
@@ -290,7 +292,6 @@ def _copy_catalogs(
         raise CatalogCopyError(f"cannot open output {destination}: {error.reason}") from error
     except OutOfSpaceError as error:
         raise CatalogCopyError(f"cannot open output {destination}: {error}") from error
-    merged_catalogs: list[str] = []
     try:
         for source_catalog in source_catalogs:
             try:
@@ -305,7 +306,7 @@ def _copy_catalogs(
             merged_catalogs.append(str(source_catalog))
             _logger.info("%s merged", source_catalog)
     finally:
-        connection.close()
+        output.close()
         # Left behind, it would make the same command refuse to run again.
         if is_new and not merged_catalogs:
             _remove_new_output(destination)
@@ -358,27 +359,26 @@ def _check_catalogs(
 ) -> None:
     """Checks each source attached to a database in memory, before the output is opened."""
     expected_version = database_connector.catalog_version()
-    connection = database_connector.open_in_memory()
-    # Unmemoized: a check calls each once per row, so a memo would hold every row of the merge.
-    connection.create_function("content_hash", 7, content_hash_by_position, deterministic=True)
-    connection.create_function(
-        "source_content_hash", 9, source_content_hash_by_position, deterministic=True
-    )
-    connection.create_function("file_id", 2, file_id, deterministic=True)
-    connection.create_function("source_id", 2, _source_id_or_none, deterministic=True)
-    connection.create_function("is_valid_utf8", 1, _is_valid_utf8, deterministic=True)
-    connection.create_function("is_json_object_text", 1, _is_json_object_text, deterministic=True)
-    connection.create_function(
-        "has_control_character", 1, has_control_character, deterministic=True
-    )
-    try:
+    with database_connector.in_memory() as connection:
+        # Unmemoized: a check calls each once per row, so a memo would hold every row of the merge.
+        connection.create_function("content_hash", 7, content_hash_by_position, deterministic=True)
+        connection.create_function(
+            "source_content_hash", 9, source_content_hash_by_position, deterministic=True
+        )
+        connection.create_function("file_id", 2, file_id, deterministic=True)
+        connection.create_function("source_id", 2, _source_id_or_none, deterministic=True)
+        connection.create_function("is_valid_utf8", 1, _is_valid_utf8, deterministic=True)
+        connection.create_function(
+            "is_json_object_text", 1, _is_json_object_text, deterministic=True
+        )
+        connection.create_function(
+            "has_control_character", 1, has_control_character, deterministic=True
+        )
         for source_catalog in source_catalogs:
             with _attached(connection, source_catalog=source_catalog):
                 _check_catalog(
                     connection, source_catalog=source_catalog, expected_version=expected_version
                 )
-    finally:
-        connection.close()
 
 
 def _check_catalog(

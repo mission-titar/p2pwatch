@@ -18,7 +18,10 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
 from p2pwatch.adapters.driven.persistence_sqlite.micros import instant_to_micros
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import Migration, load_scripts
 from p2pwatch.adapters.driven.persistence_sqlite.named_row import NamedRow
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import read_only_uri
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    ConnectionScope,
+    read_only_uri,
+)
 from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.gigabytes import gigabytes
@@ -29,11 +32,12 @@ from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
 from tests.fakes.adapters.driven.fake_ticker import FakeTicker
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
-    open_catalog_at,
-    open_local_at,
+    catalog_scope_at,
+    local_scope_at,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     ShutdownFlag,
+    catalog_scope,
     database_connector,
     database_connector_preparing,
     database_connector_registering,
@@ -41,8 +45,7 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector 
     database_connector_ticked_by,
     database_connector_ticked_by_progress,
     database_connector_with_shutdown,
-    open_catalog,
-    open_local,
+    local_scope,
 )
 from tests.support.catalog_rows import insert_decision, insert_file
 
@@ -83,21 +86,18 @@ def _strict_by_table(connection: sqlite3.Connection) -> dict[str, int]:
 
 
 def test_open_catalog_creates_the_tables_and_versions_the_schema(tmp_path: Path) -> None:
-    connection = database_connector().open_catalog(tmp_path / "catalog.db")
-    try:
+    with database_connector().catalog(tmp_path / "catalog.db") as connection:
         assert _table_names(connection) == _CATALOG_TABLES
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 15}]
-    finally:
-        connection.close()
 
 
 def test_open_catalog_makes_every_table_strict(tmp_path: Path) -> None:
-    with closing(database_connector().open_catalog(tmp_path / "catalog.db")) as connection:
+    with database_connector().catalog(tmp_path / "catalog.db") as connection:
         assert _strict_by_table(connection) == dict.fromkeys(_CATALOG_TABLES, 1)
 
 
 def test_open_catalog_keeps_a_file_s_size_in_files_alone(tmp_path: Path) -> None:
-    with closing(database_connector().open_catalog(tmp_path / "catalog.db")) as connection:
+    with database_connector().catalog(tmp_path / "catalog.db") as connection:
         sized = rows(
             connection,
             sql="SELECT t.name AS table_name"
@@ -108,23 +108,20 @@ def test_open_catalog_keeps_a_file_s_size_in_files_alone(tmp_path: Path) -> None
 
 
 def test_open_local_creates_the_tables_and_versions_the_schema(tmp_path: Path) -> None:
-    connection = database_connector().open_local(tmp_path / "local.db")
-    try:
+    with database_connector().local(tmp_path / "local.db") as connection:
         assert _table_names(connection) == _LOCAL_TABLES
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 19}]
-    finally:
-        connection.close()
 
 
 def test_open_catalog_returns_rows_read_by_column_name(tmp_path: Path) -> None:
-    with closing(database_connector().open_catalog(tmp_path / "catalog.db")) as connection:
+    with database_connector().catalog(tmp_path / "catalog.db") as connection:
         row = connection.execute("SELECT 1 AS file_id").fetchone()
     assert isinstance(row, NamedRow)
     assert row == {"file_id": 1}
 
 
 def test_open_local_returns_rows_read_by_column_name(tmp_path: Path) -> None:
-    with closing(database_connector().open_local(tmp_path / "local.db")) as connection:
+    with database_connector().local(tmp_path / "local.db") as connection:
         row = connection.execute("SELECT 1 AS node_id").fetchone()
     assert isinstance(row, NamedRow)
     assert row == {"node_id": 1}
@@ -132,21 +129,21 @@ def test_open_local_returns_rows_read_by_column_name(tmp_path: Path) -> None:
 
 def test_open_local_refuses_a_column_name_that_appears_twice(tmp_path: Path) -> None:
     with (
-        closing(database_connector().open_local(tmp_path / "local.db")) as connection,
+        database_connector().local(tmp_path / "local.db") as connection,
         pytest.raises(ValueError, match="'a' appears twice"),
     ):
         connection.execute("SELECT 1 AS a, 2 AS b, 3 AS a").fetchone()
 
 
 def _seeded_catalog(path: Path) -> Path:
-    with closing(open_catalog(path)) as writer:
+    with catalog_scope(path) as writer:
         insert_file(writer, native_id=_CANONICAL_HASH, size_bytes=10)
     return path
 
 
 def test_open_reader_returns_rows_read_by_column_name(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
-    with closing(database_connector().open_reader(path)) as reader:
+    with database_connector().reader(path) as reader:
         row = reader.execute("SELECT native_id, size_bytes FROM files").fetchone()
     assert isinstance(row, NamedRow)
     assert row == {"native_id": _CANONICAL_HASH, "size_bytes": 10}
@@ -155,7 +152,7 @@ def test_open_reader_returns_rows_read_by_column_name(tmp_path: Path) -> None:
 def test_open_reader_refuses_a_column_name_that_appears_twice(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
     with (
-        closing(database_connector().open_reader(path)) as reader,
+        database_connector().reader(path) as reader,
         pytest.raises(ValueError, match="'a' appears twice"),
     ):
         reader.execute("SELECT 1 AS a, 2 AS a").fetchone()
@@ -165,7 +162,7 @@ def test_open_in_memory_attaches_a_catalog_and_reads_its_rows_by_column_name(
     tmp_path: Path,
 ) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
-    with closing(database_connector().open_in_memory()) as connection:
+    with database_connector().in_memory() as connection:
         connection.execute("ATTACH DATABASE ? AS attached", (str(path),))
         row = connection.execute("SELECT native_id FROM attached.files").fetchone()
         main_files = rows(connection, sql="SELECT file FROM pragma_database_list WHERE seq = 0")
@@ -181,10 +178,8 @@ def test_a_connection_attaches_a_database_read_only_by_its_uri(
     directory = tmp_path / "data #%?"
     directory.mkdir()
     path = _seeded_catalog(directory / "catalog.db")
-    connection = (
-        database_connector().open_in_memory() if in_memory else open_catalog(tmp_path / "other.db")
-    )
-    with closing(connection):
+    scope = database_connector().in_memory() if in_memory else catalog_scope(tmp_path / "other.db")
+    with scope as connection:
         connection.execute("ATTACH DATABASE ? AS attached", (read_only_uri(path),))
         attached_files = rows(connection, sql="SELECT native_id FROM attached.files")
         with pytest.raises(sqlite3.OperationalError, match="readonly database"):
@@ -193,7 +188,7 @@ def test_a_connection_attaches_a_database_read_only_by_its_uri(
 
 
 def test_catalog_version_is_the_one_open_catalog_brings_a_catalog_to(tmp_path: Path) -> None:
-    with closing(open_catalog(tmp_path / "catalog.db")) as connection:
+    with catalog_scope(tmp_path / "catalog.db") as connection:
         [written] = rows(connection, sql="PRAGMA user_version")
     assert database_connector().catalog_version() == written["user_version"]
 
@@ -202,7 +197,7 @@ def test_open_reader_refuses_writes(tmp_path: Path) -> None:
     """``mode=ro`` + ``query_only`` is a double guard: an INSERT raises ``OperationalError``."""
     path = _seeded_catalog(tmp_path / "catalog.db")
     with (
-        closing(database_connector().open_reader(path)) as reader,
+        database_connector().reader(path) as reader,
         pytest.raises(sqlite3.OperationalError),
     ):
         insert_file(reader, native_id=_HASH, size_bytes=1)
@@ -212,13 +207,13 @@ def test_open_reader_sorts_through_temporary_files(tmp_path: Path) -> None:
     """``temp_store=FILE`` (1), as the connector sets it to migrate: an in-memory sort is unbounded
     (stage 1, D8)."""
     path = _seeded_catalog(tmp_path / "catalog.db")
-    with closing(database_connector().open_reader(path)) as reader:
+    with database_connector().reader(path) as reader:
         assert rows(reader, sql="PRAGMA temp_store") == [{"temp_store": 1}]
 
 
 def test_open_reader_folds_a_search_text(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
-    with closing(database_connector().open_reader(path)) as reader:
+    with database_connector().reader(path) as reader:
         assert rows(reader, sql="SELECT fold_for_search('ÉCOLE') AS folded") == [
             {"folded": "ecole"}
         ]
@@ -226,7 +221,7 @@ def test_open_reader_folds_a_search_text(tmp_path: Path) -> None:
 
 def test_open_reader_refuses_use_from_another_thread(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
-    with closing(database_connector().open_reader(path)) as reader:
+    with database_connector().reader(path) as reader:
         with ThreadPoolExecutor(max_workers=1) as executor:
             query = executor.submit(reader.execute, "SELECT 1")
         with pytest.raises(sqlite3.ProgrammingError, match="same thread"):
@@ -237,13 +232,16 @@ def test_open_reader_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Pat
     directory = tmp_path / "data #%?"
     directory.mkdir()
     path = _seeded_catalog(directory / "catalog.db")
-    with closing(database_connector().open_reader(path)) as reader:
+    with database_connector().reader(path) as reader:
         assert rows(reader, sql="SELECT native_id FROM files") == [{"native_id": _CANONICAL_HASH}]
 
 
 def test_open_reader_of_a_missing_file_raises_persistence_error(tmp_path: Path) -> None:
-    with pytest.raises(PersistenceError, match="unable to open database file"):
-        database_connector().open_reader(tmp_path / "catalog.db")
+    with (
+        pytest.raises(PersistenceError, match="unable to open database file"),
+        database_connector().reader(tmp_path / "catalog.db"),
+    ):
+        pass
 
 
 def test_open_catalog_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Path) -> None:
@@ -251,7 +249,7 @@ def test_open_catalog_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Pa
     directory.mkdir()
     path = _seeded_catalog(directory / "catalog.db")
     assert sorted(child.name for child in directory.iterdir()) == ["catalog.db"]
-    with closing(open_catalog(path)) as connection:
+    with catalog_scope(path) as connection:
         assert rows(connection, sql="SELECT native_id FROM files") == [
             {"native_id": _CANONICAL_HASH}
         ]
@@ -264,8 +262,11 @@ def test_a_refused_open_closes_its_connection(tmp_path: Path) -> None:
     raw.close()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(RefusedDatabaseError, match="99"):
-            database_connector().open_catalog(path)
+        with (
+            pytest.raises(RefusedDatabaseError, match="99"),
+            database_connector().catalog(path),
+        ):
+            pass
         # A connection left open warns when it is collected.
         gc.collect()
     assert [w for w in caught if issubclass(w.category, ResourceWarning)] == []
@@ -274,7 +275,8 @@ def test_a_refused_open_closes_its_connection(tmp_path: Path) -> None:
 def test_open_local_runs_the_pre_migration_copier(tmp_path: Path) -> None:
     leftover = tmp_path / "local.db.pre-0001.partial"
     leftover.write_bytes(b"a copy a stop interrupted")
-    database_connector().open_local(tmp_path / "local.db").close()
+    with database_connector().local(tmp_path / "local.db"):
+        pass
     assert not leftover.exists()
 
 
@@ -306,7 +308,7 @@ def _copy_names(directory: Path) -> list[str]:
 def _write_catalog_at_5(path: Path) -> None:
     """A version 5 catalog holding a row in every table 0006 keeps or drops, ranges aside (0006
     refuses them), at the extremes of the operator's v4 catalog."""
-    with closing(open_catalog_at(path, version=5)) as connection:
+    with catalog_scope_at(path, version=5) as connection:
         connection.executemany(
             "INSERT INTO files (ed2k_hash, size_bytes) VALUES (?, ?)",
             [(_HASH, 196), (_CANONICAL_HASH, 28_737_952_534)],
@@ -340,7 +342,8 @@ def test_a_version_5_catalog_leaves_one_copy_at_version_5_holding_its_rows(
     _write_catalog_at_5(path)
     rows_before = _rows_by_table(path)
 
-    database_connector().open_catalog(path).close()
+    with database_connector().catalog(path):
+        pass
 
     assert _copy_names(tmp_path) == [f"catalog.db.pre-0006.{_FAKE_TIME_START}_UTC"]
     copy = tmp_path / f"catalog.db.pre-0006.{_FAKE_TIME_START}_UTC"
@@ -358,7 +361,7 @@ def test_a_version_5_catalog_migrates_into_strict_tables_its_quick_check_ok(
     path = tmp_path / "catalog.db"
     _write_catalog_at_5(path)
 
-    with closing(database_connector().open_catalog(path)) as connection:
+    with database_connector().catalog(path) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 15}]
         assert _strict_by_table(connection) == dict.fromkeys(_CATALOG_TABLES, 1)
         assert rows(connection, sql="PRAGMA quick_check") == [{"quick_check": "ok"}]
@@ -373,7 +376,7 @@ def test_a_version_5_file_reported_at_two_sizes_migrates_into_one_variant_read_a
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "catalog.db"
-    with closing(open_catalog_at(path, version=5)) as connection:
+    with catalog_scope_at(path, version=5) as connection:
         connection.execute(f"INSERT INTO files (ed2k_hash, size_bytes) VALUES ('{_HASH}', 100)")
         connection.executemany(
             "INSERT INTO file_observations (ed2k_hash, filename, size_bytes, source_count,"
@@ -382,7 +385,7 @@ def test_a_version_5_file_reported_at_two_sizes_migrates_into_one_variant_read_a
             [(100, _INSTANT), (101, _LATEST_V4_INSTANT)],
         )
 
-    with closing(database_connector().open_catalog(path)) as connection:
+    with database_connector().catalog(path) as connection:
         assert rows(
             connection, sql="SELECT count(*) AS variant_count FROM observation_variants"
         ) == [{"variant_count": 1}]
@@ -398,25 +401,29 @@ def test_a_version_5_file_reported_at_two_sizes_migrates_into_one_variant_read_a
 def test_a_migrated_catalog_opened_again_adds_no_file(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
     _write_catalog_at_5(path)
-    database_connector().open_catalog(path).close()
+    with database_connector().catalog(path):
+        pass
     files_before = sorted(tmp_path.iterdir())
 
-    database_connector().open_catalog(path).close()
+    with database_connector().catalog(path):
+        pass
 
     assert sorted(tmp_path.iterdir()) == files_before
 
 
 def test_a_new_catalog_is_not_copied(tmp_path: Path) -> None:
-    with closing(database_connector().open_catalog(tmp_path / "catalog.db")):
+    with database_connector().catalog(tmp_path / "catalog.db"):
         names = sorted(file.name for file in tmp_path.iterdir())
     assert names == ["catalog.db", "catalog.db-shm", "catalog.db-wal"]
 
 
 def test_a_marked_migration_below_an_unmarked_one_is_found(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
-    open_catalog_at(path, version=9).close()
+    with catalog_scope_at(path, version=9):
+        pass
 
-    database_connector().open_catalog(path).close()
+    with database_connector().catalog(path):
+        pass
 
     assert _copy_names(tmp_path) == [f"catalog.db.pre-0010.{_FAKE_TIME_START}_UTC"]
     assert _version(tmp_path / f"catalog.db.pre-0010.{_FAKE_TIME_START}_UTC") == 9
@@ -424,14 +431,15 @@ def test_a_marked_migration_below_an_unmarked_one_is_found(tmp_path: Path) -> No
 
 def test_a_version_5_local_db_leaves_one_copy_at_version_5(tmp_path: Path) -> None:
     path = tmp_path / "local.db"
-    with closing(open_local_at(path, version=5)) as connection:
+    with local_scope_at(path, version=5) as connection:
         connection.execute(
             "INSERT INTO downloads (ed2k_hash, target_id, state, queued_at, size_bytes)"
             f" VALUES ('{_HASH}', '062A', 'queued', '{_INSTANT}', 100)"
         )
     rows_before = _rows_by_table(path)
 
-    database_connector().open_local(path).close()
+    with database_connector().local(path):
+        pass
 
     assert _copy_names(tmp_path) == [f"local.db.pre-0006.{_FAKE_TIME_START}_UTC"]
     copy = tmp_path / f"local.db.pre-0006.{_FAKE_TIME_START}_UTC"
@@ -440,8 +448,7 @@ def test_a_version_5_local_db_leaves_one_copy_at_version_5(tmp_path: Path) -> No
 
 
 def test_open_catalog_indexes_the_source_variants(tmp_path: Path) -> None:
-    connection = open_catalog(tmp_path / "catalog.db")
-    try:
+    with catalog_scope(tmp_path / "catalog.db") as connection:
         indexed_columns = rows(
             connection,
             sql="SELECT l.name AS index_name, i.name AS column_name"
@@ -458,62 +465,46 @@ def test_open_catalog_indexes_the_source_variants(tmp_path: Path) -> None:
                 ("idx_source_variants_source_id", "source_id"),
             )
         ]
-    finally:
-        connection.close()
 
 
 def test_open_applies_wal_and_foreign_keys_and_recursive_triggers_pragmas(tmp_path: Path) -> None:
-    connection = open_catalog(tmp_path / "catalog.db")
-    try:
+    with catalog_scope(tmp_path / "catalog.db") as connection:
         assert rows(connection, sql="PRAGMA journal_mode") == [{"journal_mode": "wal"}]
         assert rows(connection, sql="PRAGMA foreign_keys") == [{"foreign_keys": 1}]
         assert rows(connection, sql="PRAGMA recursive_triggers") == [{"recursive_triggers": 1}]
-    finally:
-        connection.close()
 
 
 def test_open_local_applies_recursive_triggers_pragma(tmp_path: Path) -> None:
-    connection = open_local(tmp_path / "local.db")
-    try:
+    with local_scope(tmp_path / "local.db") as connection:
         assert rows(connection, sql="PRAGMA recursive_triggers") == [{"recursive_triggers": 1}]
-    finally:
-        connection.close()
 
 
 def test_foreign_keys_are_enforced(tmp_path: Path) -> None:
-    connection = open_catalog(tmp_path / "catalog.db")
-    try:
-        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-            insert_decision(connection, native_id="absent", target_id="t", tier="catalog")
-    finally:
-        connection.close()
+    with (
+        catalog_scope(tmp_path / "catalog.db") as connection,
+        pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"),
+    ):
+        insert_decision(connection, native_id="absent", target_id="t", tier="catalog")
 
 
 def test_reopen_is_idempotent_and_keeps_data(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
-    first = open_catalog(path)
-    insert_file(first, native_id=_CANONICAL_HASH, size_bytes=1)
-    first.close()
-    second = open_catalog(path)  # versions already applied: NO script replays
-    try:
+    with catalog_scope(path) as first:
+        insert_file(first, native_id=_CANONICAL_HASH, size_bytes=1)
+    with catalog_scope(path) as second:  # versions already applied: NO script replays
         assert rows(second, sql="PRAGMA user_version") == [{"user_version": 15}]
         assert rows(second, sql="SELECT count(*) AS file_count FROM files") == [{"file_count": 1}]
-    finally:
-        second.close()
 
 
 def test_insert_or_replace_on_existing_hash_raises_integrity_error(tmp_path: Path) -> None:
     """INSERT OR REPLACE on an existing files row must raise: the append-only trigger fires on
     the implicit DELETE that REPLACE performs, since the open turns recursive_triggers on."""
-    connection = open_catalog(tmp_path / "catalog.db")
-    try:
+    with catalog_scope(tmp_path / "catalog.db") as connection:
         insert_file(connection, native_id=_CANONICAL_HASH, size_bytes=1)
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
                 "INSERT OR REPLACE INTO files SELECT file_id, network, native_id, 2 FROM files"
             )
-    finally:
-        connection.close()
 
 
 # --- The steps of an open: the connection, the pending scripts, their application ---
@@ -523,8 +514,8 @@ _TEMP_STORE_DEFAULT = 0
 _TEMP_STORE_FILE = 1
 
 
-def _open(path: Path, *, scripts: tuple[Migration, ...]) -> sqlite3.Connection:
-    return database_connector().open(path, scripts=scripts)
+def _open(path: Path, *, scripts: tuple[Migration, ...]) -> ConnectionScope:
+    return database_connector().database(path, scripts=scripts)
 
 
 def _version_and_tables(path: Path) -> tuple[int, set[str]]:
@@ -536,8 +527,8 @@ def _version_and_tables(path: Path) -> tuple[int, set[str]]:
 
 def test_open_registers_the_variant_functions_before_migrating(tmp_path: Path) -> None:
     probe = "CREATE TABLE probe AS SELECT iso_to_micros('1970-01-01T00:00:00.000001+00:00') AS us;"
-    with closing(
-        _open(tmp_path / "catalog.db", scripts=(Migration(version=1, script=probe),))
+    with _open(
+        tmp_path / "catalog.db", scripts=(Migration(version=1, script=probe),)
     ) as connection:
         assert rows(connection, sql="SELECT us FROM probe") == [{"us": 1}]
 
@@ -551,7 +542,7 @@ def test_open_removes_iso_to_micros_once_migrated(
     *, tmp_path: Path, scripts: tuple[Migration, ...]
 ) -> None:
     with (
-        closing(_open(tmp_path / "catalog.db", scripts=scripts)) as connection,
+        _open(tmp_path / "catalog.db", scripts=scripts) as connection,
         pytest.raises(sqlite3.OperationalError, match="no such function: iso_to_micros"),
     ):
         connection.execute("SELECT iso_to_micros('1970-01-01T00:00:00.000001+00:00')")
@@ -559,13 +550,19 @@ def test_open_removes_iso_to_micros_once_migrated(
 
 def test_in_memory_database_is_refused_because_wal_is_required() -> None:
     # :memory: reports journal_mode='memory' (empirically verified) -> flat refusal.
-    with pytest.raises(RefusedDatabaseError, match="WAL"):
-        _open(Path(":memory:"), scripts=())
+    with (
+        pytest.raises(RefusedDatabaseError, match="WAL"),
+        _open(Path(":memory:"), scripts=()),
+    ):
+        pass
 
 
 def test_an_unopenable_path_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(RefusedDatabaseError):
-        _open(tmp_path, scripts=())  # a directory is not a database
+    with (
+        pytest.raises(RefusedDatabaseError),
+        _open(tmp_path, scripts=()),
+    ):
+        pass
 
 
 def test_open_applies_the_scripts_above_the_version_only(tmp_path: Path) -> None:
@@ -577,7 +574,8 @@ def test_open_applies_the_scripts_above_the_version_only(tmp_path: Path) -> None
         Migration(version=2, script="CREATE TABLE b (x INTEGER);"),
         Migration(version=3, script="CREATE TABLE c (x INTEGER);"),
     )
-    _open(path, scripts=scripts).close()
+    with _open(path, scripts=scripts):
+        pass
     assert _version_and_tables(path) == (3, {"b", "c"})
 
 
@@ -585,15 +583,18 @@ def test_open_refuses_a_database_newer_than_its_scripts(tmp_path: Path) -> None:
     path = tmp_path / "newer.db"
     with closing(sqlite3.connect(path, autocommit=True)) as raw:
         raw.execute("PRAGMA user_version = 99")
-    with pytest.raises(RefusedDatabaseError) as refusal:
-        _open(path, scripts=(Migration(version=1, script="A"),))
+    with (
+        pytest.raises(RefusedDatabaseError) as refusal,
+        _open(path, scripts=(Migration(version=1, script="A"),)),
+    ):
+        pass
     assert str(refusal.value) == (
         f"db at version 99, code at version 1: db newer than the code ({path})"
     )
 
 
 def test_open_with_no_scripts_migrates_nothing(tmp_path: Path) -> None:
-    with closing(_open(tmp_path / "vide.db", scripts=())) as connection:
+    with _open(tmp_path / "vide.db", scripts=()) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 0}]
 
 
@@ -604,9 +605,7 @@ def test_migrations_sort_through_temporary_files(tmp_path: Path) -> None:
         "CREATE TABLE probe (temp_store INTEGER);\n"
         "INSERT INTO probe SELECT temp_store FROM pragma_temp_store();"
     )
-    with closing(
-        _open(tmp_path / "probe.db", scripts=(Migration(version=1, script=script),))
-    ) as connection:
+    with _open(tmp_path / "probe.db", scripts=(Migration(version=1, script=script),)) as connection:
         assert rows(connection, sql="SELECT temp_store FROM probe") == [
             {"temp_store": _TEMP_STORE_FILE}
         ]
@@ -614,7 +613,7 @@ def test_migrations_sort_through_temporary_files(tmp_path: Path) -> None:
 
 def test_temp_store_is_restored_after_migrations(tmp_path: Path) -> None:
     scripts = (Migration(version=1, script="CREATE TABLE t (x INTEGER);"),)
-    with closing(_open(tmp_path / "restore.db", scripts=scripts)) as connection:
+    with _open(tmp_path / "restore.db", scripts=scripts) as connection:
         assert rows(connection, sql="PRAGMA temp_store") == [{"temp_store": _TEMP_STORE_DEFAULT}]
 
 
@@ -623,16 +622,19 @@ def test_a_failing_second_script_rolls_back_the_first_and_keeps_the_starting_ver
 ) -> None:
     path = tmp_path / "echec.db"
     bad_script = "CREATE TABLE disparait (x INTEGER);\nINSERT INTO inexistante VALUES (1);"
-    with pytest.raises(
-        RefusedDatabaseError, match="^migration 2 failed: no such table: inexistante"
-    ):
+    with (
+        pytest.raises(
+            RefusedDatabaseError, match="^migration 2 failed: no such table: inexistante"
+        ),
         _open(
             path,
             scripts=(
                 Migration(version=1, script="CREATE TABLE annulee (x INTEGER);"),
                 Migration(version=2, script=bad_script),
             ),
-        )
+        ),
+    ):
+        pass
     assert _version_and_tables(path) == (0, set())
 
 
@@ -655,10 +657,14 @@ def test_a_shutdown_requested_during_a_migration_rolls_the_whole_block_back(
             script=f"CREATE TABLE c (x INTEGER);\nSELECT request_shutdown();\n{_TEN_MILLION_STEPS}",
         ),
     )
-    _open(path, scripts=scripts[:1]).close()
+    with _open(path, scripts=scripts[:1]):
+        pass
     message = f"the migrations of {path} rolled back at migration 3, the database left at version 1"
-    with pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"):
-        database_connector_with_shutdown(ShutdownFlag()).open(path, scripts=scripts)
+    with (
+        pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
+        database_connector_with_shutdown(ShutdownFlag()).database(path, scripts=scripts),
+    ):
+        pass
     assert _version_and_tables(path) == (1, {"a"})
 
 
@@ -670,12 +676,16 @@ def test_a_shutdown_requested_before_the_migrations_stops_the_opening_at_its_ver
         Migration(version=1, script="CREATE TABLE a (x INTEGER);"),
         Migration(version=2, script="CREATE TABLE b (x INTEGER);"),
     )
-    _open(path, scripts=scripts[:1]).close()
+    with _open(path, scripts=scripts[:1]):
+        pass
     shutdown = ShutdownFlag()
     shutdown.request()
     message = f"the opening of {path} stopped, the database at version 1"
-    with pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"):
-        database_connector_with_shutdown(shutdown).open(path, scripts=scripts)
+    with (
+        pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
+        database_connector_with_shutdown(shutdown).database(path, scripts=scripts),
+    ):
+        pass
     assert _version_and_tables(path) == (1, {"a"})
 
 
@@ -690,11 +700,15 @@ def test_a_shutdown_requested_during_the_pre_migration_copy_stops_it_at_its_vers
 ) -> None:
     path = tmp_path / "stopped.db"
     scripts = (Migration(version=1, script=_A_HOLDING_ROWS), _COPIED_AFTER)
-    _open(path, scripts=scripts[:1]).close()
+    with _open(path, scripts=scripts[:1]):
+        pass
     connector = database_connector_with_shutdown(ShutdownFlag(), requested_by_the_copier=True)
     message = f"the pre-migration copy of {path} stopped, the database at version 1"
-    with pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"):
-        connector.open(path, scripts=scripts)
+    with (
+        pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
+        connector.database(path, scripts=scripts),
+    ):
+        pass
     assert _version_and_tables(path) == (1, {"a"})
     assert [name for name in _copy_names(tmp_path) if name.endswith("_UTC")] == []
 
@@ -704,7 +718,8 @@ def test_a_shutdown_requested_during_the_comparison_with_an_earlier_copy_stops_i
 ) -> None:
     path = tmp_path / "stopped.db"
     scripts = (Migration(version=1, script="CREATE TABLE a (x INTEGER);"), _COPIED_AFTER)
-    _open(path, scripts=scripts[:1]).close()
+    with _open(path, scripts=scripts[:1]):
+        pass
     earlier = tmp_path / "stopped.db.pre-0002.2026-06-11_00-00-00_UTC"
     # Its digest alone meets the check: the database's own is too short to.
     with closing(sqlite3.connect(earlier, autocommit=True)) as candidate:
@@ -714,8 +729,9 @@ def test_a_shutdown_requested_during_the_comparison_with_an_earlier_copy_stops_i
     with (
         caplog.at_level("INFO"),
         pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
+        connector.database(path, scripts=scripts),
     ):
-        connector.open(path, scripts=scripts)
+        pass
     assert caplog.messages == [
         f"pre-migration copy of {path}: comparing with {earlier}, the copy an earlier start made, "
         "to reuse it if it still matches; a stop now costs only the time spent"
@@ -735,8 +751,11 @@ def test_a_shutdown_requested_during_the_reclaim_stops_it_its_free_pages_kept(
     message = (
         f"the reclaim of {path} stopped, the database at version 0, its free pages not given back"
     )
-    with pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"):
-        connector.open(path, scripts=())
+    with (
+        pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
+        connector.database(path, scripts=()),
+    ):
+        pass
     assert _page_and_free_counts(path)[1] == free_pages
 
 
@@ -750,7 +769,7 @@ def test_a_shutdown_requested_once_opened_interrupts_no_statement(
 ) -> None:
     shutdown = ShutdownFlag()
     connector = database_connector_with_shutdown(shutdown)
-    with closing(connector.open(tmp_path / "opened.db", scripts=scripts)) as connection:
+    with connector.database(tmp_path / "opened.db", scripts=scripts) as connection:
         shutdown.request()
         assert rows(connection, sql=f"{_TWENTY_THOUSAND} SELECT count(*) AS n FROM r") == [
             {"n": 20000}
@@ -759,11 +778,12 @@ def test_a_shutdown_requested_once_opened_interrupts_no_statement(
 
 def test_a_migration_over_an_instant_without_a_time_zone_names_it(tmp_path: Path) -> None:
     path = tmp_path / "naive.db"
-    with pytest.raises(
-        RefusedDatabaseError,
-        match=r"^migration 2 failed: iso_to_micros\('2026-07-04 12:00'\) raised ValueError:"
-        rf" instant_to_micros requires an aware datetime \({re.escape(str(path))}\)$",
-    ):
+    with (
+        pytest.raises(
+            RefusedDatabaseError,
+            match=r"^migration 2 failed: iso_to_micros\('2026-07-04 12:00'\) raised ValueError:"
+            rf" instant_to_micros requires an aware datetime \({re.escape(str(path))}\)$",
+        ),
         _open(
             path,
             scripts=(
@@ -774,7 +794,9 @@ def test_a_migration_over_an_instant_without_a_time_zone_names_it(tmp_path: Path
                     "UPDATE t SET stamp = iso_to_micros(stamp);",
                 ),
             ),
-        )
+        ),
+    ):
+        pass
     assert _version_and_tables(path) == (0, set())
 
 
@@ -787,14 +809,17 @@ def test_a_full_disk_during_the_block_rolls_it_back_and_raises_out_of_space(
         "PRAGMA max_page_count = 8", free_bytes=free_bytes.free_bytes
     )
     fill = "INSERT INTO t VALUES (zeroblob(64 * 4096));"
-    with pytest.raises(OutOfSpaceError) as refusal:
-        connector.open(
+    with (
+        pytest.raises(OutOfSpaceError) as refusal,
+        connector.database(
             path,
             scripts=(
                 Migration(version=1, script="CREATE TABLE t (b BLOB);"),
                 Migration(version=2, script=fill),
             ),
-        )
+        ),
+    ):
+        pass
     assert str(refusal.value) == (
         f"migrations of {path} (migration 2): out of space in {tmp_path}, 0.1 GB free; "
         "the database left at version 0"
@@ -819,14 +844,17 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
         fill_up_then_move_away,
         free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
     )
-    with pytest.raises(RefusedDatabaseError) as refusal:
-        connector.open(
+    with (
+        pytest.raises(RefusedDatabaseError) as refusal,
+        connector.database(
             path,
             scripts=(
                 Migration(version=1, script="CREATE TABLE t (b BLOB);"),
                 Migration(version=2, script="INSERT INTO t VALUES (zeroblob(64 * 4096));"),
             ),
-        )
+        ),
+    ):
+        pass
     assert str(refusal.value) == (
         f"migrations of {path} (migration 2): out of space in {directory}, free space of "
         f"{directory} unknown: No such file or directory; "
@@ -847,14 +875,17 @@ def test_the_free_space_after_a_full_disk_is_measured_once_the_wal_is_emptied(
 
     connector = database_connector_setting("PRAGMA max_page_count = 8", free_bytes=free_bytes)
     fill = "PRAGMA cache_size = 1;\nINSERT INTO t VALUES (zeroblob(64 * 4096));"
-    with pytest.raises(OutOfSpaceError):
-        connector.open(
+    with (
+        pytest.raises(OutOfSpaceError),
+        connector.database(
             path,
             scripts=(
                 Migration(version=1, script="CREATE TABLE t (b BLOB);"),
                 Migration(version=2, script=fill),
             ),
-        )
+        ),
+    ):
+        pass
     assert wal_bytes_measured == [0]
 
 
@@ -867,10 +898,14 @@ def test_each_applied_script_logs_one_line_before_it_runs(
         Migration(version=1, script="CREATE TABLE a (x INTEGER);"),
         Migration(version=2, script="CREATE TABLE b (x INTEGER);"),
     )
-    _open(path, scripts=scripts[:1]).close()
+    with _open(path, scripts=scripts[:1]):
+        pass
     caplog.clear()
-    with caplog.at_level("INFO"):
-        _open(path, scripts=scripts).close()
+    with (
+        caplog.at_level("INFO"),
+        _open(path, scripts=scripts),
+    ):
+        pass
     assert [message for message in caplog.messages if message.endswith(": applying")] == [
         "migration 2: applying"
     ]
@@ -885,11 +920,15 @@ def test_the_block_is_announced_then_the_migration_running_every_30_s(
         Migration(version=2, script="CREATE TABLE b (x INTEGER);\nSELECT tick();"),
         Migration(version=3, script="CREATE TABLE c (x INTEGER);\nSELECT tick();"),
     )
-    _open(path, scripts=scripts[:1]).close()
+    with _open(path, scripts=scripts[:1]):
+        pass
     ticker = FakeTicker()
     caplog.clear()
-    with caplog.at_level("INFO"):
-        database_connector_ticked_by(ticker).open(path, scripts=scripts).close()
+    with (
+        caplog.at_level("INFO"),
+        database_connector_ticked_by(ticker).database(path, scripts=scripts),
+    ):
+        pass
     assert caplog.messages == [
         f"migrations of {path}: from version 1 to version 3 in one step; "
         "a stop now rolls them back, costing only the time spent",
@@ -907,16 +946,20 @@ def test_stray_commit_in_a_script_is_detected_before_the_version_is_written(
     # A COMMIT inside a script commits the block so far without its schema version: the version
     # stays the starting one, and the earlier scripts' work cannot be taken back.
     path = tmp_path / "commit.db"
-    with pytest.raises(
-        RefusedDatabaseError, match=r"^migration 2: the script closed the migrations' transaction"
-    ):
+    with (
+        pytest.raises(
+            RefusedDatabaseError,
+            match=r"^migration 2: the script closed the migrations' transaction",
+        ),
         _open(
             path,
             scripts=(
                 Migration(version=1, script="CREATE TABLE survit (x INTEGER);"),
                 Migration(version=2, script="COMMIT;"),
             ),
-        )
+        ),
+    ):
+        pass
     assert _version_and_tables(path) == (0, {"survit"})
 
 
@@ -926,8 +969,11 @@ def test_stray_commit_followed_by_a_failure_keeps_the_starting_version(tmp_path:
     # be written (otherwise the migration would be marked applied even though it failed).
     path = tmp_path / "commit2.db"
     script = "CREATE TABLE t (x INTEGER);\nCOMMIT;\nINSERT INTO inexistante VALUES (1);"
-    with pytest.raises(RefusedDatabaseError, match="migration 1"):
-        _open(path, scripts=(Migration(version=1, script=script),))
+    with (
+        pytest.raises(RefusedDatabaseError, match="migration 1"),
+        _open(path, scripts=(Migration(version=1, script=script),)),
+    ):
+        pass
     assert _version_and_tables(path)[0] == 0
 
 
@@ -936,8 +982,11 @@ def test_open_closes_the_connection_when_configuring_fails(tmp_path: Path) -> No
     path.write_bytes(b"not a database" * 100)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(RefusedDatabaseError, match="not a database"):
-            _open(path, scripts=())
+        with (
+            pytest.raises(RefusedDatabaseError, match="not a database"),
+            _open(path, scripts=()),
+        ):
+            pass
         # A connection left open warns when it is collected.
         gc.collect()
     assert [w for w in caught if issubclass(w.category, ResourceWarning)] == []
@@ -948,8 +997,11 @@ def test_a_vacuum_in_a_script_fails_inside_the_block(tmp_path: Path) -> None:
     scripts.mkdir()
     (scripts / "0001_vacuum.sql").write_text("VACUUM;", encoding="utf-8")
     path = tmp_path / "vacuum.db"
-    with pytest.raises(RefusedDatabaseError, match="cannot VACUUM from within a transaction"):
-        _open(path, scripts=load_scripts(scripts))
+    with (
+        pytest.raises(RefusedDatabaseError, match="cannot VACUUM from within a transaction"),
+        _open(path, scripts=load_scripts(scripts)),
+    ):
+        pass
     assert _version_and_tables(path)[0] == 0
 
 
@@ -958,7 +1010,7 @@ def test_the_pragmas_a_script_sets_end_with_the_block(tmp_path: Path) -> None:
     scripts = (Migration(version=1, script=script),)
     with closing(sqlite3.connect(":memory:")) as fresh:
         build_pragmas = rows(fresh, sql="SELECT * FROM pragma_secure_delete, pragma_cache_size")
-    with closing(_open(tmp_path / "pragmas.db", scripts=scripts)) as connection:
+    with _open(tmp_path / "pragmas.db", scripts=scripts) as connection:
         pragmas = rows(connection, sql="SELECT * FROM pragma_secure_delete, pragma_cache_size")
     assert pragmas == build_pragmas
 
@@ -1007,7 +1059,8 @@ def test_a_block_of_migrations_leaving_a_quarter_free_is_compacted_after_it(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "block.db"
-    _open(path, scripts=_block_freeing(6)).close()
+    with _open(path, scripts=_block_freeing(6)):
+        pass
     assert _page_and_free_counts(path)[1] == 0
 
 
@@ -1016,7 +1069,8 @@ def test_a_block_of_migrations_leaving_less_than_a_quarter_free_is_not_compacted
 ) -> None:
     """A block that frees nothing, a column added, rewrites no catalog."""
     path = tmp_path / "block.db"
-    _open(path, scripts=_block_freeing(5)).close()
+    with _open(path, scripts=_block_freeing(5)):
+        pass
     assert _page_and_free_counts(path) == (21, 5)
 
 
@@ -1027,8 +1081,11 @@ def test_a_shutdown_requested_as_the_block_commits_stops_the_opening_before_the_
     # The block's last statement: none after it runs long enough to meet the check.
     scripts = (*_block_freeing(6), Migration(version=4, script="SELECT request_shutdown();"))
     message = f"the opening of {path} stopped, the database at version 4"
-    with pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"):
-        database_connector_with_shutdown(ShutdownFlag()).open(path, scripts=scripts)
+    with (
+        pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
+        database_connector_with_shutdown(ShutdownFlag()).database(path, scripts=scripts),
+    ):
+        pass
     assert _version_and_tables(path)[0] == 4
     assert _page_and_free_counts(path)[1] == 6
 
@@ -1037,14 +1094,15 @@ def test_the_reclaim_leaves_the_wal_empty(tmp_path: Path) -> None:
     """The crawler holds its connection for good, so a WAL the reclaim grew would never shrink."""
     path = tmp_path / "wal.db"
     _with_free_pages(path, kept_pages=10, freed_pages=4)
-    with closing(_open(path, scripts=())):
+    with _open(path, scripts=()):
         assert Path(f"{path}-wal").stat().st_size == 0
 
 
 def test_an_opening_with_nothing_pending_compacts_a_quarter_free(tmp_path: Path) -> None:
     path = tmp_path / "quarter.db"
     assert _with_free_pages(path, kept_pages=10, freed_pages=4) == (16, 4)
-    _open(path, scripts=()).close()
+    with _open(path, scripts=()):
+        pass
     assert _page_and_free_counts(path)[1] == 0
 
 
@@ -1053,8 +1111,11 @@ def test_the_reclaim_is_announced_with_the_space_it_gives_back(
 ) -> None:
     path = tmp_path / "announced.db"
     assert _with_free_pages(path, kept_pages=10, freed_pages=4) == (16, 4)
-    with caplog.at_level("INFO"):
-        _open(path, scripts=()).close()
+    with (
+        caplog.at_level("INFO"),
+        _open(path, scripts=()),
+    ):
+        pass
     assert caplog.messages == [
         f"reclaim of {path}: giving back {gigabytes(4 * 4096)} of free pages, 25 % of the file; "
         "a stop now costs only the time spent"
@@ -1067,8 +1128,11 @@ def test_the_reclaim_reports_every_30_s_while_it_runs(
     path = tmp_path / "ticked.db"
     _with_free_pages(path, kept_pages=10, freed_pages=4)
     ticker = FakeTicker()
-    with caplog.at_level("INFO"):
-        database_connector_ticked_by_progress(ticker).open(path, scripts=()).close()
+    with (
+        caplog.at_level("INFO"),
+        database_connector_ticked_by_progress(ticker).database(path, scripts=()),
+    ):
+        pass
     assert caplog.messages[1:3] == [
         f"reclaim of {path}: giving back free pages, 30 s elapsed",
         f"reclaim of {path}: giving back free pages, 60 s elapsed",
@@ -1079,7 +1143,8 @@ def test_the_reclaim_reports_every_30_s_while_it_runs(
 def test_an_opening_with_nothing_pending_leaves_less_than_a_quarter_free(tmp_path: Path) -> None:
     path = tmp_path / "below.db"
     assert _with_free_pages(path, kept_pages=11, freed_pages=4) == (17, 4)
-    _open(path, scripts=()).close()
+    with _open(path, scripts=()):
+        pass
     assert _page_and_free_counts(path) == (17, 4)
 
 
@@ -1089,8 +1154,11 @@ def test_a_failed_reclaim_refuses_the_database(tmp_path: Path) -> None:
     connector = database_connector_setting("PRAGMA busy_timeout = 0")
     with closing(sqlite3.connect(path, autocommit=True)) as holder:
         holder.execute("BEGIN IMMEDIATE")
-        with pytest.raises(RefusedDatabaseError, match="^reclaim failed: database is locked"):
-            connector.open(path, scripts=())
+        with (
+            pytest.raises(RefusedDatabaseError, match="^reclaim failed: database is locked"),
+            connector.database(path, scripts=()),
+        ):
+            pass
 
 
 # --- After a block: the connection opened again, the memory given back ---
@@ -1103,7 +1171,7 @@ def test_an_opening_that_migrated_returns_a_connection_opened_after_the_block(
 ) -> None:
     connector = database_connector_registering("migrated_here")
     with (
-        closing(connector.open(tmp_path / "catalog.db", scripts=_ONE_SCRIPT)) as connection,
+        connector.database(tmp_path / "catalog.db", scripts=_ONE_SCRIPT) as connection,
         pytest.raises(sqlite3.OperationalError, match="no such function: migrated_here"),
     ):
         connection.execute("SELECT migrated_here()")
@@ -1111,14 +1179,15 @@ def test_an_opening_that_migrated_returns_a_connection_opened_after_the_block(
 
 def test_an_opening_with_nothing_pending_returns_its_first_connection(tmp_path: Path) -> None:
     connector = database_connector_registering("opened_here")
-    with closing(connector.open(tmp_path / "catalog.db", scripts=())) as connection:
+    with connector.database(tmp_path / "catalog.db", scripts=()) as connection:
         assert rows(connection, sql="SELECT opened_here() AS here") == [{"here": 0}]
 
 
 def test_an_opening_that_migrated_leaves_no_connection_open(tmp_path: Path) -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        _open(tmp_path / "catalog.db", scripts=_ONE_SCRIPT).close()
+        with _open(tmp_path / "catalog.db", scripts=_ONE_SCRIPT):
+            pass
         # A connection left open warns when it is collected.
         gc.collect()
     assert [w for w in caught if issubclass(w.category, ResourceWarning)] == []
@@ -1134,5 +1203,6 @@ def test_an_opening_releases_the_memory_once_after_a_block(
 ) -> None:
     memory_releaser = FakeMemoryReleaser()
     connector = database_connector(memory_releaser=memory_releaser)
-    connector.open(tmp_path / "catalog.db", scripts=scripts).close()
+    with connector.database(tmp_path / "catalog.db", scripts=scripts):
+        pass
     assert memory_releaser.release_count == release_count

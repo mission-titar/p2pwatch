@@ -16,8 +16,8 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Keyword, NodeId
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 
 _A, _B = "a" * 32, "b" * 32
 _ID_A, _ID_B = (
@@ -72,32 +72,31 @@ def _content_hash(
 
 
 def _catalog_at_7(path: Path) -> None:
-    connection = open_catalog_at(path, version=7)
-    for native_id, size in ((_A, 100), (_B, 200)):
-        connection.execute(
-            "INSERT INTO files (ed2k_hash, size_bytes) VALUES (?, ?)", (native_id, size)
+    with catalog_scope_at(path, version=7) as connection:
+        for native_id, size in ((_A, 100), (_B, 200)):
+            connection.execute(
+                "INSERT INTO files (ed2k_hash, size_bytes) VALUES (?, ?)", (native_id, size)
+            )
+        for variant in _VARIANTS:
+            connection.execute(
+                "INSERT INTO observation_variants (ed2k_hash, filename, media_length_sec,"
+                " bitrate_kbps, raw_meta, keyword, node_id, content_hash)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (*variant, _content_hash(variant, file_ref=variant[0])),
+            )
+        connection.executemany("INSERT INTO observations VALUES (?, ?, ?)", _OBSERVATIONS)
+        connection.executemany(
+            "INSERT INTO match_decisions (ed2k_hash, target_id, rule_name, tier, decided_at,"
+            " node_id) VALUES (?, ?, ?, ?, ?, ?)",
+            _DECISIONS,
         )
-    for variant in _VARIANTS:
-        connection.execute(
-            "INSERT INTO observation_variants (ed2k_hash, filename, media_length_sec, bitrate_kbps,"
-            " raw_meta, keyword, node_id, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (*variant, _content_hash(variant, file_ref=variant[0])),
-        )
-    connection.executemany("INSERT INTO observations VALUES (?, ?, ?)", _OBSERVATIONS)
-    connection.executemany(
-        "INSERT INTO match_decisions (ed2k_hash, target_id, rule_name, tier, decided_at, node_id)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        _DECISIONS,
-    )
-    connection.close()
 
 
 @pytest.fixture
 def migrated(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     _catalog_at_7(tmp_path / "catalog.db")
-    connection = open_catalog_at(tmp_path / "catalog.db", version=8)
-    yield connection
-    connection.close()
+    with catalog_scope_at(tmp_path / "catalog.db", version=8) as connection:
+        yield connection
 
 
 def test_files_are_keyed_by_the_file_id_of_their_network_and_native_id(
@@ -166,15 +165,14 @@ def test_files_refuse_a_non_canonical_ed2k_id_or_an_unknown_network(
 def test_a_new_observation_reuses_the_variant_0008_rekeyed(tmp_path: Path) -> None:
     """The store and 0008 hash a variant alike, or every file gets a second variant."""
     _catalog_at_7(tmp_path / "catalog.db")
-    migrated = open_catalog(tmp_path / "catalog.db")  # the store writes today's columns
-    reported_file = ReportedFile(
-        file=FileKey(network=Network.ED2K, native_id=_B),
-        filename="b.avi",
-        size_bytes=200,
-        source_count=4,
-        keyword=Keyword("keroro"),
-    )
-    try:
+    with catalog_scope(tmp_path / "catalog.db") as migrated:  # the store writes today's columns
+        reported_file = ReportedFile(
+            file=FileKey(network=Network.ED2K, native_id=_B),
+            filename="b.avi",
+            size_bytes=200,
+            source_count=4,
+            keyword=Keyword("keroro"),
+        )
         SqliteObservationStore(migrated).record_observation(
             FileObservation(
                 reported_file=reported_file,
@@ -188,20 +186,15 @@ def test_a_new_observation_reuses_the_variant_0008_rekeyed(tmp_path: Path) -> No
         assert rows(migrated, sql="SELECT count(*) AS observation_count FROM observations") == [
             {"observation_count": 5}
         ]
-    finally:
-        migrated.close()
 
 
 def test_migrating_leaves_none_of_the_pragmas_0008_sets(tmp_path: Path) -> None:
     with closing(sqlite3.connect(":memory:")) as fresh:
         build_pragmas = rows(fresh, sql="SELECT * FROM pragma_secure_delete, pragma_cache_size")
     _catalog_at_7(tmp_path / "catalog.db")
-    connection = open_catalog_at(tmp_path / "catalog.db", version=8)
-    try:
+    with catalog_scope_at(tmp_path / "catalog.db", version=8) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 8}]
         assert (
             rows(connection, sql="SELECT * FROM pragma_secure_delete, pragma_cache_size")
             == build_pragmas
         )
-    finally:
-        connection.close()

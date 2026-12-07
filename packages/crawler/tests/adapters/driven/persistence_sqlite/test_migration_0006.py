@@ -10,8 +10,8 @@ import pytest
 
 from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 
 _HASH = "a" * 32
 _DEAD_TABLES = ("source_observations", "sources", "file_observation_ranges")
@@ -27,11 +27,10 @@ _RANGE = (
 
 
 def _write_catalog_at_5(path: Path, *, with_range: bool) -> None:
-    connection = open_catalog_at(path, version=5)
-    connection.execute(f"INSERT INTO files (ed2k_hash, size_bytes) VALUES ('{_HASH}', 1)")
-    if with_range:
-        connection.execute(_RANGE)
-    connection.close()
+    with catalog_scope_at(path, version=5) as connection:
+        connection.execute(f"INSERT INTO files (ed2k_hash, size_bytes) VALUES ('{_HASH}', 1)")
+        if with_range:
+            connection.execute(_RANGE)
 
 
 def _schema_names(connection: sqlite3.Connection) -> set[str]:
@@ -43,8 +42,11 @@ def test_a_catalog_holding_ranges_refuses_to_migrate(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
     _write_catalog_at_5(path, with_range=True)
 
-    with pytest.raises(RefusedDatabaseError, match="file_observation_ranges"):
-        open_catalog(path)
+    with (
+        pytest.raises(RefusedDatabaseError, match="file_observation_ranges"),
+        catalog_scope(path),
+    ):
+        pass
 
     raw = sqlite3.connect(path)
     try:
@@ -62,10 +64,7 @@ def test_a_catalog_without_ranges_drops_the_dead_tables_and_keeps_its_files(
     path = tmp_path / "catalog.db"
     _write_catalog_at_5(path, with_range=False)
 
-    connection = open_catalog_at(path, version=6)
-    try:
+    with catalog_scope_at(path, version=6) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 6}]
         assert not _schema_names(connection) & {*_DEAD_TABLES, "migration_0006_guard"}
         assert rows(connection, sql="SELECT ed2k_hash FROM files") == [{"ed2k_hash": _HASH}]
-    finally:
-        connection.close()

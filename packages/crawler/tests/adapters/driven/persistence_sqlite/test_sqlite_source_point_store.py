@@ -26,7 +26,7 @@ from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
     StorageRefusal,
     refusing,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import (
     file_id,
     insert_file,
@@ -61,9 +61,8 @@ def _points(catalog: sqlite3.Connection, *moments: datetime) -> None:
 
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    yield catalog
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        yield catalog
 
 
 @pytest.fixture

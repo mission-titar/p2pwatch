@@ -25,7 +25,7 @@ from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
     StorageRefusal,
     refusing,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import insert_decision, insert_file
 from tests.support.refused_writes import RefuseWrites
 
@@ -55,9 +55,8 @@ def _retraction(file: FileKey, *, node_id: NodeId = _NODE_ID) -> DatedDecision[R
 
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    yield catalog
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        yield catalog
 
 
 @pytest.fixture

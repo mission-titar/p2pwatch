@@ -26,7 +26,7 @@ from p2pwatch.domain.source import (
     SourceRole,
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import insert_file
 
 _FILE = FileKey(network=Network.ED2K, native_id="a" * 32)
@@ -66,10 +66,9 @@ def _point(
 
 @pytest.fixture
 def catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_catalog(tmp_path / "catalog.db")
-    insert_file(connection, native_id=_FILE.native_id)
-    yield connection
-    connection.close()
+    with catalog_scope(tmp_path / "catalog.db") as connection:
+        insert_file(connection, native_id=_FILE.native_id)
+        yield connection
 
 
 @pytest.fixture

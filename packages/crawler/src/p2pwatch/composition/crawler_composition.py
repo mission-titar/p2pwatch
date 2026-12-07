@@ -3,10 +3,8 @@ composer builds, then runs the crawl its composer builds on them."""
 
 import asyncio
 import logging
-import sqlite3
 import sys
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from importlib.metadata import version
 from pathlib import Path, PurePath
 
@@ -26,15 +24,6 @@ _AMULE_API_TIMEOUT_SECONDS = 10.0
 def _print_progress(message: str) -> None:
     """Human shutdown line on stderr (spec §6: observable progress, outside logging)."""
     print(message, file=sys.stderr, flush=True)
-
-
-@asynccontextmanager
-async def closing_database(connection: sqlite3.Connection) -> AsyncIterator[sqlite3.Connection]:
-    """``contextlib.closing`` for an ``async with``, which takes no synchronous context manager."""
-    try:
-        yield connection
-    finally:
-        connection.close()
 
 
 class CrawlerComposition(CrawlerRunner):
@@ -94,12 +83,8 @@ class CrawlerComposition(CrawlerRunner):
                     deadline_seconds=crawler_config.shutdown_deadline_seconds,
                     run_state_reader=composer.run_state_store,
                 ),
-                closing_database(
-                    composer.connector.open_catalog(Path(crawler_config.catalog_db_path))
-                ) as catalog,
-                closing_database(
-                    composer.connector.open_local(Path(crawler_config.local_db_path))
-                ) as local,
+                composer.connector.catalog(Path(crawler_config.catalog_db_path)) as catalog,
+                composer.connector.local(Path(crawler_config.local_db_path)) as local,
                 serve_webui(composer.webui_thread) as webui,
                 # Tolerates amuled down and a refused password.
                 composer.amule_client(local) as amule_client,
