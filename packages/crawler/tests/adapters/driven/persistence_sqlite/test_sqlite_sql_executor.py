@@ -1,7 +1,7 @@
 """TDD tests for ``SqliteSqlExecutor``, the read-only SQL console's execution adapter (spec §11).
 
-The tests seed a real ``catalog.db`` via the writer (``open_catalog``) so ``open_reader`` has a
-real ``mode=ro`` file to open.
+The tests seed a real ``catalog.db`` via the writer (``catalog``) so ``reader`` has a real
+``mode=ro`` file to open.
 """
 
 from datetime import timedelta
@@ -13,8 +13,8 @@ from p2pwatch.domain.file_key import FileKey, Network
 from tests.fakes.adapters.driven.fake_ticking_monotonic_clock import FakeTickingMonotonicClock
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_reader,
+    catalog_scope,
+    reader_scope,
 )
 from tests.support.catalog_rows import insert_file
 
@@ -30,11 +30,8 @@ _PAST_BUDGET_SQL = (
 
 def _seed_catalog(path: Path) -> None:
     """Create + seed a real catalog.db via the writer."""
-    writer = open_catalog(path)
-    try:
+    with catalog_scope(path) as writer:
         insert_file(writer, native_id=_HASH_A, size_bytes=10)
-    finally:
-        writer.close()
 
 
 # ---------------------------------------------------------------------------
@@ -49,7 +46,7 @@ def test_select_returns_columns_and_rows(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTickingMonotonicClock(FakeTime()),
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -70,7 +67,7 @@ def test_a_column_name_repeated_keeps_both_columns_in_order(tmp_path: Path) -> N
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTickingMonotonicClock(FakeTime()),
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute("SELECT 1 AS a, 2 AS a", row_cap=1000, time_limit=_TIME_LIMIT)
@@ -85,7 +82,7 @@ def test_renders_none_cell_as_null_literal(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -103,7 +100,7 @@ def test_renders_a_blob_cell_as_lowercase_hex(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -121,7 +118,7 @@ def test_write_is_rejected_read_only(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -140,7 +137,7 @@ def test_multi_statement_is_rejected(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -157,7 +154,7 @@ def test_row_cap_truncates_and_flags(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -178,7 +175,7 @@ def test_runaway_is_aborted_by_timeout(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTickingMonotonicClock(FakeTime()),
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -197,7 +194,7 @@ def test_the_budget_is_checked_only_at_its_step_of_instructions(tmp_path: Path) 
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTickingMonotonicClock(FakeTime()),
         budget_check_instructions=10**9,
     ).execute(_PAST_BUDGET_SQL, row_cap=1000, time_limit=_TIME_LIMIT)
@@ -213,7 +210,7 @@ def test_malformed_sql_yields_error_not_exception(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -231,7 +228,7 @@ def test_other_sqlite_error_is_absorbed(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -249,7 +246,7 @@ def test_statement_without_result_columns_is_safe(tmp_path: Path) -> None:
     _seed_catalog(path)
     query_answer = SqliteSqlExecutor(
         path,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute(
@@ -264,7 +261,7 @@ def test_statement_without_result_columns_is_safe(tmp_path: Path) -> None:
 def test_a_database_that_cannot_be_opened_is_a_failure(unreadable_database: Path) -> None:
     query_answer = SqliteSqlExecutor(
         unreadable_database,
-        open_reader=open_reader,
+        reader_connector=reader_scope,
         monotonic_clock=FakeTime().monotonic,
         budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
     ).execute("SELECT 1 FROM files", row_cap=1000, time_limit=_TIME_LIMIT)

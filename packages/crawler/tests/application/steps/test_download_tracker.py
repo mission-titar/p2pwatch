@@ -22,7 +22,7 @@ from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import local_scope
 from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,
@@ -380,33 +380,31 @@ async def test_a_failure_the_client_reports_stays_failed_round_after_round() -> 
 async def test_waiting_for_sources_is_not_failing_for_a_simulated_year(tmp_path: Path) -> None:
     # The real TTL of one day, a month between rounds, the client listing the download each one.
     fake_time = FakeTime()
-    connection = open_local(tmp_path / "local.db")
-    tracked_download_store = SqliteTrackedDownloadStore(connection)
-    tracked_download_store.record_queued(
-        key(HASH_A), target_id=TargetId("062A"), queued_at=fake_time.wall.now()
-    )
-    waiting = status(HASH_A, total=10, waiting=WaitingReason.NO_SOURCE)
-    client = FakeDownloadClient(listed=[(waiting,)] * 12)
-    cycle = build_cycle(
-        client=client,
-        tracked_download_store=tracked_download_store,
-        lost_after=timedelta(days=1),
-        fake_time=fake_time,
-    )
-    for _ in range(12):
-        fake_time.advance(timedelta(days=30))
-        await cycle.run_once()
-    assert rows(connection, sql="SELECT state, waiting_reason, failure_reason FROM downloads") == [
-        {"state": "downloading", "waiting_reason": "no_source", "failure_reason": None}
-    ]
-    connection.close()
+    with local_scope(tmp_path / "local.db") as connection:
+        tracked_download_store = SqliteTrackedDownloadStore(connection)
+        tracked_download_store.record_queued(
+            key(HASH_A), target_id=TargetId("062A"), queued_at=fake_time.wall.now()
+        )
+        waiting = status(HASH_A, total=10, waiting=WaitingReason.NO_SOURCE)
+        client = FakeDownloadClient(listed=[(waiting,)] * 12)
+        cycle = build_cycle(
+            client=client,
+            tracked_download_store=tracked_download_store,
+            lost_after=timedelta(days=1),
+            fake_time=fake_time,
+        )
+        for _ in range(12):
+            fake_time.advance(timedelta(days=30))
+            await cycle.run_once()
+        assert rows(
+            connection, sql="SELECT state, waiting_reason, failure_reason FROM downloads"
+        ) == [{"state": "downloading", "waiting_reason": "no_source", "failure_reason": None}]
 
 
 @pytest.fixture
 def real_tracked_download_store(tmp_path: Path) -> Iterator[SqliteTrackedDownloadStore]:
-    connection = open_local(tmp_path / "local.db")
-    yield SqliteTrackedDownloadStore(connection)
-    connection.close()
+    with local_scope(tmp_path / "local.db") as connection:
+        yield SqliteTrackedDownloadStore(connection)
 
 
 @pytest.mark.asyncio

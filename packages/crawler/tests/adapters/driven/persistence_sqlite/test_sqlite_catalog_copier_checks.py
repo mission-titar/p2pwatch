@@ -3,7 +3,6 @@ row inconsistent with its keys, is refused before the destination is opened, whe
 creates it or migrates it."""
 
 import dataclasses
-from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,11 +28,11 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.source import SourceKey, SourcePoint, SourceReading, SourceRole
 from tests.support.adapters.driven.persistence_sqlite.helpers import rows_without_id
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    catalog_scope,
     database_connector,
-    open_catalog,
-    open_reader,
+    reader_scope,
 )
 
 _FILE = FileKey(network=Network.ED2K, native_id="a" * 32)
@@ -108,7 +107,7 @@ def _clean_catalog(path: Path) -> Path:
         )
         for connectable in (None, True, False)
     ]
-    with closing(open_catalog(path)) as connection:
+    with catalog_scope(path) as connection:
         SqliteObservationStore(connection).record_observation(
             FileObservation(reported_file=reported_file, observed_at=_T0, node_id=_NODE_ID)
         )
@@ -123,7 +122,7 @@ def _seed(catalog: Path, *, table: str, column: str, value_sql: str) -> None:
     """Appends to ``table`` a copy of its first row, ``column`` set to the SQL ``value_sql``."""
     # A fresh native_id and content_hash keep the copy clear of the UNIQUE constraints.
     replaced = {"native_id": f"'{'b' * 32}'", "content_hash": "randomblob(16)", column: value_sql}
-    with closing(open_catalog(catalog)) as connection:
+    with catalog_scope(catalog) as connection:
         columns = connection.execute(
             "SELECT name FROM pragma_table_info(?) WHERE pk = 0 OR name = ?", (table, column)
         )
@@ -141,7 +140,8 @@ def _destination(directory: Path, *, into: bool) -> Path:
     if not into:
         return directory / "merged.db"
     path = directory / "catalog.db"
-    open_catalog_at(path, version=5).close()
+    with catalog_scope_at(path, version=5):
+        pass
     return path
 
 
@@ -149,7 +149,7 @@ def _state(destination: Path) -> tuple[bytes | None, list[str]]:
     """``destination``'s digest if it exists, then the files beside it, the reader's included."""
     digest = None
     if destination.exists():
-        with closing(open_reader(destination)) as reader:
+        with reader_scope(destination) as reader:
             digest = database_digest(reader)
     return digest, sorted(path.name for path in destination.parent.iterdir())
 
@@ -200,7 +200,7 @@ def test_a_source_holding_a_value_the_node_would_not_write_leaves_the_destinatio
 
 def test_a_text_column_of_a_table_the_schema_does_not_hold_is_checked_too(tmp_path: Path) -> None:
     source = _clean_catalog(tmp_path / "source.db")
-    with closing(open_catalog(source)) as connection:
+    with catalog_scope(source) as connection:
         connection.execute('CREATE TABLE "no""tes" (body TEXT)')
         connection.execute("""INSERT INTO "no""tes" (body) VALUES (CAST(x'ff' AS TEXT))""")
 
@@ -213,7 +213,7 @@ def test_a_text_column_of_a_table_the_schema_does_not_hold_is_checked_too(tmp_pa
 
 def test_a_source_native_id_its_network_refuses_is_named(tmp_path: Path) -> None:
     source = _clean_catalog(tmp_path / "source.db")
-    with closing(open_catalog(source)) as connection:
+    with catalog_scope(source) as connection:
         connection.execute("PRAGMA ignore_check_constraints = ON")
         connection.execute("INSERT INTO sources VALUES (zeroblob(16), 'ed2k', 'not a user hash')")
 
@@ -226,7 +226,7 @@ def test_a_source_native_id_its_network_refuses_is_named(tmp_path: Path) -> None
 
 def test_a_source_missing_a_table_cannot_be_checked(tmp_path: Path) -> None:
     source = _clean_catalog(tmp_path / "source.db")
-    with closing(open_catalog(source)) as connection:
+    with catalog_scope(source) as connection:
         connection.execute("DROP TABLE match_decisions")
 
     with pytest.raises(CatalogCopyError) as raised:

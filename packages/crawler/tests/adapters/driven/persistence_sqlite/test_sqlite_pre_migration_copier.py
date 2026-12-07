@@ -2,7 +2,8 @@ import errno
 import os
 import re
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import timedelta
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import (
     load_scripts,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    ConnectionScope,
     SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
@@ -36,7 +38,7 @@ from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     database_connector,
-    open_reader,
+    reader_scope,
 )
 
 _AMPLE_BYTES = 1 << 62
@@ -53,10 +55,10 @@ def _scripts(directory: Path, *pending: str) -> tuple[Migration, ...]:
     return load_scripts(directory)
 
 
-def _seeded(path: Path, *, scripts: tuple[Migration, ...]) -> sqlite3.Connection:
+def _seeded(path: Path, *, scripts: tuple[Migration, ...]) -> ConnectionScope:
     """A database at version 2, its two rows in ``t``, the later scripts pending."""
     path.parent.mkdir()
-    return database_connector().open(path, scripts=scripts[: len(_SEED)])
+    return database_connector().database(path, scripts=scripts[: len(_SEED)])
 
 
 def _pending(scripts: tuple[Migration, ...]) -> PendingMigrations:
@@ -83,9 +85,9 @@ def _copy_names(directory: Path) -> list[str]:
 def test_no_marked_pending_migration_makes_no_copy(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", "CREATE TABLE u (y);", "CREATE TABLE v (z);")
     path = tmp_path / "data" / "catalog.db"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         _copier().ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     assert _copy_names(path.parent) == []
 
@@ -95,9 +97,9 @@ def test_a_marked_migration_second_among_the_pending_copies_before_the_first(
 ) -> None:
     scripts = _scripts(tmp_path / "scripts", "CREATE TABLE u (y);", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         _copier().ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     assert _copy_names(path.parent) == [_COPY_NAME]
     with closing(sqlite3.connect(f"file:{path.parent / _COPY_NAME}?mode=ro", uri=True)) as copy:
@@ -124,7 +126,7 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
             ticker.tick()
         return 0
 
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         connection.execute(
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) "
             "INSERT INTO t SELECT randomblob(500) FROM n"
@@ -138,7 +140,7 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
         connection.set_progress_handler(tick_once_partly_written, 100)
         with caplog.at_level("INFO"):
             _copier(ticker=ticker).ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
     [written_bytes] = written
     assert 0 < written_bytes < live_bytes
@@ -168,12 +170,12 @@ def test_a_tick_before_the_copy_s_file_exists_reports_nothing_written(
             ticker.tick()
         return 0
 
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         live_bytes = _pragma(connection, name="page_size") * _pragma(connection, name="page_count")
         connection.set_progress_handler(tick_once_before_the_file, 1)
         with caplog.at_level("INFO"):
             _copier(ticker=ticker).ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
     assert ticked
     assert caplog.messages[1] == (
@@ -197,16 +199,16 @@ def test_the_comparison_with_an_earlier_copy_is_announced_then_its_time_every_30
             ticker.tick()
         return 0
 
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         copier.ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
         caplog.clear()
         ticker.periods.clear()
         connection.set_progress_handler(tick_once, 1)
         with caplog.at_level("INFO"):
             copier.ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
     assert caplog.messages == [
         f"pre-migration copy of {path}: comparing with {copy}, the copy an earlier start made, "
@@ -223,12 +225,12 @@ def test_an_interrupted_copy_is_named_as_it_is_deleted(
     scripts = _scripts(tmp_path / "scripts", "CREATE TABLE u (y);")
     path = tmp_path / "data" / "catalog.db"
     partial = path.parent / "catalog.db.pre-0003.partial"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         partial.write_bytes(b"a copy a stop interrupted")
         (path.parent / "catalog.db.pre-0003.partial-journal").write_bytes(b"its journal")
         with caplog.at_level("INFO"):
             _copier().ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
     assert caplog.messages == [
         f"pre-migration copy of {path}: the previous start's copy was interrupted, "
@@ -241,12 +243,12 @@ def test_a_new_database_is_not_copied(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     path.parent.mkdir()
-    with closing(database_connector().open(path, scripts=())) as connection:
+    with database_connector().database(path, scripts=()) as connection:
         _copier().ensure_copy(
             connection,
             path=path,
             pending=PendingMigrations(current_version=0, migrations=scripts),
-            open_reader=open_reader,
+            reader_connector=reader_scope,
         )
     assert _copy_names(path.parent) == []
 
@@ -283,14 +285,14 @@ def test_one_byte_short_refuses_before_any_write(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     with (
-        closing(_seeded(path, scripts=scripts)) as connection,
+        _seeded(path, scripts=scripts) as connection,
         closing(_keep_a_wal_with_free_pages(path)),
     ):
         need_bytes = _need_bytes(connection, path=path)
         free_bytes = FakeFreeBytes(need_bytes - 1)
         with pytest.raises(OutOfSpaceError) as refusal:
             _copier(free_bytes).ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
         assert str(refusal.value) == str(
             OutOfSpaceError(
@@ -314,10 +316,10 @@ def test_a_free_space_that_cannot_be_measured_raises_a_migration_error(tmp_path:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     copier = SqlitePreMigrationCopier(FakeTime().wall, ticker=FakeTicker(), free_bytes=unmeasurable)
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         with pytest.raises(MigrationError) as refusal:
             copier.ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
         assert str(refusal.value) == (
             f"pre-migration copy of {path} failed: free space of {path.parent} unknown"
@@ -329,12 +331,12 @@ def test_exactly_the_free_space_needed_copies(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     with (
-        closing(_seeded(path, scripts=scripts)) as connection,
+        _seeded(path, scripts=scripts) as connection,
         closing(_keep_a_wal_with_free_pages(path)),
     ):
         free_bytes = FakeFreeBytes(_need_bytes(connection, path=path))
         _copier(free_bytes).ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     assert _copy_names(path.parent) == [_COPY_NAME]
 
@@ -343,12 +345,12 @@ def test_a_leftover_is_deleted_before_the_copy(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     other_database_leftover = path.parent / "local.db.pre-0003.partial"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         connection.execute("VACUUM INTO ?", (str(path.parent / "catalog.db.pre-0003.partial"),))
         (path.parent / "catalog.db.pre-0002.partial-journal").write_bytes(b"\0" * 512)
         other_database_leftover.write_bytes(b"local")
         _copier().ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     assert _copy_names(path.parent) == [_COPY_NAME, other_database_leftover.name]
     with closing(sqlite3.connect(f"file:{path.parent / _COPY_NAME}?mode=ro", uri=True)) as copy:
@@ -358,11 +360,11 @@ def test_a_leftover_is_deleted_before_the_copy(tmp_path: Path) -> None:
 def test_a_leftover_that_cannot_be_deleted_raises_a_migration_error(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         (path.parent / "catalog.db.pre-0003.partial").mkdir()
         with pytest.raises(MigrationError, match=r"catalog\.db\.pre-0003\.partial"):
             _copier().ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
 
 
@@ -371,11 +373,11 @@ def test_a_write_ahead_log_removed_before_the_copy_raises_a_migration_error(
 ) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         Path(f"{path}-wal").unlink()
         with pytest.raises(MigrationError, match=r"catalog\.db-wal"):
             _copier().ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
     assert _copy_names(path.parent) == []
 
@@ -383,12 +385,12 @@ def test_a_write_ahead_log_removed_before_the_copy_raises_a_migration_error(
 def test_a_taken_name_refuses_and_leaves_its_file(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         taken = path.parent / _COPY_NAME
         taken.write_bytes(b"taken")
         with pytest.raises(MigrationError, match=_COPY_NAME):
             _copier().ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
     assert taken.read_bytes() == b"taken"
     assert _copy_names(path.parent) == [_COPY_NAME]
@@ -400,11 +402,11 @@ def test_a_link_the_filesystem_refuses_raises_a_migration_error(tmp_path: Path) 
     path = tmp_path / "data" / ("c" * (255 - len(".pre-0003.partial-journal")))
     final_name = f"{path.name}.pre-0003.2026-06-12_00-00-00_UTC"
     with (
-        closing(_seeded(path, scripts=scripts)) as connection,
+        _seeded(path, scripts=scripts) as connection,
         pytest.raises(MigrationError, match=rf"{final_name}\b.*File name too long"),
     ):
         _copier().ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     assert _copy_names(path.parent) == []
 
@@ -447,39 +449,38 @@ def test_a_copy_of_a_database_named_by_a_relative_path_is_reused(tmp_path: Path)
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     # A URI escapes these characters.
     path = tmp_path / "data #%?" / "catalog.db"
-    _seeded(path, scripts=scripts).close()
+    with _seeded(path, scripts=scripts):
+        pass
     relative_path = Path(os.path.relpath(path))
     time = FakeTime()
     copier = _copier(time=time)
-    with closing(
-        database_connector().open(relative_path, scripts=scripts[: len(_SEED)])
-    ) as connection:
+    with database_connector().database(relative_path, scripts=scripts[: len(_SEED)]) as connection:
         copier.ensure_copy(
-            connection, path=relative_path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=relative_path, pending=_pending(scripts), reader_connector=reader_scope
         )
         time.advance(timedelta(minutes=1))
         copier.ensure_copy(
-            connection, path=relative_path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=relative_path, pending=_pending(scripts), reader_connector=reader_scope
         )
     assert _copy_names(path.parent) == [_COPY_NAME]
 
 
-def test_the_latest_copy_is_read_through_the_open_reader_given(tmp_path: Path) -> None:
+def test_the_latest_copy_is_read_through_the_reader_connector_given(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     opened: list[Path] = []
 
-    def recording_open_reader(candidate: Path) -> sqlite3.Connection:
+    def recording_reader(candidate: Path) -> ConnectionScope:
         opened.append(candidate)
-        return open_reader(candidate)
+        return reader_scope(candidate)
 
     copier = _copier()
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         copier.ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=recording_open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=recording_reader
         )
         copier.ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=recording_open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=recording_reader
         )
     assert opened == [path.parent / _COPY_NAME]
 
@@ -489,13 +490,15 @@ _FAILING = _COPY_BEFORE + "DELETE FROM t;\nINSERT INTO absent VALUES (1);"
 
 def _open(path: Path, *, scripts: tuple[Migration, ...], copier: SqlitePreMigrationCopier) -> None:
     """An open over the scripts through ``copier``, then the connection closed."""
-    SqliteDatabaseConnector(
+    connector = SqliteDatabaseConnector(
         copier,
         ticker=FakeTicker(),
         free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=lambda: False,
-    ).open(path, scripts=scripts).close()
+    )
+    with connector.database(path, scripts=scripts):
+        pass
 
 
 def test_a_block_failing_after_a_migration_succeeded_is_retried_on_the_same_copy(
@@ -503,7 +506,8 @@ def test_a_block_failing_after_a_migration_succeeded_is_retried_on_the_same_copy
 ) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;", _FAILING)
     path = tmp_path / "data" / "catalog.db"
-    _seeded(path, scripts=scripts).close()
+    with _seeded(path, scripts=scripts):
+        pass
     time = FakeTime()
     copier = _copier(time=time)
     with pytest.raises(RefusedDatabaseError, match="migration 4"):
@@ -521,7 +525,8 @@ def test_a_block_failing_after_a_migration_succeeded_is_retried_on_the_same_copy
 def test_a_changed_database_gets_a_new_copy(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _FAILING)
     path = tmp_path / "data" / "catalog.db"
-    _seeded(path, scripts=scripts).close()
+    with _seeded(path, scripts=scripts):
+        pass
     time = FakeTime()
     copier = _copier(time=time)
     with pytest.raises(RefusedDatabaseError, match="migration 3"):
@@ -543,14 +548,14 @@ def test_an_unreadable_candidate_is_not_reused(tmp_path: Path) -> None:
     time = FakeTime()
     copier = _copier(time=time)
     junk = path.parent / "catalog.db.pre-0003.2026-06-12_00-01-00_UTC"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         copier.ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
         junk.write_bytes(b"junk" * 1024)
         time.advance(timedelta(minutes=2))
         copier.ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     second_name = "catalog.db.pre-0003.2026-06-12_00-02-00_UTC"
     assert _copy_names(path.parent) == [_COPY_NAME, junk.name, second_name]
@@ -562,12 +567,12 @@ def test_a_candidate_that_cannot_be_opened_is_not_reused(tmp_path: Path) -> None
     path = tmp_path / "data" / "catalog.db"
     time = FakeTime()
     copier = _copier(time=time)
-    with closing(_seeded(path, scripts=scripts)) as connection:
-        # A directory under the copy's name: open_reader refuses it, as root too.
+    with _seeded(path, scripts=scripts) as connection:
+        # A directory under the copy's name: its reader's opening refuses it, as root too.
         (path.parent / _COPY_NAME).mkdir()
         time.advance(timedelta(minutes=2))
         copier.ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     second_name = "catalog.db.pre-0003.2026-06-12_00-02-00_UTC"
     assert _copy_names(path.parent) == [_COPY_NAME, second_name]
@@ -577,11 +582,11 @@ def test_a_candidate_that_cannot_be_opened_is_not_reused(tmp_path: Path) -> None
 def test_a_copy_sqlite_refuses_raises_persistence_error(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         connection.execute("BEGIN")
         with pytest.raises(PersistenceError, match="^cannot VACUUM from within a transaction$"):
             _copier().ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
 
 
@@ -593,13 +598,20 @@ def test_a_copy_its_connection_interrupts_raises_opening_interrupted_error(tmp_p
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     message = f"the pre-migration copy of {path} stopped, the database at version 2"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         connection.set_progress_handler(_interrupting, 1)
         with pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"):
             _copier().ensure_copy(
-                connection, path=path, pending=_pending(scripts), open_reader=open_reader
+                connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
     assert _copy_names(path.parent) == []
+
+
+@contextmanager
+def _interrupting_reader(candidate: Path) -> Iterator[sqlite3.Connection]:
+    with reader_scope(candidate) as reader:
+        reader.set_progress_handler(_interrupting, 1)
+        yield reader
 
 
 def test_a_comparison_its_candidate_interrupts_raises_opening_interrupted_error(
@@ -608,15 +620,10 @@ def test_a_comparison_its_candidate_interrupts_raises_opening_interrupted_error(
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
 
-    def interrupting_open_reader(candidate: Path) -> sqlite3.Connection:
-        reader = open_reader(candidate)
-        reader.set_progress_handler(_interrupting, 1)
-        return reader
-
     message = f"the pre-migration copy of {path} stopped, the database at version 2"
-    with closing(_seeded(path, scripts=scripts)) as connection:
+    with _seeded(path, scripts=scripts) as connection:
         _copier().ensure_copy(
-            connection, path=path, pending=_pending(scripts), open_reader=open_reader
+            connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
         with (
             caplog.at_level("WARNING"),
@@ -626,7 +633,7 @@ def test_a_comparison_its_candidate_interrupts_raises_opening_interrupted_error(
                 connection,
                 path=path,
                 pending=_pending(scripts),
-                open_reader=interrupting_open_reader,
+                reader_connector=_interrupting_reader,
             )
     assert caplog.messages == []
     assert _copy_names(path.parent) == [_COPY_NAME]

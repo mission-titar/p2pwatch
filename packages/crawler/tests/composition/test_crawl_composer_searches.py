@@ -18,8 +18,8 @@ from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.fake_amule_api import FakeAmuleApi
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_local,
+    catalog_scope,
+    local_scope,
 )
 from tests.support.composition.crawl_composer import (
     Loggers,
@@ -33,16 +33,14 @@ from tests.support.virtual_time import VirtualLoop
 
 @pytest.fixture
 def catalog_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_catalog(tmp_path / "catalog.db")
-    yield connection
-    connection.close()
+    with catalog_scope(tmp_path / "catalog.db") as connection:
+        yield connection
 
 
 @pytest.fixture
 def local_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_local(tmp_path / "local.db")
-    yield connection
-    connection.close()
+    with local_scope(tmp_path / "local.db") as connection:
+        yield connection
 
 
 def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limit(

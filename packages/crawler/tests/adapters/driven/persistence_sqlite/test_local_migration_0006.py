@@ -5,7 +5,7 @@ from importlib import resources
 from pathlib import Path
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import local_scope_at
 
 _LOCAL_MIGRATIONS = (
     resources.files("p2pwatch.adapters.driven.persistence_sqlite") / "migrations/local"
@@ -35,9 +35,6 @@ def test_0006_deletes_the_cycle_state_and_the_backoff_map(tmp_path: Path) -> Non
     path = tmp_path / "local.db"
     _write_local_db_at_version_5(path)
 
-    connection = open_local_at(path, version=6)
-    try:
+    with local_scope_at(path, version=6) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 6}]
         assert rows(connection, sql="SELECT key FROM scheduler_state") == []
-    finally:
-        connection.close()

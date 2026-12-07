@@ -19,10 +19,10 @@ from p2pwatch.domain.observation import FileObservation
 from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
-    open_catalog_at,
-    open_catalog_forcing_secure_delete_at,
+    catalog_scope_at,
+    catalog_scope_forcing_secure_delete_at,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 
 _A, _B = "a" * 32, "b" * 32
 _T1 = "2026-06-11T12:00:00.000001+00:00"
@@ -67,15 +67,16 @@ def _full_meta(complete: int) -> str:
 
 
 def _old_catalog(path: Path, *file_observations: tuple[object, ...]) -> None:
-    connection = open_catalog_at(path, version=6)
-    for native_id in sorted({str(observation[0]) for observation in file_observations}):
-        connection.execute("INSERT INTO files (ed2k_hash, size_bytes) VALUES (?, 1)", (native_id,))
-    for observation in file_observations:
-        connection.execute(
-            f"INSERT INTO file_observations ({_COLUMNS}) VALUES ({', '.join('?' * 13)})",
-            observation,
-        )
-    connection.close()
+    with catalog_scope_at(path, version=6) as connection:
+        for native_id in sorted({str(observation[0]) for observation in file_observations}):
+            connection.execute(
+                "INSERT INTO files (ed2k_hash, size_bytes) VALUES (?, 1)", (native_id,)
+            )
+        for observation in file_observations:
+            connection.execute(
+                f"INSERT INTO file_observations ({_COLUMNS}) VALUES ({', '.join('?' * 13)})",
+                observation,
+            )
 
 
 def _stamp_micros(stamp: str) -> int:
@@ -98,8 +99,7 @@ def test_observations_become_variants_with_their_timestamps_and_nothing_is_lost(
         _with(_FULL, observed_at=_T3, complete_source_count=3),
         _BARE,
     )
-    connection = open_catalog_at(path, version=7)
-    try:
+    with catalog_scope_at(path, version=7) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 7}]
         assert rows(connection, sql=_REBUILT) == [
             dict(zip(_REBUILT_COLUMNS, rebuilt, strict=True))
@@ -113,48 +113,37 @@ def test_observations_become_variants_with_their_timestamps_and_nothing_is_lost(
         assert rows(
             connection, sql="SELECT count(*) AS variant_count FROM observation_variants"
         ) == [{"variant_count": 3}]
-    finally:
-        connection.close()
 
 
 def test_identical_old_rows_become_one_observation(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
     _old_catalog(path, _BARE, _BARE)
-    connection = open_catalog_at(path, version=7)
-    try:
+    with catalog_scope_at(path, version=7) as connection:
         assert rows(connection, sql="SELECT count(*) AS observation_count FROM observations") == [
             {"observation_count": 1}
         ]
-    finally:
-        connection.close()
 
 
 def test_old_rows_differing_by_size_alone_become_one_variant(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
     _old_catalog(path, _BARE, _with(_BARE, size_bytes=201, observed_at=_T2))
-    connection = open_catalog_at(path, version=7)
-    try:
+    with catalog_scope_at(path, version=7) as connection:
         assert rows(
             connection,
             sql="SELECT (SELECT count(*) FROM observation_variants) AS variant_count,"
             " (SELECT count(*) FROM observations) AS observation_count",
         ) == [{"variant_count": 1, "observation_count": 2}]
-    finally:
-        connection.close()
 
 
 def test_the_old_table_and_its_indexes_are_gone(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
     _old_catalog(path, _BARE)
-    connection = open_catalog_at(path, version=7)
-    try:
+    with catalog_scope_at(path, version=7) as connection:
         names = {
             row["tbl_name"] for row in rows(connection, sql="SELECT tbl_name FROM sqlite_schema")
         }
         assert "file_observations" not in names
         assert {"observation_variants", "observations"} <= names
-    finally:
-        connection.close()
 
 
 @pytest.mark.parametrize(
@@ -178,13 +167,10 @@ def test_an_old_rows_metadata_becomes_an_object_its_networks_names_under_unmappe
 ) -> None:
     path = tmp_path / "catalog.db"
     _old_catalog(path, _with(_FULL, raw_meta=old_meta))
-    connection = open_catalog_at(path, version=7)
-    try:
+    with catalog_scope_at(path, version=7) as connection:
         assert rows(connection, sql="SELECT raw_meta FROM observation_variants") == [
             {"raw_meta": folded}
         ]
-    finally:
-        connection.close()
 
 
 @pytest.mark.parametrize(
@@ -221,8 +207,7 @@ def test_a_mapped_result_reuses_the_variant_0007_migrated_from_its_old_row(
     path = tmp_path / "catalog.db"
     _old_catalog(path, _with(_FULL, raw_meta=old_meta))
     (reported_file,), _ = map_search_results([search_result], keyword=Keyword("keroro"))
-    connection = open_catalog(path)
-    try:
+    with catalog_scope(path) as connection:
         SqliteObservationStore(connection).record_observation(
             FileObservation(
                 reported_file=reported_file,
@@ -236,8 +221,6 @@ def test_a_mapped_result_reuses_the_variant_0007_migrated_from_its_old_row(
         assert rows(connection, sql="SELECT count(*) AS observation_count FROM observations") == [
             {"observation_count": 2}
         ]
-    finally:
-        connection.close()
 
 
 def test_migrating_leaves_none_of_the_pragmas_0007_sets(tmp_path: Path) -> None:
@@ -245,24 +228,25 @@ def test_migrating_leaves_none_of_the_pragmas_0007_sets(tmp_path: Path) -> None:
         build_pragmas = rows(fresh, sql="SELECT * FROM pragma_secure_delete, pragma_cache_size")
     path = tmp_path / "catalog.db"
     _old_catalog(path, _BARE)
-    connection = open_catalog_at(path, version=7)
-    try:
+    with catalog_scope_at(path, version=7) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 7}]
         assert (
             rows(connection, sql="SELECT * FROM pragma_secure_delete, pragma_cache_size")
             == build_pragmas
         )
-    finally:
-        connection.close()
 
 
 def test_the_forcing_connector_closes_its_connection_when_migrating_fails(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
-    open_catalog_at(path, version=8).close()
+    with catalog_scope_at(path, version=8):
+        pass
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(RefusedDatabaseError, match="db newer than the code"):
-            open_catalog_forcing_secure_delete_at(path, version=7)
+        with (
+            pytest.raises(RefusedDatabaseError, match="db newer than the code"),
+            catalog_scope_forcing_secure_delete_at(path, version=7),
+        ):
+            pass
         # A connection left open warns when it is collected.
         gc.collect()
     assert [w for w in caught if issubclass(w.category, ResourceWarning)] == []
@@ -279,11 +263,8 @@ def test_dropping_the_old_table_keeps_its_pages_out_of_the_wal(tmp_path: Path) -
     )
     dropped_bytes = int(dropped["dropped_bytes"])
     raw.close()
-    connection = open_catalog_forcing_secure_delete_at(path, version=7)
-    try:
+    with catalog_scope_forcing_secure_delete_at(path, version=7) as connection:
         wal_bytes = (tmp_path / "catalog.db-wal").stat().st_size
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 7}]
         assert dropped_bytes > 2_000_000
         assert wal_bytes < dropped_bytes, (wal_bytes, dropped_bytes)
-    finally:
-        connection.close()

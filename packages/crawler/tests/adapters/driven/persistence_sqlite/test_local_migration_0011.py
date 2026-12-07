@@ -7,16 +7,15 @@ from pathlib import Path
 import pytest
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import local_scope_at
 
 _INSERT = "INSERT INTO backoff_states VALUES (?, ?, ?, ?, ?)"
 
 
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    local = open_local_at(tmp_path / "local.db", version=11)
-    yield local
-    local.close()
+    with local_scope_at(tmp_path / "local.db", version=11) as local:
+        yield local
 
 
 def test_0011_creates_a_strict_backoff_states_and_drops_scheduler_state(
@@ -58,15 +57,11 @@ def test_0011_holds_one_row_per_client_and_channel_a_null_channel_included(
 
 def test_0011_drops_the_backoff_pending_at_the_upgrade(tmp_path: Path) -> None:
     path = tmp_path / "local.db"
-    connection = open_local_at(path, version=10)
-    connection.execute(
-        "INSERT INTO scheduler_state (key, value) VALUES ('backoff_states', ?)",
-        ('{"amuled:kad": {"attempts": 2, "retry_after": "2026-10-13T00:03:00.000000+00:00"}}',),
-    )
-    connection.close()
+    with local_scope_at(path, version=10) as connection:
+        connection.execute(
+            "INSERT INTO scheduler_state (key, value) VALUES ('backoff_states', ?)",
+            ('{"amuled:kad": {"attempts": 2, "retry_after": "2026-10-13T00:03:00.000000+00:00"}}',),
+        )
 
-    connection = open_local_at(path, version=11)
-    try:
+    with local_scope_at(path, version=11) as connection:
         assert rows(connection, sql="SELECT * FROM backoff_states") == []
-    finally:
-        connection.close()

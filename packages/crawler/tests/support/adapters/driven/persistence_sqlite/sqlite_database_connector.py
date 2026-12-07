@@ -1,7 +1,8 @@
-"""A migrated ``catalog.db`` or ``local.db``, or a read-only connection, through
+"""The scope of a migrated ``catalog.db`` or ``local.db``, or of a read-only connection, through
 ``SqliteDatabaseConnector``, for a test that only needs an open database."""
 
 import sqlite3
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from typing import Protocol
@@ -10,6 +11,7 @@ from weakref import finalize
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
 from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    ConnectionScope,
     SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
@@ -69,10 +71,12 @@ class _PreparingCopier(SqlitePreMigrationCopier):
         *,
         path: Path,
         pending: PendingMigrations,
-        open_reader: ReaderConnector,
+        reader_connector: ReaderConnector,
     ) -> None:
         self._prepare(connection)
-        super().ensure_copy(connection, path=path, pending=pending, open_reader=open_reader)
+        super().ensure_copy(
+            connection, path=path, pending=pending, reader_connector=reader_connector
+        )
 
 
 def database_connector(
@@ -174,29 +178,35 @@ def database_connector_with_shutdown(
 
 
 def _register_opening_on_release(
-    connection: sqlite3.Connection, *, path: Path, holders: list[sqlite3.Connection]
+    connection: sqlite3.Connection,
+    *,
+    path: Path,
+    holders: list[sqlite3.Connection],
+    scopes: ExitStack,
 ) -> None:
     """Registers a SQL function on ``connection`` whose release opens a reader of ``path`` into
-    ``holders``."""
+    ``holders``, its scope entered on ``scopes``."""
     function = partial(int)
-    finalize(function, _open_holder, path, holders=holders)
+    finalize(function, _open_holder, path, holders=holders, scopes=scopes)
     connection.create_function("open_on_release", 0, function)
 
 
-def _open_holder(path: Path, *, holders: list[sqlite3.Connection]) -> None:
-    holder = open_reader(path)
+def _open_holder(path: Path, *, holders: list[sqlite3.Connection], scopes: ExitStack) -> None:
+    holder = scopes.enter_context(reader_scope(path))
     holder.execute("SELECT count(*) FROM sqlite_schema").fetchone()
     holders.append(holder)
 
 
 def database_connector_held_at_reopen(
-    path: Path, *, holders: list[sqlite3.Connection]
+    path: Path, *, holders: list[sqlite3.Connection], scopes: ExitStack
 ) -> SqliteDatabaseConnector:
     """The same, another connection reading ``path`` in the instant between the first connection's
     close and the reopen: SQLite releases a closed connection's functions once its file is."""
     return SqliteDatabaseConnector(
         _PreparingCopier(
-            lambda connection: _register_opening_on_release(connection, path=path, holders=holders)
+            lambda connection: _register_opening_on_release(
+                connection, path=path, holders=holders, scopes=scopes
+            )
         ),
         ticker=FakeTicker(),
         free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
@@ -205,16 +215,16 @@ def database_connector_held_at_reopen(
     )
 
 
-def open_catalog(path: Path) -> sqlite3.Connection:
+def catalog_scope(path: Path) -> ConnectionScope:
     """Opens/migrates ``catalog.db``."""
-    return database_connector().open_catalog(path)
+    return database_connector().catalog(path)
 
 
-def open_local(path: Path) -> sqlite3.Connection:
+def local_scope(path: Path) -> ConnectionScope:
     """Opens/migrates ``local.db``."""
-    return database_connector().open_local(path)
+    return database_connector().local(path)
 
 
-def open_reader(path: Path) -> sqlite3.Connection:
+def reader_scope(path: Path) -> ConnectionScope:
     """Opens ``path`` read-only."""
-    return database_connector().open_reader(path)
+    return database_connector().reader(path)

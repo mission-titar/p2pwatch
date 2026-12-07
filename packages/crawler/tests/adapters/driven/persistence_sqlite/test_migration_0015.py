@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import ConnectionScope
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
+    catalog_scope_at,
     insert_v14_decision,
-    open_catalog_at,
 )
 from tests.support.catalog_rows import file_id, insert_file
 
@@ -24,24 +25,22 @@ _COLUMNS = {
 }
 
 
-def _migrated(tmp_path: Path) -> sqlite3.Connection:
+def _migrated(tmp_path: Path) -> ConnectionScope:
     """A catalog at 15 from one at 14 holding two decisions, ids 3 and 7."""
     path = tmp_path / "catalog.db"
-    connection = open_catalog_at(path, version=14)
-    insert_file(connection, native_id=_A)
-    insert_v14_decision(
-        connection, native_id=_A, decision_id=3, decided_at="2026-06-11T12:00:00.123456+00:00"
-    )
-    insert_v14_decision(
-        connection, native_id=_A, decision_id=7, decided_at="2026-06-11T12:00:00+00:00"
-    )
-    connection.close()
-    return open_catalog_at(path, version=15)
+    with catalog_scope_at(path, version=14) as connection:
+        insert_file(connection, native_id=_A)
+        insert_v14_decision(
+            connection, native_id=_A, decision_id=3, decided_at="2026-06-11T12:00:00.123456+00:00"
+        )
+        insert_v14_decision(
+            connection, native_id=_A, decision_id=7, decided_at="2026-06-11T12:00:00+00:00"
+        )
+    return catalog_scope_at(path, version=15)
 
 
 def test_0015_keeps_each_decision_and_converts_its_stamp_to_micros(tmp_path: Path) -> None:
-    connection = _migrated(tmp_path)
-    try:
+    with _migrated(tmp_path) as connection:
         assert rows(
             connection,
             sql="SELECT id, file_id, target_id, rule_name, tier,"
@@ -68,13 +67,10 @@ def test_0015_keeps_each_decision_and_converts_its_stamp_to_micros(tmp_path: Pat
         ) == [{"name": "decided_at_micros", "type": "INTEGER", "notnull": 1}]
         assert rows(connection, sql="PRAGMA foreign_key_check") == []
         assert rows(connection, sql="PRAGMA integrity_check") == [{"integrity_check": "ok"}]
-    finally:
-        connection.close()
 
 
 def test_0015_keeps_match_decisions_append_only_and_indexed(tmp_path: Path) -> None:
-    connection = _migrated(tmp_path)
-    try:
+    with _migrated(tmp_path) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 15}]
         for statement in (
             "UPDATE match_decisions SET tier = 'catalog'",
@@ -95,5 +91,3 @@ def test_0015_keeps_match_decisions_append_only_and_indexed(tmp_path: Path) -> N
             {"name": "target_id"},
             {"name": "decided_at_micros"},
         ]
-    finally:
-        connection.close()

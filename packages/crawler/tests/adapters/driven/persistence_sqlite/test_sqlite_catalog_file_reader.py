@@ -34,8 +34,8 @@ from tests.contracts.application.ports.driven.catalog_file_reader_contract impor
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_reader,
+    catalog_scope,
+    reader_scope,
 )
 from tests.support.catalog_rows import file_id, insert_file, insert_observation
 
@@ -51,14 +51,13 @@ _LIMIT = 50
 
 @pytest.fixture
 def connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(catalog_db)
-    yield catalog
-    catalog.close()
+    with catalog_scope(catalog_db) as catalog:
+        yield catalog
 
 
 @pytest.fixture
 def read_connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
-    with closing(open_reader(catalog_db)) as read_connection:
+    with reader_scope(catalog_db) as read_connection:
         yield read_connection
 
 
@@ -77,7 +76,7 @@ class TestSqliteCatalogFileReader(CatalogFileReaderContract):
 
     @pytest.fixture
     def unreadable_reader(self, not_a_database: Path) -> Iterator[SqliteCatalogFileReader]:
-        with closing(open_reader(not_a_database)) as read_connection:
+        with reader_scope(not_a_database) as read_connection:
             yield SqliteCatalogFileReader(read_connection)
 
 
@@ -88,7 +87,7 @@ def _entries(
     sort: CatalogEntrySort = CatalogEntrySort.LATEST_SEEN,
     direction: SortDirection = SortDirection.DESC,
 ) -> tuple[CatalogEntry, ...]:
-    with closing(open_reader(catalog_db)) as read_connection:
+    with reader_scope(catalog_db) as read_connection:
         return SqliteCatalogFileReader(read_connection).read_catalog_entries(
             target_id=None,
             tier=None,
@@ -102,7 +101,7 @@ def _entries(
 
 
 def _counts(catalog_db: Path) -> tuple[int, int]:
-    with closing(open_reader(catalog_db)) as read_connection:
+    with reader_scope(catalog_db) as read_connection:
         return SqliteCatalogFileReader(read_connection).read_matched_and_total_file_counts(
             target_id=None, tier=None, search_text=None
         )
@@ -181,7 +180,7 @@ def test_read_catalog_entries_observation_tie_break_on_the_newest_variant(catalo
 
 
 def _history(catalog_db: Path, *, native_id: str) -> FileHistory | None:
-    with closing(open_reader(catalog_db)) as read_connection:
+    with reader_scope(catalog_db) as read_connection:
         reader = SqliteCatalogFileReader(read_connection)
         return reader.read_file_history(file_id(native_id), since=_EPOCH, until=_YEAR_3000)
 
@@ -226,7 +225,7 @@ def test_latest_obs_seeks_per_file_instead_of_scanning_observations(
     """Every /files query reading the latest observation SEEKS each variant's observations by
     primary key, never walks ``observations`` (11.6M rows on the node). Asserts the PLAN, not a
     duration, so it stays deterministic; each real query is checked, not the CTE alone."""
-    with closing(open_reader(catalog_db)) as reader:
+    with reader_scope(catalog_db) as reader:
         plan = [str(step["detail"]) for step in rows(reader, sql="EXPLAIN QUERY PLAN " + sql)]
 
     assert any(re.match(r"SEARCH o\w* USING PRIMARY KEY \(variant_id=\?", step) for step in plan), (
@@ -266,7 +265,7 @@ def test_counters_read_observations_only_for_a_name_filter(
             tables.add(table)
         return sqlite3.SQLITE_OK
 
-    with closing(open_reader(catalog_db)) as read_connection:
+    with reader_scope(catalog_db) as read_connection:
         read_connection.set_authorizer(record)
         _COUNTERS[counter](SqliteCatalogFileReader(read_connection), search_text=search_text)
     assert ("observations" in tables) is (search_text is not None)

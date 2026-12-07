@@ -1,12 +1,13 @@
 """Opens every SQLite connection: ``catalog.db`` and ``local.db``, each migrated to the code's
 version, the read-only readers, and an empty one in memory; each reads its rows by column name, the
-factory private here, and opens a URI, so that it can attach a database read-only.
+factory private here, and opens a URI, so that it can attach a database read-only. Each opening is
+a scope, which opens its connection at its entry and alone closes it, at its exit.
 
 Each connection is opened in REAL autocommit (``autocommit=True``, Python ≥ 3.12):
 transactions are EXPLICIT (``BEGIN``/``COMMIT``/``ROLLBACK`` written by the
 stores), no implicit isolation. Opening PRAGMAs (spec §3):
 ``journal_mode=WAL`` - REQUIRED: ``:memory:`` does not carry it (it answers ``memory``)
-and is therefore refused by ``open``; the tests use real files (spec §8) -
+and is therefore refused by ``database``; the tests use real files (spec §8) -
 ``foreign_keys=ON``, and ``recursive_triggers=ON`` (without which ``INSERT OR REPLACE``
 crosses the append-only triggers, spec §3 post-review amendment).
 
@@ -69,6 +70,32 @@ class ShutdownCheck(Protocol):
     def __call__(self) -> bool: ...
 
 
+# Opens a scope's connection, at its entry.
+class Opening(Protocol):
+    def __call__(self) -> sqlite3.Connection: ...
+
+
+class ConnectionScope:
+    """A connection ``opening`` opens at the entry, by ``with`` or ``async with``, and the exit
+    closes, however the block ends."""
+
+    def __init__(self, opening: Opening) -> None:
+        self._opening = opening
+
+    def __enter__(self) -> sqlite3.Connection:
+        self._connection = self._opening()
+        return self._connection
+
+    def __exit__(self, *_exc_info: object) -> None:
+        self._connection.close()
+
+    async def __aenter__(self) -> sqlite3.Connection:
+        return self.__enter__()
+
+    async def __aexit__(self, *_exc_info: object) -> None:
+        self.__exit__()
+
+
 class SqliteDatabaseConnector:
     """Opens a database and applies its pending migrations, the one way the code migrates one, or
     opens a reader of it."""
@@ -88,22 +115,24 @@ class SqliteDatabaseConnector:
         self._free_bytes = free_bytes
         self._memory_releaser = memory_releaser
 
-    def open_catalog(self, path: Path, *, exclusive: bool = False) -> sqlite3.Connection:
+    def catalog(self, path: Path, *, exclusive: bool = False) -> ConnectionScope:
         """Opens/migrates ``catalog.db`` (the append-only triggers are part of the schema);
-        ``exclusive``, see ``open``."""
-        return self.open(path, scripts=load_scripts(_MIGRATIONS / "catalog"), exclusive=exclusive)
+        ``exclusive``, see ``database``."""
+        return self.database(
+            path, scripts=load_scripts(_MIGRATIONS / "catalog"), exclusive=exclusive
+        )
 
-    def open_local(self, path: Path) -> sqlite3.Connection:
+    def local(self, path: Path) -> ConnectionScope:
         """Opens/migrates ``local.db``."""
-        return self.open(path, scripts=load_scripts(_MIGRATIONS / "local"))
+        return self.database(path, scripts=load_scripts(_MIGRATIONS / "local"))
 
     def catalog_version(self) -> int:
-        """The schema version ``open_catalog`` brings a catalog to."""
+        """The schema version ``catalog`` brings a catalog to."""
         return _latest_version(load_scripts(_MIGRATIONS / "catalog"))
 
-    def open(
+    def database(
         self, path: Path, *, scripts: tuple[Migration, ...], exclusive: bool = False
-    ) -> sqlite3.Connection:
+    ) -> ConnectionScope:
         """Opens ``path`` and applies the ``scripts`` above its version, after its pre-migration
         copy, then opens it again and releases the memory the block took; gives back its free
         pages once they are a quarter of the file. A file SQLite cannot read, a database newer than
@@ -111,6 +140,13 @@ class SqliteDatabaseConnector:
         ``OutOfSpaceError``, a requested shutdown ``OpeningInterruptedError`` during any of its
         steps or between them. ``exclusive``, each connection holds ``path`` until it closes, and
         another one raises ``HeldDatabaseError``, at the reopen too, the database then migrated."""
+        return ConnectionScope(
+            lambda: self._open_database(path, scripts=scripts, exclusive=exclusive)
+        )
+
+    def _open_database(
+        self, path: Path, *, scripts: tuple[Migration, ...], exclusive: bool
+    ) -> sqlite3.Connection:
         try:
             return self._open(path, scripts=scripts, exclusive=exclusive)
         except PersistenceError as error:
@@ -124,7 +160,7 @@ class SqliteDatabaseConnector:
         try:
             pending = _pending_migrations(connection, scripts=scripts)
             self._pre_migration_copier.ensure_copy(
-                connection, path=path, pending=pending, open_reader=self._open_copy_reader
+                connection, path=path, pending=pending, reader_connector=self._copy_reader
             )
             self._stop_if_requested(path, version=pending.current_version)
             with wrap_sqlite_errors():
@@ -170,9 +206,12 @@ class SqliteDatabaseConnector:
         connection.set_progress_handler(self._is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS)
         return connection
 
+    def _copy_reader(self, path: Path) -> ConnectionScope:
+        """``reader``'s scope, a requested shutdown interrupting its statements."""
+        return ConnectionScope(lambda: self._open_copy_reader(path))
+
     def _open_copy_reader(self, path: Path) -> sqlite3.Connection:
-        """``open_reader``'s connection, a requested shutdown interrupting its statements."""
-        connection = self.open_reader(path)
+        connection = self._open_reader(path)
         connection.set_progress_handler(self._is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS)
         return connection
 
@@ -182,9 +221,12 @@ class SqliteDatabaseConnector:
                 f"the opening of {path} stopped, the database at version {version}"
             )
 
-    def open_reader(self, path: Path) -> sqlite3.Connection:
+    def reader(self, path: Path) -> ConnectionScope:
         """Opens ``path`` read-only, ``query_only``, its rows read by column name, its temporary
-        b-trees on disk, ``fold_for_search`` registered, for the thread that opens it alone."""
+        b-trees on disk, ``fold_for_search`` registered, for the thread that enters it alone."""
+        return ConnectionScope(lambda: self._open_reader(path))
+
+    def _open_reader(self, path: Path) -> sqlite3.Connection:
         with wrap_sqlite_errors():
             connection = sqlite3.connect(read_only_uri(path), uri=True)
             connection.row_factory = _build_named_row
@@ -194,9 +236,12 @@ class SqliteDatabaseConnector:
             connection.create_function("fold_for_search", 1, fold_for_search, deterministic=True)
         return connection
 
-    def open_in_memory(self) -> sqlite3.Connection:
+    def in_memory(self) -> ConnectionScope:
         """Opens an empty database in memory, its rows read by column name, to attach the
         databases a check reads."""
+        return ConnectionScope(self._open_in_memory)
+
+    def _open_in_memory(self) -> sqlite3.Connection:
         with wrap_sqlite_errors():
             connection = sqlite3.connect(":memory:", autocommit=True, uri=True)
         connection.row_factory = _build_named_row

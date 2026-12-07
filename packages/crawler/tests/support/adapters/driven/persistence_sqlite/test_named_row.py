@@ -1,12 +1,11 @@
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import local_scope
 
 
 @pytest.fixture
@@ -28,7 +27,7 @@ def test_a_column_name_that_appears_twice_is_refused(connection: sqlite3.Connect
 
 
 def test_rows_of_a_connection_reading_by_column_name_are_plain_dicts(tmp_path: Path) -> None:
-    with closing(open_local(tmp_path / "local.db")) as connection:
+    with local_scope(tmp_path / "local.db") as connection:
         read = rows(connection, sql="SELECT 1 AS a")
     assert read == [{"a": 1}]
     assert type(read[0]) is dict

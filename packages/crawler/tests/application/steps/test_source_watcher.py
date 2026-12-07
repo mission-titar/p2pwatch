@@ -41,7 +41,7 @@ from tests.fakes.adapters.driven.fake_source_point_store import FakeSourcePointS
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,
@@ -636,36 +636,35 @@ async def test_the_first_recording_round_is_a_baseline(
     *, tmp_path: Path, order: tuple[str, str]
 ) -> None:
     # On a real catalog: two queued sources in the node's first round, a third in the next.
-    catalog = open_catalog(tmp_path / "catalog.db")
-    for native_id in order:
-        insert_file(catalog, native_id=native_id)
-    readings: dict[str, tuple[SourceReading, ...]] = {
-        HASH_A: (_peer(_PEER),),
-        HASH_B: (_peer(_OTHER_PEER),),
-    }
-    fake_time = FakeTime()
-    rounds = [tuple(status(h) for h in order)] * 2
-    client = FakeDownloadClient(listed=rounds)
-    dispatch = FakeEventDispatch()
-    watcher = _source_watcher(
-        client=client,
-        source_client=FakeSourceClient(readings=readings, fake_time=fake_time),
-        tracked_download_store=_tracking(HASH_A, HASH_B),
-        sources=SqliteSourcePointStore(catalog),
-        dispatch=dispatch,
-        fake_time=fake_time,
-    )
-    await watcher.run_once()
-    assert dispatch.events == []
-    assert source_variant_node_ids(catalog) == {NODE_ID}
-    fake_time.advance(timedelta(seconds=30))
-    third = SourceKey(network=Network.ED2K, native_id="d" * 32)
-    readings[HASH_A] = (_peer(_PEER), _peer(third))
-    await watcher.run_once()
-    assert dispatch.events == [
-        _alert(third, native_id=HASH_A, source_name="peer", absent_for=None, filename=HASH_A)
-    ]
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        for native_id in order:
+            insert_file(catalog, native_id=native_id)
+        readings: dict[str, tuple[SourceReading, ...]] = {
+            HASH_A: (_peer(_PEER),),
+            HASH_B: (_peer(_OTHER_PEER),),
+        }
+        fake_time = FakeTime()
+        rounds = [tuple(status(h) for h in order)] * 2
+        client = FakeDownloadClient(listed=rounds)
+        dispatch = FakeEventDispatch()
+        watcher = _source_watcher(
+            client=client,
+            source_client=FakeSourceClient(readings=readings, fake_time=fake_time),
+            tracked_download_store=_tracking(HASH_A, HASH_B),
+            sources=SqliteSourcePointStore(catalog),
+            dispatch=dispatch,
+            fake_time=fake_time,
+        )
+        await watcher.run_once()
+        assert dispatch.events == []
+        assert source_variant_node_ids(catalog) == {NODE_ID}
+        fake_time.advance(timedelta(seconds=30))
+        third = SourceKey(network=Network.ED2K, native_id="d" * 32)
+        readings[HASH_A] = (_peer(_PEER), _peer(third))
+        await watcher.run_once()
+        assert dispatch.events == [
+            _alert(third, native_id=HASH_A, source_name="peer", absent_for=None, filename=HASH_A)
+        ]
 
 
 def _peer(key: SourceKey, *, role: SourceRole = SourceRole.QUEUED) -> SourceReading:
@@ -683,10 +682,9 @@ def _peer(key: SourceKey, *, role: SourceRole = SourceRole.QUEUED) -> SourceRead
 
 @pytest.fixture
 def real_catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    insert_file(catalog, native_id=HASH_A)
-    yield catalog
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        insert_file(catalog, native_id=HASH_A)
+        yield catalog
 
 
 def _real_watcher(

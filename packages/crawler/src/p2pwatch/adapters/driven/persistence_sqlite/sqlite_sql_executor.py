@@ -8,13 +8,13 @@ against a FRESH read-only connection and returns a ``QueryAnswer`` (rows + timin
 Why a fresh, dedicated connection per query (not the serving thread's own): the console sets a
 PER-QUERY progress handler (the monotonic budget's abort) and a runaway query is aborted mid-flight;
 isolating that on its own connection keeps it from disturbing the connections the pages read on.
-The connection is always closed in a ``finally``.
+The connection is closed at its scope's exit.
 
 Three guardrails make this structurally safe against a hostile / clumsy operator (writes are
 already impossible, so these are the real risks, spec §11/§12):
 
-- **Read-only** is doubly enforced by the ``open_reader`` it is given,
-  ``SqliteDatabaseConnector.open_reader`` (OS-level ``mode=ro`` PLUS ``PRAGMA query_only=ON``): a
+- **Read-only** is doubly enforced by the ``reader_connector`` it is given,
+  ``SqliteDatabaseConnector.reader`` (OS-level ``mode=ro`` PLUS ``PRAGMA query_only=ON``): a
   write raises ``sqlite3.OperationalError`` ("attempt to write a readonly database"), mapped to a
   clear read-only error.
 - **Single statement**: ``Cursor.execute`` runs exactly one statement and rejects a second
@@ -57,19 +57,20 @@ def _stringify(cell: object) -> str:
 
 
 class SqliteSqlExecutor(SqlExecutor):
-    """Runs the console's SQL on the SQLite database at ``db_path``, opened by ``open_reader``, its
-    budget measured on ``monotonic_clock`` every ``budget_check_instructions`` VM steps."""
+    """Runs the console's SQL on the SQLite database at ``db_path``, in a scope of
+    ``reader_connector``, its budget measured on ``monotonic_clock`` every
+    ``budget_check_instructions`` VM steps."""
 
     def __init__(
         self,
         db_path: Path,
         *,
-        open_reader: ReaderConnector,
+        reader_connector: ReaderConnector,
         monotonic_clock: MonotonicClock,
         budget_check_instructions: int,
     ) -> None:
         self._db_path = db_path
-        self._open_reader = open_reader
+        self._reader_connector = reader_connector
         self._monotonic_clock = monotonic_clock
         self._budget_check_instructions = budget_check_instructions
 
@@ -77,17 +78,17 @@ class SqliteSqlExecutor(SqlExecutor):
         self, sql: str, *, row_cap: int, time_limit: timedelta
     ) -> QueryAnswer | QueryFailure:
         try:
-            connection = self._open_reader(self._db_path)
+            with self._reader_connector(self._db_path) as connection:
+                return _run_query(
+                    connection=connection,
+                    sql=sql,
+                    row_cap=row_cap,
+                    budget=time_limit,
+                    monotonic_clock=self._monotonic_clock,
+                    budget_check_instructions=self._budget_check_instructions,
+                )
         except PersistenceError as error:
             return QueryFailure(message=f"SQL error: {error}")
-        return _run_query(
-            connection=connection,
-            sql=sql,
-            row_cap=row_cap,
-            budget=time_limit,
-            monotonic_clock=self._monotonic_clock,
-            budget_check_instructions=self._budget_check_instructions,
-        )
 
 
 def _run_query(
@@ -99,55 +100,52 @@ def _run_query(
     monotonic_clock: MonotonicClock,
     budget_check_instructions: int,
 ) -> QueryAnswer | QueryFailure:
-    """Run ``sql`` on the read-only ``connection``, which it closes.
+    """Run ``sql`` on the read-only ``connection``.
 
     See the module docstring for the read-only / single-statement / timeout / row-cap guardrails
     and the deliberate absorption of ``sqlite3.Error`` into a ``QueryFailure``.
     """
+    start = monotonic_clock.now()
+    aborted = [False]
+
+    def _progress() -> int:
+        # Abort (non-zero) once the monotonic budget is exceeded; record it so the
+        # OperationalError handler can tell a timeout abort from a genuine SQL error.
+        if monotonic_clock.now() - start > budget:
+            aborted[0] = True
+            return 1
+        return 0
+
+    connection.set_progress_handler(_progress, budget_check_instructions)
     try:
-        start = monotonic_clock.now()
-        aborted = [False]
-
-        def _progress() -> int:
-            # Abort (non-zero) once the monotonic budget is exceeded; record it so the
-            # OperationalError handler can tell a timeout abort from a genuine SQL error.
-            if monotonic_clock.now() - start > budget:
-                aborted[0] = True
-                return 1
-            return 0
-
-        connection.set_progress_handler(_progress, budget_check_instructions)
-        try:
-            # Positional rows: a query may repeat a column name, and the console keeps the order.
-            cursor = connection.cursor()
-            cursor.row_factory = None
-            cursor.execute(sql)
-            fetched = cursor.fetchmany(row_cap + 1)
-            elapsed = monotonic_clock.now() - start
-            truncated = len(fetched) > row_cap
-            kept = fetched[:row_cap]
-            description = cursor.description
-            columns = tuple(col[0] for col in description) if description is not None else ()
-            rows = tuple(tuple(_stringify(cell) for cell in row) for row in kept)
-            return QueryAnswer(columns=columns, rows=rows, elapsed=elapsed, truncated=truncated)
-        except sqlite3.OperationalError as exc:
-            if aborted[0]:
-                seconds = budget.total_seconds()
-                return QueryFailure(
-                    message=f"Query aborted: it exceeded the {seconds:g} second time limit."
-                )
-            if "readonly" in str(exc):
-                return QueryFailure(
-                    message="The database is read-only. Only read queries (SELECT) are allowed."
-                )
-            return QueryFailure(message=f"SQL error: {exc}")
-        except sqlite3.ProgrammingError:
-            # In this console (no parameter binding) the sole realistic ProgrammingError is the
-            # multi-statement guard ("You can only execute one statement at a time").
-            return QueryFailure(message="Only a single SQL statement is allowed per query.")
-        except sqlite3.Error as exc:
-            # Catch-all for any other sqlite3 failure (e.g. a DataError: blob too big). Absorbed
-            # into a failure, per the boundary discipline in the module docstring.
-            return QueryFailure(message=f"SQL error: {exc}")
-    finally:
-        connection.close()
+        # Positional rows: a query may repeat a column name, and the console keeps the order.
+        cursor = connection.cursor()
+        cursor.row_factory = None
+        cursor.execute(sql)
+        fetched = cursor.fetchmany(row_cap + 1)
+        elapsed = monotonic_clock.now() - start
+        truncated = len(fetched) > row_cap
+        kept = fetched[:row_cap]
+        description = cursor.description
+        columns = tuple(col[0] for col in description) if description is not None else ()
+        rows = tuple(tuple(_stringify(cell) for cell in row) for row in kept)
+        return QueryAnswer(columns=columns, rows=rows, elapsed=elapsed, truncated=truncated)
+    except sqlite3.OperationalError as exc:
+        if aborted[0]:
+            seconds = budget.total_seconds()
+            return QueryFailure(
+                message=f"Query aborted: it exceeded the {seconds:g} second time limit."
+            )
+        if "readonly" in str(exc):
+            return QueryFailure(
+                message="The database is read-only. Only read queries (SELECT) are allowed."
+            )
+        return QueryFailure(message=f"SQL error: {exc}")
+    except sqlite3.ProgrammingError:
+        # In this console (no parameter binding) the sole realistic ProgrammingError is the
+        # multi-statement guard ("You can only execute one statement at a time").
+        return QueryFailure(message="Only a single SQL statement is allowed per query.")
+    except sqlite3.Error as exc:
+        # Catch-all for any other sqlite3 failure (e.g. a DataError: blob too big). Absorbed
+        # into a failure, per the boundary discipline in the module docstring.
+        return QueryFailure(message=f"SQL error: {exc}")

@@ -19,7 +19,7 @@ from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
     StorageRefusal,
     refusing,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import local_scope
 from tests.support.refused_writes import RefuseWrites
 
 _STARTED_AT = datetime(2026, 6, 12, 10, 0, 0, 123456, tzinfo=UTC)
@@ -35,9 +35,8 @@ _BACKOFF = {
 
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    local = open_local(tmp_path / "local.db")
-    yield local
-    local.close()
+    with local_scope(tmp_path / "local.db") as local:
+        yield local
 
 
 @pytest.fixture

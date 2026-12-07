@@ -25,7 +25,7 @@ from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
     StorageRefusal,
     refusing,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import count_observations, insert_file, insert_observation
 from tests.support.refused_writes import RefuseWrites
 
@@ -63,9 +63,8 @@ def _reported_file(
 
 @pytest.fixture
 def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(tmp_path / "catalog.db")
-    yield catalog
-    catalog.close()
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        yield catalog
 
 
 @pytest.fixture

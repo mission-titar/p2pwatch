@@ -16,7 +16,7 @@ import pytest
 
 from p2pwatch.adapters.driven.persistence_sqlite.micros import instant_to_micros
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import (
     insert_decision,
     insert_file,
@@ -43,18 +43,17 @@ _UPDATES = {
 
 @pytest.fixture
 def seeded_catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    connection = open_catalog(tmp_path / "catalog.db")
-    insert_file(connection, native_id=_HASH, size_bytes=1)
-    insert_observation(connection, native_id=_HASH, filename="f")
-    insert_decision(connection, native_id=_HASH, target_id="062A", tier="download")
-    insert_source(connection, user_hash=_HASH)
-    insert_source_point(
-        connection,
-        variant_id=insert_source_variant(connection, native_id=_HASH, user_hash=_HASH),
-        observed_at_micros=1,
-    )
-    yield connection
-    connection.close()
+    with catalog_scope(tmp_path / "catalog.db") as connection:
+        insert_file(connection, native_id=_HASH, size_bytes=1)
+        insert_observation(connection, native_id=_HASH, filename="f")
+        insert_decision(connection, native_id=_HASH, target_id="062A", tier="download")
+        insert_source(connection, user_hash=_HASH)
+        insert_source_point(
+            connection,
+            variant_id=insert_source_variant(connection, native_id=_HASH, user_hash=_HASH),
+            observed_at_micros=1,
+        )
+        yield connection
 
 
 @pytest.mark.parametrize("table", sorted(_UPDATES))

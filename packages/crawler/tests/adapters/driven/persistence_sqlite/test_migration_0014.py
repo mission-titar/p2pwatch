@@ -8,10 +8,10 @@ from typing import Any
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
+    catalog_scope_at,
     insert_v13_observation,
     insert_v13_source_point,
     insert_v14_decision,
-    open_catalog_at,
 )
 from tests.support.catalog_rows import (
     insert_file,
@@ -47,19 +47,17 @@ def _renamed(sql: str | None) -> str | None:
 
 def test_0014_renames_observed_at_in_the_schema_and_keeps_every_value(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
-    connection = open_catalog_at(path, version=13)
-    insert_file(connection, native_id=_A)
-    insert_v13_observation(connection, native_id=_A, filename="Keroro 062.avi")
-    insert_v14_decision(connection, native_id=_A)
-    insert_source(connection, user_hash=_USER)
-    insert_v13_source_point(
-        connection, variant_id=insert_source_variant(connection, native_id=_A, user_hash=_USER)
-    )
-    schema, table_rows = _schema(connection), _table_rows(connection)
-    connection.close()
+    with catalog_scope_at(path, version=13) as connection:
+        insert_file(connection, native_id=_A)
+        insert_v13_observation(connection, native_id=_A, filename="Keroro 062.avi")
+        insert_v14_decision(connection, native_id=_A)
+        insert_source(connection, user_hash=_USER)
+        insert_v13_source_point(
+            connection, variant_id=insert_source_variant(connection, native_id=_A, user_hash=_USER)
+        )
+        schema, table_rows = _schema(connection), _table_rows(connection)
 
-    connection = open_catalog_at(path, version=14)
-    try:
+    with catalog_scope_at(path, version=14) as connection:
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 14}]
         assert _schema(connection) == [{**row, "sql": _renamed(row["sql"])} for row in schema]
         assert _table_rows(connection) == {
@@ -87,8 +85,6 @@ def test_0014_renames_observed_at_in_the_schema_and_keeps_every_value(tmp_path: 
             == []
         )
         assert rows(connection, sql="PRAGMA integrity_check") == [{"integrity_check": "ok"}]
-    finally:
-        connection.close()
 
 
 def test_0014_holds_only_the_two_column_renames() -> None:

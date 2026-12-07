@@ -18,22 +18,21 @@ from tests.contracts.application.ports.driven.coverage_reader_contract import (
     CoverageReaderContract,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    open_catalog,
-    open_reader,
+    catalog_scope,
+    reader_scope,
 )
 from tests.support.catalog_rows import insert_decision, insert_file
 
 
 @pytest.fixture
 def connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
-    catalog = open_catalog(catalog_db)
-    yield catalog
-    catalog.close()
+    with catalog_scope(catalog_db) as catalog:
+        yield catalog
 
 
 @pytest.fixture
 def read_connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
-    with closing(open_reader(catalog_db)) as read_connection:
+    with reader_scope(catalog_db) as read_connection:
         yield read_connection
 
 
@@ -52,12 +51,12 @@ class TestSqliteCoverageReader(CoverageReaderContract):
 
     @pytest.fixture
     def unreadable_reader(self, not_a_database: Path) -> Iterator[SqliteCoverageReader]:
-        with closing(open_reader(not_a_database)) as read_connection:
+        with reader_scope(not_a_database) as read_connection:
             yield SqliteCoverageReader(read_connection)
 
 
 def _read_target_coverage(catalog_db: Path) -> Mapping[TargetId, tuple[DecisionTier, ...]]:
-    with closing(open_reader(catalog_db)) as read_connection:
+    with reader_scope(catalog_db) as read_connection:
         return SqliteCoverageReader(read_connection).read_target_coverage()
 
 

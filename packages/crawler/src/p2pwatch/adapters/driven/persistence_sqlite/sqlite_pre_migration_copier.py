@@ -5,7 +5,7 @@ import logging
 import os
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from datetime import UTC, timedelta
 from glob import escape
 from pathlib import Path
@@ -61,16 +61,18 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         pending: PendingMigrations,
-        open_reader: ReaderConnector,
+        reader_connector: ReaderConnector,
     ) -> None:
         """On return, a pre-migration copy matching ``path``'s content exists, reused or made, or
         none was needed: no pending migration is marked ``copy-before``, or the database is new.
-        The latest copy is read through ``open_reader``. Short of free space, it raises
+        The latest copy is read through ``reader_connector``. Short of free space, it raises
         ``OutOfSpaceError`` before writing anything; a file it cannot read or write,
         ``MigrationError``; a statement interrupted by the connection's progress handler, the
         comparison's or the copy's, ``OpeningInterruptedError``."""
         try:
-            self._ensure_copy(connection, path=path, pending=pending, open_reader=open_reader)
+            self._ensure_copy(
+                connection, path=path, pending=pending, reader_connector=reader_connector
+            )
         except (OSError, InaccessiblePathError) as error:
             raise MigrationError(f"pre-migration copy of {path} failed: {error}") from error
 
@@ -80,7 +82,7 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         pending: PendingMigrations,
-        open_reader: ReaderConnector,
+        reader_connector: ReaderConnector,
     ) -> None:
         _delete_leftovers(path)
         if pending.current_version == 0 or not any(
@@ -90,7 +92,7 @@ class SqlitePreMigrationCopier:
         prefix = f"{path.name}.pre-{pending.migrations[0].version:04d}"
         with wrap_sqlite_errors(), _interruption_as_a_stop(path, version=pending.current_version):
             if self._matches_its_latest_copy(
-                connection, path=path, prefix=prefix, open_reader=open_reader
+                connection, path=path, prefix=prefix, reader_connector=reader_connector
             ):
                 return
             live_bytes = _live_bytes(connection)
@@ -144,7 +146,7 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         prefix: str,
-        open_reader: ReaderConnector,
+        reader_connector: ReaderConnector,
     ) -> bool:
         """Whether the most recent ``<prefix>.*_UTC`` holds the database's content."""
         candidates = sorted(path.parent.glob(escape(prefix) + ".*_UTC"))
@@ -164,7 +166,7 @@ class SqlitePreMigrationCopier:
             )
 
         if not self._ticker.run(
-            lambda: _same_content(connection, copy=latest, open_reader=open_reader),
+            lambda: _same_content(connection, copy=latest, reader_connector=reader_connector),
             tick=report_elapsed,
             period=_PROGRESS_PERIOD,
         ):
@@ -174,12 +176,12 @@ class SqlitePreMigrationCopier:
 
 
 def _same_content(
-    connection: sqlite3.Connection, *, copy: Path, open_reader: ReaderConnector
+    connection: sqlite3.Connection, *, copy: Path, reader_connector: ReaderConnector
 ) -> bool:
     """Whether ``copy`` holds the content of ``connection``'s database; a copy that cannot be read
     matches nothing and is left alone."""
     try:
-        with closing(open_reader(copy)) as candidate:
+        with reader_connector(copy) as candidate:
             candidate_digest = database_digest(candidate)
     except (sqlite3.Error, PersistenceError) as error:
         if isinstance(error, sqlite3.Error) and error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
