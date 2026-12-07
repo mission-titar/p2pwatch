@@ -164,6 +164,12 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
     def channels(self) -> tuple[Channel, ...]:
         return CHANNELS
 
+    @property
+    def request_bound(self) -> timedelta:
+        """The longest one request lasts, its phases in all, such as 60 s: the works' time limits
+        count it."""
+        return timedelta(seconds=self._request_bound_seconds)
+
     async def _connect(self) -> httpx.AsyncClient:
         """The session, opened and logged in if there is none. Serialized: callers arriving
         during a login wait for it and share its outcome, rather than open a session each."""
