@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from p2pwatch.adapters.driven.config.crawler_config_schema import MAX_SHUTDOWN_DEADLINE_SECONDS
-from p2pwatch.composition.crawler_composition import LAST_RESORT_MARGIN_SECONDS
+from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS
 
 _DEPLOY = Path(__file__).resolve().parents[4] / "deploy"
 _SECONDS = re.compile(r"(\d+)s")

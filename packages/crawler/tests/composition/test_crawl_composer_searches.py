@@ -1,4 +1,5 @@
-"""The searches over the node's aMule client as the node builds them, run by the supervisor.
+"""The searches over the node's aMule client as the crawl's composer builds them, run by its
+supervisor.
 
 The works share one simulated time, so these tests run on the virtual-time loop.
 """
@@ -11,11 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS
 from p2pwatch.application.steps.supervisor import Supervisor
-from p2pwatch.composition.work_time_limits import AmuleWorkTimeLimits
-from p2pwatch.domain.identifiers import Keyword, NodeId
-from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
@@ -24,14 +21,14 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector 
     open_catalog,
     open_local,
 )
-from tests.support.application.steps.node_health import build_node_health
-from tests.support.composition.supervised_works import (
+from tests.support.composition.crawl_composer import (
+    Loggers,
     amule_api_client,
-    build_supervised_works,
+    build_crawl_composer,
+    loaded_config,
+    supervise,
 )
 from tests.support.virtual_time import VirtualLoop
-
-_NODE_ID = NodeId("n1")
 
 
 @pytest.fixture
@@ -58,42 +55,27 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
     # no search ahead on the client would cut the last keywords' searches.
     keywords = [f"keroro {number:02}" for number in range(1, 11)]
     request_bound = timedelta(seconds=10)
-    wall_clock = FakeLoopWallClock(virtual_loop)
-    monotonic_clock = FakeLoopMonotonicClock(virtual_loop)
-    api = FakeAmuleApi(monotonic_clock=monotonic_clock, progress={"state": "running"})
+    api = FakeAmuleApi(
+        monotonic_clock=FakeLoopMonotonicClock(virtual_loop), progress={"state": "running"}
+    )
     client = amule_api_client(
-        api, wall_clock=wall_clock, request_bound_seconds=request_bound.total_seconds()
+        api,
+        wall_clock=FakeLoopWallClock(virtual_loop),
+        request_bound_seconds=request_bound.total_seconds(),
     )
-    works = build_supervised_works(
-        catalog_connection,
-        local_connection=local_connection,
+    loggers, run_state = Loggers(), FakeRunStateStore()
+    composer = build_crawl_composer(
+        virtual_loop,
+        catalog=catalog_connection,
+        local=local_connection,
         amule_client=client,
-        wall_clock=wall_clock,
-        monotonic_clock=monotonic_clock,
-        keywords=keywords,
-        time_limits=AmuleWorkTimeLimits(
-            request_bound=request_bound,
-            search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
-            keywords=[Keyword(keyword) for keyword in keywords],
-        ),
+        config=loaded_config(keywords=keywords),
+        loggers=loggers,
+        run_state=run_state,
     )
-    run_state = FakeRunStateStore()
-    supervisor_logger = FakeLogger()
-
-    async def supervising_entered_client() -> None:
-        async with client:
-            supervisor = Supervisor(
-                works=works,
-                run_state_reader=run_state,
-                monotonic_clock=monotonic_clock,
-                node_health=build_node_health(),
-                node_id=_NODE_ID,
-                logger=supervisor_logger,
-            )
-            await supervisor.supervise()
 
     virtual_loop.call_later(3000.0, run_state.set_shutdown_requested)
-    virtual_loop.run_until_complete(supervising_entered_client())
+    virtual_loop.run_until_complete(supervise(composer, client=client))
 
     ed2k_starts = [
         json.loads(request.content)["query"]
@@ -105,4 +87,4 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
     # Each keyword in its turn through the queue, at least twice, and no turn cut nor other bug.
     assert len(ed2k_starts) >= 2 * len(keywords)
     assert ed2k_starts == (keywords * 3)[: len(ed2k_starts)]
-    assert supervisor_logger.lines == []
+    assert loggers.lines(Supervisor.__module__) == []

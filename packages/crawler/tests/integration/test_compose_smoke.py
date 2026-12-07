@@ -61,7 +61,7 @@ from typing import Any, Protocol
 import pytest
 import yaml
 
-from p2pwatch.composition.crawler_composition import LAST_RESORT_MARGIN_SECONDS
+from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS
 
 pytestmark = pytest.mark.compose_integration
 

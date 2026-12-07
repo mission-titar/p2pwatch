@@ -1,0 +1,194 @@
+"""The notifier's works as the crawl's composer builds them: one per service, one send's timeout and
+the margin their time limit; a service that never answers holds none of another's sends, and one
+meeting a bug at every send alerts on its own work alone. Its lifecycle runs them on the
+virtual-time loop, from the node's own events to its last sends."""
+
+import sqlite3
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+
+from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
+from p2pwatch.application.ports.driven.notifier import Notifier
+from p2pwatch.composition.crawl_composer import CrawlComposer
+from p2pwatch.domain.observability.events import WorkBugsAlert
+from p2pwatch.domain.observability.notification import RelayedLogLine, TierRise
+from p2pwatch.domain.observability.notification_service import Audience
+from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
+from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
+from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
+from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
+from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.fake_amule_api import FakeAmuleApi, error
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    open_catalog,
+    open_local,
+)
+from tests.support.composition.crawl_composer import (
+    NODE_ID,
+    amule_api_client,
+    build_crawl_composer,
+    loaded_config,
+    run_lifecycle,
+)
+from tests.support.virtual_time import VirtualLoop
+
+_COMMUNITY, _OPERATIONS = ONE_SERVICE_PER_AUDIENCE
+_CONNECTED = {"state": "connected", "high_id": True, "firewalled_tcp": False}
+# A search's answer the shipped matcher rates at `notify` on 062A: a tier rise for the community.
+_NOTIFY_RESULT = {
+    "hash": "0123456789abcdef0123456789abcdef",
+    "name": "KERORO Les demoiselles cambrioleuses.avi",
+    "size_bytes": 367_001_600,
+    "sources": {"total": 3},
+}
+
+
+@pytest.fixture
+def connections(tmp_path: Path) -> Iterator[tuple[sqlite3.Connection, sqlite3.Connection]]:
+    catalog, local = open_catalog(tmp_path / "catalog.db"), open_local(tmp_path / "local.db")
+    yield catalog, local
+    catalog.close()
+    local.close()
+
+
+class _Node:
+    """A crawl's composer over a client of ``api`` on ``loop``, sending through ``notifier``, its
+    last sends through ``last_sends_notifier``."""
+
+    def __init__(
+        self,
+        loop: VirtualLoop,
+        *,
+        api: FakeAmuleApi,
+        connections: tuple[sqlite3.Connection, sqlite3.Connection],
+        notifier: Notifier,
+        last_sends_notifier: Notifier,
+        notification_timeout_seconds: float = 5.0,
+    ) -> None:
+        catalog, local = connections
+        self.loop = loop
+        self.open_alerts = InMemoryOpenAlertStore()
+        self.run_state = FakeRunStateStore()
+        self.client = amule_api_client(api, wall_clock=FakeLoopWallClock(loop))
+        self.composer: CrawlComposer = build_crawl_composer(
+            loop,
+            catalog=catalog,
+            local=local,
+            amule_client=self.client,
+            config=loaded_config(
+                keywords=["keroro"], notification_timeout_seconds=notification_timeout_seconds
+            ),
+            notifier=notifier,
+            last_sends_notifier=last_sends_notifier,
+            open_alert_store=self.open_alerts,
+            run_state=self.run_state,
+        )
+
+    def run_for(self, duration: timedelta) -> None:
+        """Runs the composer's lifecycle until the shutdown, ``duration`` from now."""
+        self.loop.call_later(duration.total_seconds(), self.run_state.set_shutdown_requested)
+        self.loop.run_until_complete(run_lifecycle(self.composer, client=self.client))
+
+
+def _api(loop: VirtualLoop, *, results: list[dict[str, object]] | None = None) -> FakeAmuleApi:
+    """An amuled whose channels are both connected, answering ``results`` to each search."""
+    status = {"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED}
+    return FakeAmuleApi(
+        monotonic_clock=FakeLoopMonotonicClock(loop), status=status, results=results
+    )
+
+
+def _unreachable(_request: httpx.Request) -> httpx.Response:
+    return error(503, code="daemon_unreachable")
+
+
+def _status_unreachable(api: FakeAmuleApi) -> None:
+    """amuled unreachable from now on, its session kept."""
+    api.overrides[("GET", "/api/v1/status")] = _unreachable
+
+
+def test_each_service_s_sending_is_a_work_of_its_own_one_send_s_timeout_and_the_margin(
+    *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
+) -> None:
+    notifier = FakeNotifier()
+    node = _Node(
+        virtual_loop,
+        api=_api(virtual_loop),
+        connections=connections,
+        notifier=notifier,
+        last_sends_notifier=FakeNotifier(),
+    )
+
+    sending = [
+        (str(supervised.work), supervised.time_limit)
+        for supervised in node.composer.works
+        if str(supervised.work).startswith("notification sending ")
+    ]
+    assert sending == [
+        (f"notification sending {service}", timedelta(minutes=5, seconds=5))
+        for service in ONE_SERVICE_PER_AUDIENCE
+    ]
+
+
+def test_a_service_never_answering_holds_none_of_another_service_s_sends(
+    *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
+) -> None:
+    # The tier rise first, held for good; then amuled unreachable, alerted to the operations.
+    api = _api(virtual_loop, results=[_NOTIFY_RESULT])
+    virtual_loop.call_later(10.0, _status_unreachable, api)
+    notifier, last_sends = FakeNotifier(hanging=[_COMMUNITY]), FakeNotifier()
+    node = _Node(
+        virtual_loop,
+        api=api,
+        connections=connections,
+        notifier=notifier,
+        last_sends_notifier=last_sends,
+        notification_timeout_seconds=3600.0,
+    )
+
+    node.run_for(timedelta(minutes=5))
+
+    assert [
+        (audience, notification.message)
+        for audience, notification in notifier.calls
+        if isinstance(notification, RelayedLogLine)
+    ] == [
+        (Audience.OPERATIONS, "🟢 node online (download off)"),
+        (Audience.OPERATIONS, "Reevaluation: 0 files judged, 0 decisions changed"),
+        (Audience.OPERATIONS, "amuled unreachable for 2 min"),
+    ]
+    assert len(notifier.calls) == 3
+    assert [(audience, type(notification)) for audience, notification in last_sends.calls] == [
+        (Audience.COMMUNITY, TierRise)
+    ]
+
+
+def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_work_alone(
+    *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
+) -> None:
+    # amuled unreachable: the operations hear of the start, then of each alert; the community never.
+    api = _api(virtual_loop)
+    api.overrides[("POST", "/api/v1/auth/login")] = _unreachable
+    raising = FakeRaisingNotifier(RuntimeError("an embed apprise cannot build"))
+    node = _Node(
+        virtual_loop,
+        api=api,
+        connections=connections,
+        notifier=raising,
+        last_sends_notifier=FakeNotifier(),
+    )
+
+    node.run_for(timedelta(minutes=20))
+
+    bugs = [
+        open_alert.alert.when_failing
+        for open_alert in node.open_alerts.read_open_alerts()
+        if isinstance(open_alert.alert.when_failing, WorkBugsAlert)
+    ]
+    assert bugs == [
+        WorkBugsAlert(work_name="notification sending fake operations", in_a_row=3, node_id=NODE_ID)
+    ]
