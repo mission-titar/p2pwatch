@@ -31,7 +31,13 @@ class AsyncioShutdownDeadline:
         try:
             await self._timeout.__aexit__(exc_type, exc, traceback)
         except TimeoutError as error:  # asyncio's timer raises it only once it cut the body
-            raise ShutdownDeadlineError(f"cut after {self._deadline_seconds:g} s") from error
+            raise self._cut() from error
+        # The body's own, raised once the cut fired, still ends the stop as the deadline's.
+        if isinstance(exc, TimeoutError) and self._timeout.expired():
+            raise self._cut() from exc
+
+    def _cut(self) -> ShutdownDeadlineError:
+        return ShutdownDeadlineError(f"cut after {self._deadline_seconds:g} s")
 
     async def _arm_when_requested(self) -> None:
         await self._run_state_reader.wait_until_shutdown_requested()

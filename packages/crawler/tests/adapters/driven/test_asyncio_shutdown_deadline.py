@@ -33,3 +33,16 @@ async def test_its_deadline_armed_at_the_request_cuts_the_body() -> None:
         async with AsyncioShutdownDeadline(deadline_seconds=0.01, run_state_reader=run_state):
             run_state.set_shutdown_requested()
             await AsyncioMonotonicClock().sleep(timedelta(seconds=_WAIT_SECONDS))
+
+
+@pytest.mark.asyncio
+async def test_a_timeout_error_its_body_raises_once_cut_ends_as_the_deadline() -> None:
+    run_state = AsyncioRunStateStore(loop=asyncio.get_running_loop())
+
+    with pytest.raises(ShutdownDeadlineError, match=r"cut after 0\.01 s"):
+        async with AsyncioShutdownDeadline(deadline_seconds=0.01, run_state_reader=run_state):
+            run_state.set_shutdown_requested()
+            try:
+                await AsyncioMonotonicClock().sleep(timedelta(seconds=_WAIT_SECONDS))
+            except asyncio.CancelledError as cut:
+                raise TimeoutError("a close's own timeout") from cut
