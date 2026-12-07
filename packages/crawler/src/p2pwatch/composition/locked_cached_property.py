@@ -7,7 +7,7 @@ from typing import Any, Self, overload
 
 class LockedCachedProperty[T](cached_property[T]):
     """A composer's piece, built at its first read, once though two threads read it first at once,
-    such as the run and the webui's thread reading the process's connector."""
+    such as the run and the webui's thread reading the process's engine."""
 
     def __set_name__(self, owner: type[Any], name: str) -> None:  # noqa: PLR0917
         super().__set_name__(owner, name)
