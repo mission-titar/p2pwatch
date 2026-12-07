@@ -637,6 +637,10 @@ def test_the_client_declares_the_channels_it_searches() -> None:
     assert _client(FakeAmuleApi()).channels() == ("ed2k", "kad")
 
 
+def test_the_client_tells_the_bound_of_its_requests_it_was_given() -> None:
+    assert _client(FakeAmuleApi()).request_bound == timedelta(seconds=60)
+
+
 @pytest.mark.asyncio
 async def test_search_answers_the_results_with_their_keyword_and_counts_what_it_drops(
     enter: EnterClient,
