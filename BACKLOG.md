@@ -15,6 +15,8 @@ An agent adds an entry only after the operator has agreed to it.
 - **Test quality** (lot 3 of the gate tooling umbrella): every unit test keeps unique coverage of its unit, the others are
   pruned, mutmut proving no detected mutant is lost. D3 to D5 and D13 to D15 of `agents/specs/2026-10-14-gate-tooling-and-test-quality.md`, lot order in D12.
 - **No wait left unarmed in a session**: an agent waiting on a background task is woken by a mechanism (a hook, a watchdog of the lead), not by an instruction, which did not prevent it: lot 4c's block 120 waited 7 hours with nothing running. Pitfalls of `agents/handoffs/2026-11-28 - handoff - v5 lot 4c what the operator sees.md`.
+- **An inventory of the coined terms**: each term the project coined, kept where it is needed, removed elsewhere and
+  kept from coming back, since they make the project harder to follow. Section 6 of `agents/specs/2026-12-07-composition-composers-and-connection-scopes.md`.
 
 ## Must be done before the next release
 
@@ -56,6 +58,9 @@ An agent adds an entry only after the operator has agreed to it.
 
 - **A generic way to write the tests' stubs and spies**: one typed mechanism for all of them, where a call no stub
   expects fails the test, in place of a class per port. Candidates measured in `agents/reference/2026-10-25-stub-and-spy-libraries.md`.
+
+- **No nested function**: an ast-grep rule refusing every function defined inside another, in every package, a smell
+  whose place a method, a module's function or `functools.partial` takes. Section 6 of `agents/specs/2026-12-07-composition-composers-and-connection-scopes.md`.
 
 ## Postponed
 
