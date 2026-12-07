@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from random import Random
 
@@ -17,9 +18,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_state_reader import
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store import (
     SqliteTrackedDownloadStore,
-)
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
 )
 from p2pwatch.domain.identifiers import NodeId
 from tests.contracts.application.ports.driven.node_state_reader_contract import (
@@ -43,9 +41,9 @@ def connection(local_db: Path) -> Iterator[sqlite3.Connection]:
 
 
 @pytest.fixture
-def thread_read_connections(local_db: Path) -> Iterator[ThreadReadConnections]:
-    with ThreadReadConnections(local_db, open_reader=open_reader) as thread_read_connections:
-        yield thread_read_connections
+def read_connection(local_db: Path) -> Iterator[sqlite3.Connection]:
+    with closing(open_reader(local_db)) as read_connection:
+        yield read_connection
 
 
 class TestSqliteNodeStateReader(NodeStateReaderContract):
@@ -62,13 +60,13 @@ class TestSqliteNodeStateReader(NodeStateReaderContract):
         return SqliteBackoffStateStore(connection)
 
     @pytest.fixture
-    def reader(self, thread_read_connections: ThreadReadConnections) -> SqliteNodeStateReader:
-        return SqliteNodeStateReader(thread_read_connections)
+    def reader(self, read_connection: sqlite3.Connection) -> SqliteNodeStateReader:
+        return SqliteNodeStateReader(read_connection)
 
     @pytest.fixture
-    def unreadable_reader(self, unreadable_database: Path) -> Iterator[SqliteNodeStateReader]:
-        with ThreadReadConnections(unreadable_database, open_reader=open_reader) as connections:
-            yield SqliteNodeStateReader(connections)
+    def unreadable_reader(self, not_a_database: Path) -> Iterator[SqliteNodeStateReader]:
+        with closing(open_reader(not_a_database)) as read_connection:
+            yield SqliteNodeStateReader(read_connection)
 
 
 @pytest.mark.parametrize(
@@ -84,7 +82,7 @@ def test_a_stored_state_that_cannot_be_read_back_raises_persistence_error(
     *,
     randomness: Random,
     connection: sqlite3.Connection,
-    thread_read_connections: ThreadReadConnections,
+    read_connection: sqlite3.Connection,
     corruption: str,
 ) -> None:
     SqliteNodeIdStore(connection).record_node_id(
@@ -100,4 +98,4 @@ def test_a_stored_state_that_cannot_be_read_back_raises_persistence_error(
     )
     connection.execute(corruption)
     with pytest.raises(PersistenceError, match="^a stored value cannot be read: "):
-        SqliteNodeStateReader(thread_read_connections).read_node_state()
+        SqliteNodeStateReader(read_connection).read_node_state()

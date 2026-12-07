@@ -17,6 +17,7 @@ from starlette.routing import Route
 
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
 from p2pwatch.composition.served_webui import serve_webui
+from tests.fakes.adapters.driven.fake_app_scope import FakeAppScope
 
 _THREAD_LOGGER = "p2pwatch.adapters.driving.webui.uvicorn_server_thread"
 
@@ -31,6 +32,7 @@ class _Threads:
 
     def __init__(self, address: tuple[str, int] = ("127.0.0.1", 0)) -> None:
         self.address = address
+        self.app_scope = FakeAppScope(Starlette(routes=[Route("/", _ok)]))
         self.built: list[UvicornServerThread] = []
         self.building = asyncio.Event()
 
@@ -38,11 +40,10 @@ class _Threads:
         self.building.set()
         self.built.append(
             UvicornServerThread(
-                Starlette(routes=[Route("/", _ok)]),
+                self.app_scope,
                 address=self.address,
                 start_timeout_seconds=5.0,
                 join_timeout_seconds=5.0,
-                serving_resources=(),
             )
         )
         return self.built[-1]
@@ -94,6 +95,22 @@ async def test_a_webui_whose_thread_ended_serves_again_once_relaunched(threads: 
 
         assert (ended, webui.is_alive()) == (True, True)
         assert await _served(threads.built[1]) == "ok"
+
+
+@pytest.mark.asyncio
+async def test_a_webui_relaunched_after_its_thread_ended_serves_in_a_scope_of_its_own(
+    threads: _Threads,
+) -> None:
+    async with serve_webui(threads.build) as webui:
+        await threads.built[0].stop()
+
+        await webui.relaunch()
+
+        assert threads.app_scope.threads == [
+            ("enter", "webui"),
+            ("exit", "webui"),
+            ("enter", "webui"),
+        ]
 
 
 @pytest.mark.asyncio

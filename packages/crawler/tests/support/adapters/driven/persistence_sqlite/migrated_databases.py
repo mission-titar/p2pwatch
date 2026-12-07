@@ -1,4 +1,4 @@
-"""Pytest fixtures: a migrated catalog.db and local.db, and a database that cannot be read."""
+"""Pytest fixtures: a migrated catalog.db and local.db, and databases that cannot be read."""
 
 from pathlib import Path
 
@@ -8,6 +8,8 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector 
     open_catalog,
     open_local,
 )
+
+_NOT_A_DATABASE = b"not a database\n" * 256
 
 
 @pytest.fixture
@@ -31,5 +33,13 @@ def unreadable_database(*, request: pytest.FixtureRequest, tmp_path: Path) -> Pa
     """A database's path where no file is, or a file whose bytes are no database's."""
     path = tmp_path / "unreadable.db"
     if request.param == "not a database":
-        path.write_bytes(b"not a database\n" * 256)
+        path.write_bytes(_NOT_A_DATABASE)
+    return path
+
+
+@pytest.fixture
+def not_a_database(tmp_path: Path) -> Path:
+    """A file whose bytes are no database's: it opens, and its first read fails."""
+    path = tmp_path / "not-a-database.db"
+    path.write_bytes(_NOT_A_DATABASE)
     return path

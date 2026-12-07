@@ -17,9 +17,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_point_store impor
     SqliteSourcePointStore,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_reader import SqliteSourceReader
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
-)
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.sharing_period import PeriodWindow
 from tests.contracts.application.ports.driven.source_reader_contract import SourceReaderContract
@@ -48,9 +45,9 @@ def connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
 
 
 @pytest.fixture
-def thread_read_connections(catalog_db: Path) -> Iterator[ThreadReadConnections]:
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        yield thread_read_connections
+def read_connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
+    with closing(open_reader(catalog_db)) as read_connection:
+        yield read_connection
 
 
 class TestSqliteSourceReader(SourceReaderContract):
@@ -63,13 +60,13 @@ class TestSqliteSourceReader(SourceReaderContract):
         return SqliteSourcePointStore(connection)
 
     @pytest.fixture
-    def reader(self, thread_read_connections: ThreadReadConnections) -> SqliteSourceReader:
-        return SqliteSourceReader(thread_read_connections)
+    def reader(self, read_connection: sqlite3.Connection) -> SqliteSourceReader:
+        return SqliteSourceReader(read_connection)
 
     @pytest.fixture
-    def unreadable_reader(self, unreadable_database: Path) -> Iterator[SqliteSourceReader]:
-        with ThreadReadConnections(unreadable_database, open_reader=open_reader) as connections:
-            yield SqliteSourceReader(connections)
+    def unreadable_reader(self, not_a_database: Path) -> Iterator[SqliteSourceReader]:
+        with closing(open_reader(not_a_database)) as read_connection:
+            yield SqliteSourceReader(read_connection)
 
 
 # ---------------------------------------------------------------------------
@@ -101,8 +98,8 @@ def test_the_periods_started_by_one_reading_come_the_latest_recorded_variant_fir
                 connection, native_id="a" * 32, user_hash=_USER, role=role
             )
             insert_source_point(connection, variant_id=variant, observed_at_micros=0)
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        periods = SqliteSourceReader(thread_read_connections).read_sharing_periods(
+    with closing(open_reader(catalog_db)) as read_connection:
+        periods = SqliteSourceReader(read_connection).read_sharing_periods(
             FileKey(network=Network.ED2K, native_id="a" * 32), window=_WINDOW
         )
     assert [period.role for period in periods] == list(reversed(roles))
@@ -127,8 +124,8 @@ def test_a_page_leaves_out_the_periods_on_a_file_never_observed(catalog_db: Path
                     connection, native_id=native_id, user_hash=user_hash, name=_NAME
                 )
                 insert_source_point(connection, variant_id=variant, observed_at_micros=0)
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        reader = SqliteSourceReader(thread_read_connections)
+    with closing(open_reader(catalog_db)) as read_connection:
+        reader = SqliteSourceReader(read_connection)
         source_history = reader.read_source_history(
             source_id(_USER), limit=_LIMIT, offset=0, window=_WINDOW
         )
@@ -184,7 +181,7 @@ def test_a_stored_source_that_cannot_be_read_back_raises_persistence_error(
         variant = insert_source_variant(connection, native_id="a" * 32, user_hash=_USER, name=_NAME)
         insert_source_point(connection, variant_id=variant, observed_at_micros=0)
     with (
-        ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections,
+        closing(open_reader(catalog_db)) as read_connection,
         pytest.raises(PersistenceError, match="^a stored value cannot be read: 'bogus'"),
     ):
-        read(SqliteSourceReader(thread_read_connections))
+        read(SqliteSourceReader(read_connection))

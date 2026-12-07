@@ -5,13 +5,14 @@ import asyncio
 import signal
 import sqlite3
 from collections.abc import Iterator
-from contextlib import suppress
+from contextlib import AbstractContextManager, suppress
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
+from starlette.applications import Starlette
 
 from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterruptedError
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
@@ -21,6 +22,7 @@ from p2pwatch.domain.crawler_config import LoadedConfig, NotificationTarget
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.models import FileCandidate
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from p2pwatch.domain.store_error import StoreError
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
@@ -31,12 +33,14 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector 
 from tests.support.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     pre_migration_copies,
 )
+from tests.support.catalog_rows import insert_decision, insert_file, insert_observation
 from tests.support.composition.crawl_composer import loaded_config
 
 _DEADLINE_SECONDS = 10.0
 _OPERATIONS = NotificationTarget(
     url="json://127.0.0.1:9/", audience=Audience.OPERATIONS, node_prefix=True
 )
+_HASH = "a" * 32
 # Far beyond what a step takes here: only a piece built twice reaches it.
 _WAIT_SECONDS = 2.0
 
@@ -200,7 +204,10 @@ async def test_the_node_s_id_is_written_at_its_first_start_and_read_at_the_next(
 
 @pytest.mark.asyncio
 async def test_each_webui_thread_is_a_new_one_serving_the_webui_at_its_address(
+    *,
     tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
 ) -> None:
     composer = _composer(tmp_path, loop=asyncio.get_running_loop())
     thread = composer.webui_thread()
@@ -214,6 +221,88 @@ async def test_each_webui_thread_is_a_new_one_serving_the_webui_at_its_address(
         await thread.stop()
 
     assert (health.status_code, composer.webui_thread() is not thread) == (200, True)
+
+
+async def _get(app: Starlette, *, path: str) -> httpx.Response:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as http:
+        return await http.get(path)
+
+
+async def _get_each(app: Starlette, *, paths: tuple[str, ...]) -> list[str]:
+    return [(await _get(app, path=path)).text for path in paths]
+
+
+def _served_in_scope(reading_app: AbstractContextManager[Starlette]) -> list[str]:
+    """``/node`` and ``/files``, served by the app of ``reading_app`` on the thread entering it."""
+    with reading_app as app:
+        return asyncio.run(_get_each(app, paths=("/node", "/files")))
+
+
+@pytest.mark.asyncio
+async def test_the_reading_app_reads_both_databases_on_connections_the_entering_thread_opens(
+    *,
+    tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    SqliteNodeIdStore(local_connection).record_node_id(
+        NodeId("reading-node"), created_at=datetime(2026, 6, 12, tzinfo=UTC)
+    )
+    insert_file(catalog_connection, native_id=_HASH)
+    insert_observation(catalog_connection, native_id=_HASH, filename="Keroro N°062A.avi")
+    insert_decision(catalog_connection, native_id=_HASH, target_id="062A", tier="catalog")
+
+    node, files = await asyncio.to_thread(_served_in_scope, composer.reading_app())
+
+    assert ("reading-node" in node, 'title="Keroro N°062A.avi"' in files) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_both_read_connections_close_at_the_reading_app_s_exit(
+    *,
+    tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    with composer.reading_app() as app:
+        pass
+
+    for path in ("/node", "/files"):  # local.db's, then catalog.db's
+        with pytest.raises(StoreError, match="closed database"):
+            await _get(app, path=path)
+
+
+@pytest.mark.asyncio
+async def test_both_read_connections_close_at_the_reading_app_s_exit_on_an_error_in_its_body(
+    *,
+    tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    with pytest.raises(RuntimeError), composer.reading_app() as app:
+        raise RuntimeError("a page failed")
+
+    for path in ("/node", "/files"):  # local.db's, then catalog.db's
+        with pytest.raises(StoreError, match="closed database"):
+            await _get(app, path=path)
+
+
+@pytest.mark.asyncio
+async def test_a_database_the_thread_cannot_open_fails_the_reading_app_s_entry(
+    *, tmp_path: Path, catalog_connection: sqlite3.Connection
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    # local.db is missing.
+    with pytest.raises(StoreError, match="unable to open database file"), composer.reading_app():
+        pass
 
 
 @pytest.mark.asyncio
