@@ -41,7 +41,7 @@ from tests.fakes.adapters.driven.fake_source_point_store import FakeSourcePointS
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,

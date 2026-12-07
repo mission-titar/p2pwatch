@@ -30,8 +30,8 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.source import SourceKey, SourcePoint, SourceReading, SourceRole
 from tests.support.adapters.driven.persistence_sqlite.helpers import rows_without_id
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    database_opener,
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    database_connector,
     open_catalog,
     open_reader,
 )
@@ -69,7 +69,7 @@ _SEEDED_ROW_KEYS = {
 
 
 def _copy_catalogs(destination: Path, *, source_catalogs: list[Path]) -> None:
-    SqliteCatalogCopier(database_opener()).copy_catalogs(
+    SqliteCatalogCopier(database_connector()).copy_catalogs(
         destination, source_catalogs=source_catalogs
     )
 

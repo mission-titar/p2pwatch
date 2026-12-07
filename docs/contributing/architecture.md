@@ -574,7 +574,7 @@ du catalogue l'est aussi, déclarée ainsi là où
 ### 8.1 Écrire une migration
 
 À chaque ouverture d'une base, au démarrage du crawler comme pour la destination de `merge`,
-l'ouvreur (`SqliteDatabaseOpener`, dans `adapters/driven/persistence_sqlite/sqlite_database_opener.py`)
+le connecteur (`SqliteDatabaseConnector`, dans `adapters/driven/persistence_sqlite/sqlite_database_connector.py`)
 applique dans l'ordre chaque script `NNNN_*.sql` de `migrations/catalog/` ou `migrations/local/` dont
 le numéro dépasse le `PRAGMA user_version` de la base, puis y inscrit le dernier numéro. Une base plus
 récente que le code est refusée. Les règles d'écriture :
@@ -582,13 +582,13 @@ récente que le code est refusée. Les règles d'écriture :
 - **Le nom.** Un préfixe à quatre chiffres, strictement croissant ; les trous sont permis. Une
   migration ne s'insère jamais sous un numéro déjà livré : une base inscrite plus haut ne la verrait
   pas.
-- **Une transaction par ouverture, pas par script.** L'ouvreur ouvre la transaction, y exécute
+- **Une transaction par ouverture, pas par script.** Le connecteur ouvre la transaction, y exécute
   chaque script, inscrit la dernière version et la valide : un échec, un disque plein compris,
   annule tous les scripts et laisse la base à sa version de départ, dont le démarrage suivant
   retrouve la copie d'avant migration au lieu d'en écrire une seconde. Le script n'écrit donc ni
   `BEGIN`, ni `COMMIT`, ni `ROLLBACK` ; un `COMMIT` égaré lève `MigrationError`, mais a déjà validé
   ce qui le précède.
-- **Pas de `CREATE TEMP TABLE`.** L'ouvreur change `temp_store` autour des migrations, ce qui
+- **Pas de `CREATE TEMP TABLE`.** Le connecteur change `temp_store` autour des migrations, ce qui
   détruit toute table temporaire.
 - **`foreign_keys` reste actif.** `PRAGMA foreign_keys = OFF` est ignoré dans une transaction, sans
   erreur : la recette ci-dessous s'en passe.
@@ -610,7 +610,7 @@ récente que le code est refusée. Les règles d'écriture :
   `PRAGMA cache_size = -262144` (256 Mo). Là où SQLite est compilé avec `SECURE_DELETE`, comme dans
   l'image, le `DROP` d'une grosse table garde tout son contenu dans le journal de l'instruction, en
   mémoire, jusqu'au manque de mémoire ; le cache plus grand accélère une copie limitée par les
-  entrées-sorties. L'ouvreur ferme sa connexion après la transaction et en ouvre une neuve, qui repart
+  entrées-sorties. Le connecteur ferme sa connexion après la transaction et en ouvre une neuve, qui repart
   des pragmas de la compilation : un script règle ce dont il a besoin et ne remet jamais rien en
   place.
 - **Les tris passent par des fichiers temporaires** (`temp_store = FILE`) : un tri en mémoire n'a pas
@@ -618,9 +618,9 @@ récente que le code est refusée. Les règles d'écriture :
   vérification de place libre.
 - **La mémoire des migrations est rendue.** Les fonctions SQL mémoïsées (`content_hash`,
   `fold_raw_meta`) gardent au plus 65 536 entrées. La connexion neuve laisse derrière elle leur
-  mémo et le cache de pages de la transaction, puis l'ouvreur demande à la bibliothèque C de rendre
+  mémo et le cache de pages de la transaction, puis le connecteur demande à la bibliothèque C de rendre
   au système ce qu'elle garde de libre (`malloc_trim` de la glibc, via `GlibcMemoryReleaser`).
-- **Pas de `VACUUM`**, que SQLite refuse dans une transaction. L'ouvreur rend la place libérée
+- **Pas de `VACUUM`**, que SQLite refuse dans une transaction. Le connecteur rend la place libérée
   lui-même, après la transaction, sur la connexion neuve : un `VACUUM` puis un
   `PRAGMA wal_checkpoint(TRUNCATE)`, à toute ouverture où les pages libres font au moins le quart
   du fichier, après des migrations comme sans. Une mise à niveau libère au moins ses anciennes
@@ -632,7 +632,7 @@ récente que le code est refusée. Les règles d'écriture :
   `INSERT ... SELECT`, un `INSERT OR REPLACE`, un `REPLACE INTO`, un
   `INSERT ... ON CONFLICT DO UPDATE` ou un `ALTER TABLE ... DROP COLUMN`. Le corps d'un
   `CREATE TRIGGER` ne compte pas : il ne s'exécute pas quand le script crée le trigger. Avant
-  d'appliquer des migrations dont une au moins la porte, l'ouvreur copie la base à côté d'elle
+  d'appliquer des migrations dont une au moins la porte, le connecteur copie la base à côté d'elle
   ([la copie d'avant migration](../operate.md#la-copie-davant-migration)). `test_migration_directives.py`
   analyse chaque script livré avec sqlfluff et exige la directive exactement quand le script contient
   l'une de ces instructions : un script qui l'oublie fait échouer la gate.

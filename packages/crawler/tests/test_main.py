@@ -17,8 +17,8 @@ from tests.support.adapters.driven.persistence_sqlite.helpers import (
     make_catalog,
     stamp_user_version,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    database_opener,
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    database_connector,
 )
 
 _DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
@@ -89,7 +89,7 @@ def _random_bytes_beside_a_current_catalog(path: Path) -> None:
         (
             "catalog.db",
             _newer_than_the_code,
-            f"db at version 999, code at version {database_opener().catalog_version()}: "
+            f"db at version 999, code at version {database_connector().catalog_version()}: "
             "db newer than the code",
         ),
         ("catalog.db", _random_bytes, "file is not a database"),

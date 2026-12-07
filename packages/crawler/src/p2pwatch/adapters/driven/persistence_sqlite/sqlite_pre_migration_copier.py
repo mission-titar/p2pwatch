@@ -19,7 +19,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
     wrap_sqlite_errors,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
-from p2pwatch.adapters.driven.persistence_sqlite.reader_opener import ReaderOpener
+from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
 from p2pwatch.application.ports.driven.ticker import Ticker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.domain.gigabytes import gigabytes
@@ -61,7 +61,7 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         pending: PendingMigrations,
-        open_reader: ReaderOpener,
+        open_reader: ReaderConnector,
     ) -> None:
         """On return, a pre-migration copy matching ``path``'s content exists, reused or made, or
         none was needed: no pending migration is marked ``copy-before``, or the database is new.
@@ -80,7 +80,7 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         pending: PendingMigrations,
-        open_reader: ReaderOpener,
+        open_reader: ReaderConnector,
     ) -> None:
         _delete_leftovers(path)
         if pending.current_version == 0 or not any(
@@ -144,7 +144,7 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         prefix: str,
-        open_reader: ReaderOpener,
+        open_reader: ReaderConnector,
     ) -> bool:
         """Whether the most recent ``<prefix>.*_UTC`` holds the database's content."""
         candidates = sorted(path.parent.glob(escape(prefix) + ".*_UTC"))
@@ -173,7 +173,9 @@ class SqlitePreMigrationCopier:
         return True
 
 
-def _same_content(connection: sqlite3.Connection, *, copy: Path, open_reader: ReaderOpener) -> bool:
+def _same_content(
+    connection: sqlite3.Connection, *, copy: Path, open_reader: ReaderConnector
+) -> bool:
     """Whether ``copy`` holds the content of ``connection``'s database; a copy that cannot be read
     matches nothing and is left alone."""
     try:
@@ -238,7 +240,7 @@ def _rename_without_replacing(partial: Path, *, final: Path, link: Linker = os.l
         except OSError as error:
             if error.errno not in _LINK_REFUSED:
                 raise
-            # Only one opener writes a database's copies, and their names carry the second.
+            # Only one connector writes a database's copies, and their names carry the second.
             if final.exists():
                 raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST)) from error
             os.rename(partial, final)

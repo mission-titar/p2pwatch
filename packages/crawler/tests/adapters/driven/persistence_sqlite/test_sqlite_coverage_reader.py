@@ -20,7 +20,7 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from tests.contracts.application.ports.driven.coverage_reader_contract import (
     CoverageReaderContract,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_reader,
 )

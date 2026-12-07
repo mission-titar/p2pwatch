@@ -10,14 +10,14 @@ import pytest
 from p2pwatch.domain.held_database_error import HeldDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    database_opener,
-    database_opener_held_at_reopen,
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    database_connector,
+    database_connector_held_at_reopen,
     open_catalog,
     open_reader,
 )
 
-_CATALOG_VERSION = database_opener().catalog_version()
+_CATALOG_VERSION = database_connector().catalog_version()
 
 
 class _HolderOpening(Protocol):
@@ -54,7 +54,7 @@ def test_an_exclusive_opening_beside_another_connection_raises_held_database_err
     path = tmp_path / "catalog.db"
     open_catalog_at(path, version=5).close()
     with closing(open_holder(path)), pytest.raises(HeldDatabaseError) as refusal:
-        database_opener().open_catalog(path, exclusive=True)
+        database_connector().open_catalog(path, exclusive=True)
 
     assert str(refusal.value) == f"{path} is held by another process"
     assert _version(path) == 5
@@ -71,7 +71,7 @@ def test_an_exclusive_opening_holds_the_database_until_it_closes(
     open_catalog_at(path, version=version).close()
 
     with (
-        closing(database_opener().open_catalog(path, exclusive=True)),
+        closing(database_connector().open_catalog(path, exclusive=True)),
         pytest.raises(sqlite3.OperationalError, match="database is locked"),
     ):
         _idle_reader(path)
@@ -81,7 +81,7 @@ def test_an_exclusive_opening_holds_the_database_until_it_closes(
 
 def test_a_database_held_alone_opens_in_wal_once_closed(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
-    database_opener().open_catalog(path, exclusive=True).close()
+    database_connector().open_catalog(path, exclusive=True).close()
 
     with closing(open_catalog(path)) as connection:
         assert rows(connection, sql="PRAGMA journal_mode") == [{"journal_mode": "wal"}]
@@ -93,11 +93,11 @@ def test_a_reopen_that_finds_the_database_held_raises_it_migrated_its_copy_kept(
     path = tmp_path / "catalog.db"
     open_catalog_at(path, version=5).close()
     holders: list[sqlite3.Connection] = []
-    opener = database_opener_held_at_reopen(path, holders=holders)
+    connector = database_connector_held_at_reopen(path, holders=holders)
 
     try:
         with pytest.raises(HeldDatabaseError, match="is held by another process"):
-            opener.open_catalog(path, exclusive=True)
+            connector.open_catalog(path, exclusive=True)
     finally:
         for holder in holders:
             holder.close()

@@ -1,6 +1,6 @@
 id: no-sqlite-connect
 valid:
-  - "connection = database_opener.open_reader(path)"
+  - "connection = database_connector.open_reader(path)"
   - "def digest(connection: sqlite3.Connection) -> bytes: ..."
   - "from sqlite3 import Connection"
   - "client.connect(address)"

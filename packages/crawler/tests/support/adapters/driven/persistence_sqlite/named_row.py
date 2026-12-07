@@ -9,7 +9,7 @@ def rows(
     connection: sqlite3.Connection, *, sql: str, parameters: Sequence[object] = ()
 ) -> list[dict[str, Any]]:
     """Plain dicts, since pytest's diff of a failing comparison iterates a ``NamedRow``; a column
-    name that appears twice is refused, as the opener refuses it."""
+    name that appears twice is refused, as the connector refuses it."""
     cursor = connection.cursor()
     # Tuples: a cursor's factory overrides its connection's.
     cursor.row_factory = None

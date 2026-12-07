@@ -11,7 +11,7 @@ import pytest
 from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 
 _HASH = "a" * 32
 _DEAD_TABLES = ("source_observations", "sources", "file_observation_ranges")

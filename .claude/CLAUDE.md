@@ -85,7 +85,7 @@ Claude Code loads each file when its Read, Edit or Write tool touches a matching
 | `docs.md` | `docs/` |
 | `glossary.md` | `packages/`, `agents/specs/` |
 | `matching.md` | the matching engine and its tests, the matcher's and targets' schemas, `deploy/matcher.yml`, `deploy/targets.yml` |
-| `merge.md` | the `merge` use case, the catalog copier, the database opener, the command line |
+| `merge.md` | the `merge` use case, the catalog copier, the database connector, the command line |
 | `packaging.md` | every `pyproject.toml`, `tach.toml`, every `Dockerfile` |
 | `persistence.md` | the SQLite adapter and its tests |
 | `serena.md` | every `.py` under `packages/` |

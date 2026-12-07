@@ -37,8 +37,8 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    SqliteDatabaseOpener,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    SqliteDatabaseConnector,
     read_only_uri,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.variants import (
@@ -251,18 +251,21 @@ _CONTENT_CHECKS = (
 class SqliteCatalogCopier(CatalogCopier):
     """Checks every source, then copies each through ``ATTACH``, one transaction per source."""
 
-    def __init__(self, database_opener: SqliteDatabaseOpener) -> None:
-        self._database_opener = database_opener
+    def __init__(self, database_connector: SqliteDatabaseConnector) -> None:
+        self._database_connector = database_connector
 
     def copy_catalogs(self, destination: PurePath, *, source_catalogs: Sequence[PurePath]) -> None:
-        _check_catalogs(self._database_opener, source_catalogs=source_catalogs)
+        _check_catalogs(self._database_connector, source_catalogs=source_catalogs)
         _copy_catalogs(
-            self._database_opener, destination=Path(destination), source_catalogs=source_catalogs
+            self._database_connector, destination=Path(destination), source_catalogs=source_catalogs
         )
 
 
 def _copy_catalogs(
-    database_opener: SqliteDatabaseOpener, *, destination: Path, source_catalogs: Sequence[PurePath]
+    database_connector: SqliteDatabaseConnector,
+    *,
+    destination: Path,
+    source_catalogs: Sequence[PurePath],
 ) -> None:
     """Copies ``source_catalogs`` into ``destination``, idempotent.
 
@@ -276,7 +279,7 @@ def _copy_catalogs(
     """
     try:
         is_new = not destination.exists()
-        connection = database_opener.open_catalog(destination, exclusive=True)
+        connection = database_connector.open_catalog(destination, exclusive=True)
     except OSError as error:
         raise CatalogCopyError(f"cannot open output {destination}: {error.strerror}") from error
     except HeldDatabaseError as error:
@@ -351,11 +354,11 @@ def _execute_or_roll_back(connection: sqlite3.Connection, *, statement: str, fai
 
 
 def _check_catalogs(
-    database_opener: SqliteDatabaseOpener, *, source_catalogs: Sequence[PurePath]
+    database_connector: SqliteDatabaseConnector, *, source_catalogs: Sequence[PurePath]
 ) -> None:
     """Checks each source attached to a database in memory, before the output is opened."""
-    expected_version = database_opener.catalog_version()
-    connection = database_opener.open_in_memory()
+    expected_version = database_connector.catalog_version()
+    connection = database_connector.open_in_memory()
     # Unmemoized: a check calls each once per row, so a memo would hold every row of the merge.
     connection.create_function("content_hash", 7, content_hash_by_position, deterministic=True)
     connection.create_function(

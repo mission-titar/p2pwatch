@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 from tests.support.catalog_rows import (
     insert_decision,
     insert_file,

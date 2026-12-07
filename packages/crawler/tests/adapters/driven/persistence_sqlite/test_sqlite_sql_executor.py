@@ -12,7 +12,7 @@ from p2pwatch.domain.console_query import QueryAnswer, QueryFailure
 from p2pwatch.domain.file_key import FileKey, Network
 from tests.fakes.adapters.driven.fake_ticking_monotonic_clock import FakeTickingMonotonicClock
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_reader,
 )

@@ -8,9 +8,9 @@ from p2pwatch.adapters.driven.persistence_sqlite.variants import content_hash
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.source import SourceKey
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    database_opener,
-    database_opener_setting,
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    database_connector,
+    database_connector_setting,
 )
 
 _MIGRATIONS = resources.files("p2pwatch.adapters.driven.persistence_sqlite") / "migrations"
@@ -18,18 +18,18 @@ _MIGRATIONS = resources.files("p2pwatch.adapters.driven.persistence_sqlite") / "
 
 def open_catalog_at(path: Path, *, version: int) -> sqlite3.Connection:
     """A catalog.db migrated up to ``version`` only, as an older release left it."""
-    return database_opener().open(path, scripts=_scripts_up_to("catalog", version=version))
+    return database_connector().open(path, scripts=_scripts_up_to("catalog", version=version))
 
 
 def open_catalog_forcing_secure_delete_at(path: Path, *, version: int) -> sqlite3.Connection:
     """The same, ``secure_delete`` ON: stands for the image's SQLite, which compiles it in."""
-    opener = database_opener_setting("PRAGMA secure_delete = ON")
-    return opener.open(path, scripts=_scripts_up_to("catalog", version=version))
+    connector = database_connector_setting("PRAGMA secure_delete = ON")
+    return connector.open(path, scripts=_scripts_up_to("catalog", version=version))
 
 
 def open_local_at(path: Path, *, version: int) -> sqlite3.Connection:
     """The same for a local.db."""
-    return database_opener().open(path, scripts=_scripts_up_to("local", version=version))
+    return database_connector().open(path, scripts=_scripts_up_to("local", version=version))
 
 
 def _scripts_up_to(database: str, *, version: int) -> tuple[Migration, ...]:

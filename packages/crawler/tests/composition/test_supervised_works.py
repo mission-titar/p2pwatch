@@ -34,7 +34,7 @@ from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
 from tests.support.adapters.driven.amule_api.entered_clients import EnterClient
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_local,
 )

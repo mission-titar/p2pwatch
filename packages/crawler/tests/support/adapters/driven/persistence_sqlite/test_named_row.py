@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_local
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
 
 
 @pytest.fixture

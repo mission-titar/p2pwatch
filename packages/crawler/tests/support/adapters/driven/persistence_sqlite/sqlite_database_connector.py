@@ -1,5 +1,5 @@
 """A migrated ``catalog.db`` or ``local.db``, or a read-only connection, through
-``SqliteDatabaseOpener``, for a test that only needs an open database."""
+``SqliteDatabaseConnector``, for a test that only needs an open database."""
 
 import sqlite3
 from functools import partial
@@ -8,9 +8,9 @@ from typing import Protocol
 from weakref import finalize
 
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
-from p2pwatch.adapters.driven.persistence_sqlite.reader_opener import ReaderOpener
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    SqliteDatabaseOpener,
+from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     FreeBytesMeter,
@@ -52,7 +52,7 @@ class _Preparation(Protocol):
 
 
 class _PreparingCopier(SqlitePreMigrationCopier):
-    """Prepares each connection where the opener calls its copier: once the connection is
+    """Prepares each connection where the connector calls its copier: once the connection is
     configured, before the migrations."""
 
     def __init__(self, prepare: _Preparation, *, ticker: Ticker | None = None) -> None:
@@ -69,20 +69,20 @@ class _PreparingCopier(SqlitePreMigrationCopier):
         *,
         path: Path,
         pending: PendingMigrations,
-        open_reader: ReaderOpener,
+        open_reader: ReaderConnector,
     ) -> None:
         self._prepare(connection)
         super().ensure_copy(connection, path=path, pending=pending, open_reader=open_reader)
 
 
-def database_opener(
+def database_connector(
     *, free_bytes: FreeBytesMeter | None = None, memory_releaser: MemoryReleaser | None = None
-) -> SqliteDatabaseOpener:
-    """An opener whose pre-migration copies are named from a ``FakeTime``, ticked by a
+) -> SqliteDatabaseConnector:
+    """A connector whose pre-migration copies are named from a ``FakeTime``, ticked by a
     ``FakeTicker`` and never short of space, unless ``free_bytes`` measures otherwise, releasing
     memory through a ``FakeMemoryReleaser`` unless ``memory_releaser`` is given."""
     free_bytes = free_bytes or FakeFreeBytes(_AMPLE_BYTES).free_bytes
-    return SqliteDatabaseOpener(
+    return SqliteDatabaseConnector(
         SqlitePreMigrationCopier(FakeTime().wall, ticker=FakeTicker(), free_bytes=free_bytes),
         ticker=FakeTicker(),
         free_bytes=free_bytes,
@@ -91,20 +91,20 @@ def database_opener(
     )
 
 
-def database_opener_setting(
+def database_connector_setting(
     pragma: str, *, free_bytes: FreeBytesMeter | None = None
-) -> SqliteDatabaseOpener:
+) -> SqliteDatabaseConnector:
     """The same, ``pragma`` run on each connection before its migrations."""
-    return database_opener_preparing(
+    return database_connector_preparing(
         lambda connection: connection.execute(pragma), free_bytes=free_bytes
     )
 
 
-def database_opener_preparing(
+def database_connector_preparing(
     prepare: _Preparation, *, free_bytes: FreeBytesMeter | None = None
-) -> SqliteDatabaseOpener:
+) -> SqliteDatabaseConnector:
     """The same, ``prepare`` called on each connection before its migrations."""
-    return SqliteDatabaseOpener(
+    return SqliteDatabaseConnector(
         _PreparingCopier(prepare),
         ticker=FakeTicker(),
         free_bytes=free_bytes or FakeFreeBytes(_AMPLE_BYTES).free_bytes,
@@ -113,9 +113,9 @@ def database_opener_preparing(
     )
 
 
-def database_opener_ticked_by(ticker: FakeTicker) -> SqliteDatabaseOpener:
+def database_connector_ticked_by(ticker: FakeTicker) -> SqliteDatabaseConnector:
     """The same, ticked by ``ticker``, which a migration script ticks by ``SELECT tick();``."""
-    return SqliteDatabaseOpener(
+    return SqliteDatabaseConnector(
         _PreparingCopier(lambda connection: connection.create_function("tick", 0, ticker.tick)),
         ticker=ticker,
         free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
@@ -124,10 +124,10 @@ def database_opener_ticked_by(ticker: FakeTicker) -> SqliteDatabaseOpener:
     )
 
 
-def database_opener_ticked_by_progress(ticker: FakeTicker) -> SqliteDatabaseOpener:
+def database_connector_ticked_by_progress(ticker: FakeTicker) -> SqliteDatabaseConnector:
     """The same, ticked by ``ticker`` at each of SQLite's virtual machine instructions, a
     ``VACUUM``'s included."""
-    return SqliteDatabaseOpener(
+    return SqliteDatabaseConnector(
         _PreparingCopier(lambda connection: connection.set_progress_handler(ticker.tick, 1)),
         ticker=ticker,
         free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
@@ -136,10 +136,10 @@ def database_opener_ticked_by_progress(ticker: FakeTicker) -> SqliteDatabaseOpen
     )
 
 
-def database_opener_registering(function_name: str) -> SqliteDatabaseOpener:
+def database_connector_registering(function_name: str) -> SqliteDatabaseConnector:
     """The same, the SQL function ``function_name`` registered on each connection before its
     migrations, so that a test tells the connection that migrated from one opened after."""
-    return SqliteDatabaseOpener(
+    return SqliteDatabaseConnector(
         _PreparingCopier(lambda connection: connection.create_function(function_name, 0, int)),
         ticker=FakeTicker(),
         free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
@@ -148,16 +148,16 @@ def database_opener_registering(function_name: str) -> SqliteDatabaseOpener:
     )
 
 
-def database_opener_with_shutdown(
+def database_connector_with_shutdown(
     shutdown: ShutdownFlag,
     *,
     requested_by_the_copier: bool = False,
-    requested_by_the_opener: bool = False,
-) -> SqliteDatabaseOpener:
+    requested_by_the_connector: bool = False,
+) -> SqliteDatabaseConnector:
     """The same, its shutdown read from ``shutdown``, which a migration script requests by
     ``SELECT request_shutdown();``; requested as each run of the copier (the comparison, the copy)
-    starts, or of the opener (the migrations, the reclaim)."""
-    return SqliteDatabaseOpener(
+    starts, or of the connector (the migrations, the reclaim)."""
+    return SqliteDatabaseConnector(
         _PreparingCopier(
             lambda connection: connection.create_function("request_shutdown", 0, shutdown.request),
             ticker=FakeShutdownRequestingTicker(shutdown.request)
@@ -165,7 +165,7 @@ def database_opener_with_shutdown(
             else None,
         ),
         ticker=FakeShutdownRequestingTicker(shutdown.request)
-        if requested_by_the_opener
+        if requested_by_the_connector
         else FakeTicker(),
         free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
         memory_releaser=FakeMemoryReleaser(),
@@ -189,12 +189,12 @@ def _open_holder(path: Path, *, holders: list[sqlite3.Connection]) -> None:
     holders.append(holder)
 
 
-def database_opener_held_at_reopen(
+def database_connector_held_at_reopen(
     path: Path, *, holders: list[sqlite3.Connection]
-) -> SqliteDatabaseOpener:
+) -> SqliteDatabaseConnector:
     """The same, another connection reading ``path`` in the instant between the first connection's
     close and the reopen: SQLite releases a closed connection's functions once its file is."""
-    return SqliteDatabaseOpener(
+    return SqliteDatabaseConnector(
         _PreparingCopier(
             lambda connection: _register_opening_on_release(connection, path=path, holders=holders)
         ),
@@ -207,14 +207,14 @@ def database_opener_held_at_reopen(
 
 def open_catalog(path: Path) -> sqlite3.Connection:
     """Opens/migrates ``catalog.db``."""
-    return database_opener().open_catalog(path)
+    return database_connector().open_catalog(path)
 
 
 def open_local(path: Path) -> sqlite3.Connection:
     """Opens/migrates ``local.db``."""
-    return database_opener().open_local(path)
+    return database_connector().open_local(path)
 
 
 def open_reader(path: Path) -> sqlite3.Connection:
     """Opens ``path`` read-only."""
-    return database_opener().open_reader(path)
+    return database_connector().open_reader(path)

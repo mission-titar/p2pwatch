@@ -3,7 +3,7 @@
 COMPOSITION ring (the only one allowed to import adapters AND application). Builds:
 - ONE ``SqliteObservationStore`` + ``SqliteCatalogScanReader``, ``SqliteDecisionStore``,
   ``SqliteNodeIdStore``, ``SqliteBackoffStateStore`` and ``SqliteSearchStartStore``
-  (each built once), connections opened by the ``SqliteDatabaseOpener``
+  (each built once), connections opened by the ``SqliteDatabaseConnector``
   (migrations applied at startup, a failed one stopping the start).
 - the ``MatchingEngine`` (once),
 - ONE ``AmuleApiClient`` on the one amuled the core drives, logged in at the start and out at the
@@ -65,9 +65,9 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_scan_reader impo
     SqliteCatalogScanReader,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_coverage_reader import SqliteCoverageReader
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     ShutdownCheck,
-    SqliteDatabaseOpener,
+    SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import SqliteDecisionStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
@@ -265,24 +265,24 @@ class CrawlerComposition(CrawlerRunner):
         engine: MatchingEngine,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
-        database_opener: SqliteDatabaseOpener,
+        database_connector: SqliteDatabaseConnector,
     ) -> UvicornServerThread:
         """The read-only webui on its OWN thread + loop (spec §5), not started yet. It shares with
         the crawler the parsed config (immutable), the engine and the clocks (no state after their
         construction), the status reading, node metric and open alert stores (whole snapshots
         swapped, never mutated) and the run state (every change scheduled on the crawler's loop).
         It reads through its OWN ``ThreadReadConnections``, one connection per thread, each opened
-        by ``database_opener``."""
+        by ``database_connector``."""
         crawler_config = config.crawler_config
         webui_package_directory = Path(p2pwatch.adapters.driving.webui.__file__).parent
         local_db_path = Path(crawler_config.local_db_path)
         catalog_db_path = Path(crawler_config.catalog_db_path)
         local_read_connections = ThreadReadConnections(
-            local_db_path, open_reader=database_opener.open_reader
+            local_db_path, open_reader=database_connector.open_reader
         )
         node_state_reader = SqliteNodeStateReader(local_read_connections)
         catalog_read_connections = ThreadReadConnections(
-            catalog_db_path, open_reader=database_opener.open_reader
+            catalog_db_path, open_reader=database_connector.open_reader
         )
         catalog_file_reader = SqliteCatalogFileReader(catalog_read_connections)
         source_reader = SqliteSourceReader(catalog_read_connections)
@@ -325,13 +325,13 @@ class CrawlerComposition(CrawlerRunner):
                 {
                     ConsoleDatabase.CATALOG: SqliteSqlExecutor(
                         catalog_db_path,
-                        open_reader=database_opener.open_reader,
+                        open_reader=database_connector.open_reader,
                         monotonic_clock=monotonic_clock,
                         budget_check_instructions=_CONSOLE_BUDGET_CHECK_INSTRUCTIONS,
                     ),
                     ConsoleDatabase.LOCAL: SqliteSqlExecutor(
                         local_db_path,
-                        open_reader=database_opener.open_reader,
+                        open_reader=database_connector.open_reader,
                         monotonic_clock=monotonic_clock,
                         budget_check_instructions=_CONSOLE_BUDGET_CHECK_INSTRUCTIONS,
                     ),
@@ -393,7 +393,7 @@ class CrawlerComposition(CrawlerRunner):
             run_state_store, last_resort_exit=exit_timer, last_resort_delay=last_resort_delay
         )
         process = PosixProcess(shutdown_requester)
-        opener = _database_opener(
+        connector = _database_connector(
             is_shutdown_requested=process.is_signalled,
             wall_clock=wall_clock,
             monotonic_clock=monotonic_clock,
@@ -417,7 +417,7 @@ class CrawlerComposition(CrawlerRunner):
                 engine=engine,
                 wall_clock=wall_clock,
                 monotonic_clock=monotonic_clock,
-                database_opener=opener,
+                database_connector=connector,
             )
 
         try:
@@ -430,9 +430,9 @@ class CrawlerComposition(CrawlerRunner):
                     run_state_reader=run_state_store,
                 ),
                 closing_database(
-                    opener.open_catalog(Path(crawler_config.catalog_db_path))
+                    connector.open_catalog(Path(crawler_config.catalog_db_path))
                 ) as catalog,
-                closing_database(opener.open_local(Path(crawler_config.local_db_path))) as local,
+                closing_database(connector.open_local(Path(crawler_config.local_db_path))) as local,
                 serve_webui(build_webui_thread) as webui,
                 # Tolerates amuled down and a refused password.
                 self._amule_api_client(
@@ -542,13 +542,13 @@ class CrawlerComposition(CrawlerRunner):
             _print_progress("Databases closed: exiting.")
 
 
-def _database_opener(
+def _database_connector(
     *, is_shutdown_requested: ShutdownCheck, wall_clock: WallClock, monotonic_clock: MonotonicClock
-) -> SqliteDatabaseOpener:
-    """The opener of both databases, which copies and migrates them, a shutdown requested meanwhile
-    raising ``OpeningInterruptedError``, and of the webui's read connections."""
+) -> SqliteDatabaseConnector:
+    """The connector of both databases, which copies and migrates them, a shutdown requested
+    meanwhile raising ``OpeningInterruptedError``, and of the webui's read connections."""
     ticker = ThreadingTicker(monotonic_clock)
-    return SqliteDatabaseOpener(
+    return SqliteDatabaseConnector(
         SqlitePreMigrationCopier(
             wall_clock,
             ticker=ticker,

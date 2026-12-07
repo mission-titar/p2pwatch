@@ -29,8 +29,8 @@ from tests.support.adapters.driven.persistence_sqlite.helpers import (
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    database_opener,
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    database_connector,
     open_catalog,
     open_reader,
 )
@@ -45,7 +45,7 @@ _COPIER_LOGGER = "p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_cop
 
 
 def _copy_catalogs(destination: Path, *, source_catalogs: list[Path]) -> None:
-    SqliteCatalogCopier(database_opener()).copy_catalogs(
+    SqliteCatalogCopier(database_connector()).copy_catalogs(
         destination, source_catalogs=source_catalogs
     )
 
@@ -456,7 +456,7 @@ def test_an_output_short_of_space_for_its_copy_raises_the_refusal_in_gigabytes(
     src = make_catalog(tmp_path / "a.db", content=_full_catalog("a", node_id="node-a"))
     destination = tmp_path / "out.db"
     open_catalog_at(destination, version=5).close()
-    copier = SqliteCatalogCopier(database_opener(free_bytes=FakeFreeBytes(0).free_bytes))
+    copier = SqliteCatalogCopier(database_connector(free_bytes=FakeFreeBytes(0).free_bytes))
 
     with pytest.raises(CatalogCopyError) as refusal:
         copier.copy_catalogs(destination, source_catalogs=[src])

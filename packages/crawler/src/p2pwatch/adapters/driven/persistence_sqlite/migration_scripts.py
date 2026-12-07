@@ -20,7 +20,7 @@ class Migration:
 @dataclass(kw_only=True, frozen=True)
 class PendingMigrations:
     """The migrations above a database's version. By a convention the type makes visible, only
-    ``SqliteDatabaseOpener`` builds one, once it has read that version."""
+    ``SqliteDatabaseConnector`` builds one, once it has read that version."""
 
     current_version: int
     migrations: tuple[Migration, ...]

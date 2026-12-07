@@ -8,7 +8,7 @@ import pytest
 from p2pwatch.domain.file_key import FileKey, Network
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_local_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_local
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
 
 _A, _B = "a" * 32, "0123456789abcdef" * 2
 _ROWS = (

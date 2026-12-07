@@ -25,7 +25,7 @@ from p2pwatch.domain.identifiers import NodeId
 from tests.contracts.application.ports.driven.node_state_reader_contract import (
     NodeStateReaderContract,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_local,
     open_reader,
 )

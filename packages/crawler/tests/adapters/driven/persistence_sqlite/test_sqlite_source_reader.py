@@ -23,7 +23,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import 
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.sharing_period import PeriodWindow
 from tests.contracts.application.ports.driven.source_reader_contract import SourceReaderContract
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_reader,
 )

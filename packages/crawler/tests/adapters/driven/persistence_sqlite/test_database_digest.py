@@ -6,14 +6,14 @@ from pathlib import Path
 import pytest
 
 from p2pwatch.adapters.driven.persistence_sqlite.database_digest import database_digest
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_reader
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_reader
 
 _DATABASE = "digest.db"
 _ROWS = [(1, "a"), (2, "b"), (3, None), (4, b"\x00")]
 
 
 def _digest(path: Path) -> bytes:
-    """The digest of ``path``, read through the opener, as the copier reads its candidate."""
+    """The digest of ``path``, read through the connector, as the copier reads its candidate."""
     with closing(open_reader(path)) as reader:
         return database_digest(reader)
 

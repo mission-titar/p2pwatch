@@ -18,8 +18,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import (
     PendingMigrations,
     load_scripts,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    SqliteDatabaseOpener,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     Linker,
@@ -34,8 +34,8 @@ from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
 from tests.fakes.adapters.driven.fake_ticker import FakeTicker
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    database_opener,
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    database_connector,
     open_reader,
 )
 
@@ -56,7 +56,7 @@ def _scripts(directory: Path, *pending: str) -> tuple[Migration, ...]:
 def _seeded(path: Path, *, scripts: tuple[Migration, ...]) -> sqlite3.Connection:
     """A database at version 2, its two rows in ``t``, the later scripts pending."""
     path.parent.mkdir()
-    return database_opener().open(path, scripts=scripts[: len(_SEED)])
+    return database_connector().open(path, scripts=scripts[: len(_SEED)])
 
 
 def _pending(scripts: tuple[Migration, ...]) -> PendingMigrations:
@@ -241,7 +241,7 @@ def test_a_new_database_is_not_copied(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     path.parent.mkdir()
-    with closing(database_opener().open(path, scripts=())) as connection:
+    with closing(database_connector().open(path, scripts=())) as connection:
         _copier().ensure_copy(
             connection,
             path=path,
@@ -452,7 +452,7 @@ def test_a_copy_of_a_database_named_by_a_relative_path_is_reused(tmp_path: Path)
     time = FakeTime()
     copier = _copier(time=time)
     with closing(
-        database_opener().open(relative_path, scripts=scripts[: len(_SEED)])
+        database_connector().open(relative_path, scripts=scripts[: len(_SEED)])
     ) as connection:
         copier.ensure_copy(
             connection, path=relative_path, pending=_pending(scripts), open_reader=open_reader
@@ -489,7 +489,7 @@ _FAILING = _COPY_BEFORE + "DELETE FROM t;\nINSERT INTO absent VALUES (1);"
 
 def _open(path: Path, *, scripts: tuple[Migration, ...], copier: SqlitePreMigrationCopier) -> None:
     """An open over the scripts through ``copier``, then the connection closed."""
-    SqliteDatabaseOpener(
+    SqliteDatabaseConnector(
         copier,
         ticker=FakeTicker(),
         free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
