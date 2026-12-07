@@ -2,8 +2,8 @@ import asyncio
 import logging
 import socket
 import threading
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 
 import httpx
 import pytest
@@ -13,6 +13,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
+from p2pwatch.domain.store_error import StoreError
 from tests.fakes.adapters.driven.fake_app_scope import FakeAppScope
 
 _LOGGER = "p2pwatch.adapters.driving.webui.uvicorn_server_thread"
@@ -24,6 +25,12 @@ async def _ok(request: Request) -> PlainTextResponse:
 
 def _webui_threads() -> list[threading.Thread]:
     return [thread for thread in threading.enumerate() if thread.name == "webui"]
+
+
+@contextmanager
+def _scope_failing_at_its_entry() -> Iterator[Starlette]:
+    raise StoreError("unable to open database file")
+    yield Starlette()
 
 
 @pytest.mark.asyncio
@@ -233,3 +240,22 @@ async def test_the_app_s_scope_is_left_when_serving_fails() -> None:
         await server_thread.start()
         await server_thread.stop()
     assert app_scope.threads == [("enter", "webui"), ("exit", "webui")]
+
+
+@pytest.mark.asyncio
+async def test_an_app_scope_failing_at_its_entry_ends_its_thread_and_its_start_at_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server_thread = UvicornServerThread(
+        _scope_failing_at_its_entry,
+        address=("127.0.0.1", 0),
+        start_timeout_seconds=5.0,
+        join_timeout_seconds=5.0,
+    )
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        await server_thread.start()
+    await server_thread.stop()
+    # No "webui not serving" line: the start returned as the thread ended, before its timeout.
+    assert caplog.messages == ["webui thread ended on an error"]
+    assert "unable to open database file" in caplog.text
+    assert (server_thread.is_alive(), _webui_threads()) == (False, [])

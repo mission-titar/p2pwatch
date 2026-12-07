@@ -96,10 +96,6 @@ def _unreachable_login(_request: httpx.Request) -> httpx.Response:
     return error(503, code="daemon_unreachable")
 
 
-def _refused_search(_request: httpx.Request) -> httpx.Response:
-    return error(400, code="amuled_rejected", message="Kad is not running")
-
-
 @pytest.fixture
 def catalog_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     with catalog_scope(tmp_path / "catalog.db") as connection:
@@ -314,15 +310,14 @@ def test_the_status_reading_the_tracking_and_each_search_send_their_requests_to_
 def test_the_status_reading_records_a_channel_on_the_part_its_searches_record_on(
     node_on: _NodeFactory,
 ) -> None:
-    api = node_on.api()
-    api.overrides[_SEARCH] = _refused_search  # aMule's status by default: neither connected
+    # aMule's status by default: neither channel connected.
+    api = node_on.api(refused_search_types=frozenset({"kad"}))
     node = node_on(api, downloading=False)
 
     node.supervise_for(timedelta(minutes=10))
 
-    both_channels = ["channel amuled ed2k", "channel amuled kad"]
-    assert sorted(set(node.parts_changed_under(SEARCHES_FAILED))) == both_channels
-    assert set(both_channels) <= set(node.parts_changed_under(CHANNEL_NOT_CONNECTED))
+    assert node.parts_changed_under(SEARCHES_FAILED) == ["channel amuled kad"]
+    assert "channel amuled kad" in node.parts_changed_under(CHANNEL_NOT_CONNECTED)
 
 
 def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_stalling_not(
@@ -381,8 +376,7 @@ def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stalling_a
 def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
     node_on: _NodeFactory,
 ) -> None:
-    api = node_on.api()
-    api.overrides[_SEARCH] = _refused_search  # no search progresses
+    api = node_on.api(refused_search_types=frozenset({"global", "kad"}))  # no search progresses
     # Off any minute: a watch looking every minute would see its stall at 2 min only.
     health = HealthConfig(
         client_status_interval=timedelta(seconds=2), no_progress_alert_after=timedelta(seconds=101)

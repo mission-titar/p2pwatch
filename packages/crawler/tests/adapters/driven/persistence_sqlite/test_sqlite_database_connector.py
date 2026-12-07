@@ -85,18 +85,18 @@ def _strict_by_table(connection: sqlite3.Connection) -> dict[str, int]:
     return {table["name"]: table["strict"] for table in tables}
 
 
-def test_open_catalog_creates_the_tables_and_versions_the_schema(tmp_path: Path) -> None:
+def test_a_catalog_scope_creates_the_tables_and_versions_the_schema(tmp_path: Path) -> None:
     with database_connector().catalog(tmp_path / "catalog.db") as connection:
         assert _table_names(connection) == _CATALOG_TABLES
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 15}]
 
 
-def test_open_catalog_makes_every_table_strict(tmp_path: Path) -> None:
+def test_a_catalog_scope_makes_every_table_strict(tmp_path: Path) -> None:
     with database_connector().catalog(tmp_path / "catalog.db") as connection:
         assert _strict_by_table(connection) == dict.fromkeys(_CATALOG_TABLES, 1)
 
 
-def test_open_catalog_keeps_a_file_s_size_in_files_alone(tmp_path: Path) -> None:
+def test_a_catalog_scope_keeps_a_file_s_size_in_files_alone(tmp_path: Path) -> None:
     with database_connector().catalog(tmp_path / "catalog.db") as connection:
         sized = rows(
             connection,
@@ -107,27 +107,27 @@ def test_open_catalog_keeps_a_file_s_size_in_files_alone(tmp_path: Path) -> None
     assert sized == [{"table_name": "files"}]
 
 
-def test_open_local_creates_the_tables_and_versions_the_schema(tmp_path: Path) -> None:
+def test_a_local_scope_creates_the_tables_and_versions_the_schema(tmp_path: Path) -> None:
     with database_connector().local(tmp_path / "local.db") as connection:
         assert _table_names(connection) == _LOCAL_TABLES
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 19}]
 
 
-def test_open_catalog_returns_rows_read_by_column_name(tmp_path: Path) -> None:
+def test_a_catalog_scope_returns_rows_read_by_column_name(tmp_path: Path) -> None:
     with database_connector().catalog(tmp_path / "catalog.db") as connection:
         row = connection.execute("SELECT 1 AS file_id").fetchone()
     assert isinstance(row, NamedRow)
     assert row == {"file_id": 1}
 
 
-def test_open_local_returns_rows_read_by_column_name(tmp_path: Path) -> None:
+def test_a_local_scope_returns_rows_read_by_column_name(tmp_path: Path) -> None:
     with database_connector().local(tmp_path / "local.db") as connection:
         row = connection.execute("SELECT 1 AS node_id").fetchone()
     assert isinstance(row, NamedRow)
     assert row == {"node_id": 1}
 
 
-def test_open_local_refuses_a_column_name_that_appears_twice(tmp_path: Path) -> None:
+def test_a_local_scope_refuses_a_column_name_that_appears_twice(tmp_path: Path) -> None:
     with (
         database_connector().local(tmp_path / "local.db") as connection,
         pytest.raises(ValueError, match="'a' appears twice"),
@@ -141,7 +141,7 @@ def _seeded_catalog(path: Path) -> Path:
     return path
 
 
-def test_open_reader_returns_rows_read_by_column_name(tmp_path: Path) -> None:
+def test_a_reader_scope_returns_rows_read_by_column_name(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
     with database_connector().reader(path) as reader:
         row = reader.execute("SELECT native_id, size_bytes FROM files").fetchone()
@@ -149,7 +149,7 @@ def test_open_reader_returns_rows_read_by_column_name(tmp_path: Path) -> None:
     assert row == {"native_id": _CANONICAL_HASH, "size_bytes": 10}
 
 
-def test_open_reader_refuses_a_column_name_that_appears_twice(tmp_path: Path) -> None:
+def test_a_reader_scope_refuses_a_column_name_that_appears_twice(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
     with (
         database_connector().reader(path) as reader,
@@ -158,7 +158,7 @@ def test_open_reader_refuses_a_column_name_that_appears_twice(tmp_path: Path) ->
         reader.execute("SELECT 1 AS a, 2 AS a").fetchone()
 
 
-def test_open_in_memory_attaches_a_catalog_and_reads_its_rows_by_column_name(
+def test_an_in_memory_scope_attaches_a_catalog_and_reads_its_rows_by_column_name(
     tmp_path: Path,
 ) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
@@ -187,13 +187,13 @@ def test_a_connection_attaches_a_database_read_only_by_its_uri(
     assert attached_files == [{"native_id": _CANONICAL_HASH}]
 
 
-def test_catalog_version_is_the_one_open_catalog_brings_a_catalog_to(tmp_path: Path) -> None:
+def test_catalog_version_is_the_one_a_catalog_scope_brings_a_catalog_to(tmp_path: Path) -> None:
     with catalog_scope(tmp_path / "catalog.db") as connection:
         [written] = rows(connection, sql="PRAGMA user_version")
     assert database_connector().catalog_version() == written["user_version"]
 
 
-def test_open_reader_refuses_writes(tmp_path: Path) -> None:
+def test_a_reader_scope_refuses_writes(tmp_path: Path) -> None:
     """``mode=ro`` + ``query_only`` is a double guard: an INSERT raises ``OperationalError``."""
     path = _seeded_catalog(tmp_path / "catalog.db")
     with (
@@ -203,7 +203,7 @@ def test_open_reader_refuses_writes(tmp_path: Path) -> None:
         insert_file(reader, native_id=_HASH, size_bytes=1)
 
 
-def test_open_reader_sorts_through_temporary_files(tmp_path: Path) -> None:
+def test_a_reader_scope_sorts_through_temporary_files(tmp_path: Path) -> None:
     """``temp_store=FILE`` (1), as the connector sets it to migrate: an in-memory sort is unbounded
     (stage 1, D8)."""
     path = _seeded_catalog(tmp_path / "catalog.db")
@@ -211,7 +211,7 @@ def test_open_reader_sorts_through_temporary_files(tmp_path: Path) -> None:
         assert rows(reader, sql="PRAGMA temp_store") == [{"temp_store": 1}]
 
 
-def test_open_reader_folds_a_search_text(tmp_path: Path) -> None:
+def test_a_reader_scope_folds_a_search_text(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
     with database_connector().reader(path) as reader:
         assert rows(reader, sql="SELECT fold_for_search('ÉCOLE') AS folded") == [
@@ -219,7 +219,7 @@ def test_open_reader_folds_a_search_text(tmp_path: Path) -> None:
         ]
 
 
-def test_open_reader_refuses_use_from_another_thread(tmp_path: Path) -> None:
+def test_a_reader_scope_refuses_use_from_another_thread(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
     with database_connector().reader(path) as reader:
         with ThreadPoolExecutor(max_workers=1) as executor:
@@ -228,7 +228,7 @@ def test_open_reader_refuses_use_from_another_thread(tmp_path: Path) -> None:
             query.result()
 
 
-def test_open_reader_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Path) -> None:
+def test_a_reader_scope_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Path) -> None:
     directory = tmp_path / "data #%?"
     directory.mkdir()
     path = _seeded_catalog(directory / "catalog.db")
@@ -236,7 +236,7 @@ def test_open_reader_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Pat
         assert rows(reader, sql="SELECT native_id FROM files") == [{"native_id": _CANONICAL_HASH}]
 
 
-def test_open_reader_of_a_missing_file_raises_persistence_error(tmp_path: Path) -> None:
+def test_a_reader_scope_of_a_missing_file_raises_persistence_error(tmp_path: Path) -> None:
     with (
         pytest.raises(PersistenceError, match="unable to open database file"),
         database_connector().reader(tmp_path / "catalog.db"),
@@ -244,7 +244,7 @@ def test_open_reader_of_a_missing_file_raises_persistence_error(tmp_path: Path) 
         pass
 
 
-def test_open_catalog_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Path) -> None:
+def test_a_catalog_scope_opens_a_path_holding_characters_a_uri_escapes(tmp_path: Path) -> None:
     directory = tmp_path / "data #%?"
     directory.mkdir()
     path = _seeded_catalog(directory / "catalog.db")
@@ -272,7 +272,7 @@ def test_a_refused_open_closes_its_connection(tmp_path: Path) -> None:
     assert [w for w in caught if issubclass(w.category, ResourceWarning)] == []
 
 
-def test_open_local_runs_the_pre_migration_copier(tmp_path: Path) -> None:
+def test_a_local_scope_runs_the_pre_migration_copier(tmp_path: Path) -> None:
     leftover = tmp_path / "local.db.pre-0001.partial"
     leftover.write_bytes(b"a copy a stop interrupted")
     with database_connector().local(tmp_path / "local.db"):
@@ -447,7 +447,7 @@ def test_a_version_5_local_db_leaves_one_copy_at_version_5(tmp_path: Path) -> No
     assert _rows_by_table(copy) == rows_before
 
 
-def test_open_catalog_indexes_the_source_variants(tmp_path: Path) -> None:
+def test_a_catalog_scope_indexes_the_source_variants(tmp_path: Path) -> None:
     with catalog_scope(tmp_path / "catalog.db") as connection:
         indexed_columns = rows(
             connection,
@@ -474,7 +474,7 @@ def test_open_applies_wal_and_foreign_keys_and_recursive_triggers_pragmas(tmp_pa
         assert rows(connection, sql="PRAGMA recursive_triggers") == [{"recursive_triggers": 1}]
 
 
-def test_open_local_applies_recursive_triggers_pragma(tmp_path: Path) -> None:
+def test_a_local_scope_applies_recursive_triggers_pragma(tmp_path: Path) -> None:
     with local_scope(tmp_path / "local.db") as connection:
         assert rows(connection, sql="PRAGMA recursive_triggers") == [{"recursive_triggers": 1}]
 

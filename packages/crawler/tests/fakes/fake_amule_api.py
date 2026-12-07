@@ -66,6 +66,7 @@ class FakeAmuleApi:
         version: dict[str, Any] | None = None,
         progress: dict[str, Any] | None = None,
         search_seconds: dict[str, float] | None = None,
+        refused_search_types: frozenset[str] = frozenset(),
         monotonic_clock: MonotonicClock | None = None,
     ) -> None:
         self.password = password
@@ -83,6 +84,8 @@ class FakeAmuleApi:
         self.progress = progress if progress is not None else {"state": "finished", "percent": 100}
         # Per query: a search reports `running` that long after its start, then `finished`.
         self.search_seconds = search_seconds if search_seconds is not None else {}
+        # The search types amuled refuses to start, such as "kad" for a Kad not running.
+        self.refused_search_types = refused_search_types
         self.search_started_at: MonotonicInstant | None = None
         # Search id -> (start, query). Ids count up from 42, so a lone search is still 42.
         self.searches: dict[int, tuple[MonotonicInstant, str]] = {}
@@ -131,7 +134,10 @@ class FakeAmuleApi:
         return httpx.Response(204)
 
     def _start_search(self, request: httpx.Request) -> httpx.Response:
-        query = json.loads(request.content).get("query")
+        body = json.loads(request.content)
+        if body.get("type") in self.refused_search_types:
+            return error(400, code="amuled_rejected", message=f"{body['type']} is not running")
+        query = body.get("query")
         search_id = 42 + len(self.searches)
         self.search_started_at = self.monotonic_clock.now()
         self.searches[search_id] = (self.search_started_at, query)
