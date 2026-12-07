@@ -15,9 +15,10 @@ connection to its close through one connector, each thread of the webui that rea
 
 ## 2. What the operator will see
 
-Nothing: the same crawl, webui, merge and console, the same lines on stderr and exit codes. The webui now opens its
-read connections when its thread starts, not at its first page: a database it cannot read then keeps every page from
-serving, `/health` included, where today the pages that read it fail alone (section 6).
+Nothing: the same crawl, webui, merge and console, the same lines on stderr (Corrected: the migrations' logger is
+named after the connector's module) and exit codes. The webui now opens its read connections when its thread starts,
+not at its first page: a database it cannot read then keeps every page from serving, `/health` included, where today
+the pages that read it fail alone (section 6).
 
 ## 3. Decisions
 
@@ -169,18 +170,21 @@ row touches at `5f1553d2`; rows 30 and 40 add what D6 and the reading composer c
 
 - **D1.** The process's composer makes every adapter a test replaces by a double, those the run enters included (the
   client, the webui's threads, the notifiers), so that the other composers receive them (D6); an adapter built on a
-  shorter lifetime's connection or path, a SQLite store or reader, is built by that lifetime's composer. The lock keeps
-  a piece from being built twice when two threads read it first at once, the run and the webui's thread on the
+  shorter lifetime's connection or path, a SQLite store or reader, is built by that lifetime's composer
+  (Corrected: `ProcessComposer.amule_client(local)` and `resolve_node_id(local)` build `SqliteSearchStartStore` and
+  `SqliteNodeIdStore` on the run's `local.db`, the client being entered before the crawl's composer exists). The lock
+  keeps a piece from being built twice when two threads read it first at once, the run and the webui's thread on the
   process's composer, which the standard `cached_property` no longer prevents since Python 3.12.
 - **D5.** The per-thread pool worked around a Captive Dependency: readers built once, holding a connection that
   belongs to one thread. Lot 5's read threads enter the same scope provided they are threads of ours, each entering
   its scope at its start: AnyIO's worker threads, behind Starlette's `run_in_threadpool`, offer no hook there.
 - **D6.** The composition's decisions are the works, their order, their time limits and the pieces they share. Its
   tests drive the node through its ports, observe through the doubles of what a composer receives, and use what the
-  composer produces only as `run_crawler` does: they read its works, which alone show what no double sees (their
-  order, their time limits), and run its supervisor or its lifecycle. A behaviour of one of our pieces stays with that
-  piece's own tests. A test that spied on one of our pieces, filled its outbox, built its supervisor or took a work's
-  turn itself checked a path the node never runs.
+  composer produces only as `run_crawler` does (Corrected: the clause binds the crawl's composer's works, a process
+  piece being read through what production calls on it, such as `engine.evaluate_file`): they read its works, which
+  alone show what no double sees (their order, their time limits), and run its supervisor or its lifecycle. A
+  behaviour of one of our pieces stays with that piece's own tests. A test that spied on one of our pieces, filled its
+  outbox, built its supervisor or took a work's turn itself checked a path the node never runs.
 
 ### Names
 
@@ -212,7 +216,8 @@ row touches at `5f1553d2`; rows 30 and 40 add what D6 and the reading composer c
 
 - `shutdown_bound` becomes `AsyncioShutdownDeadline(deadline_seconds=..., run_state_reader=...)`, an async context
   manager with its own `tach.toml` entry; its nested `arm_when_requested` becomes a method. Behaviour kept: disarmed
-  at the entry, its deadline armed at the shutdown's request, `ShutdownDeadlineError` raised from its own cut only.
+  at the entry, its deadline armed at the shutdown's request, `ShutdownDeadlineError` raised from its own cut only
+  (Corrected: and from a `TimeoutError` its body raises once cut, as on `main`).
 - `last_resort_armed_on_exit` becomes `LastResortAtRunEnd(last_resort_exit, delay=...)`, whose exit arms the last
   resort however the body ends.
 - The run's `async with` enters both where it entered the functions.
@@ -269,8 +274,9 @@ row touches at `5f1553d2`; rows 30 and 40 add what D6 and the reading composer c
   `relaunch`), the node's id, and from the process: the clocks, the waker, the loggers' factory, the jitter generator,
   the engine, the three in-memory stores, the run state, the loop watchdog and two notifiers (the works' and the last
   sends'). Its properties: the SQLite stores, the backoff, the file judge, the outbox, the dispatch, the node's health,
-  the notification services' parts, the time limits, `works`, the supervisor and `lifecycle`; each logger made by the
-  factory from its class's `__module__`. The time limits read the request bound from the client, which makes it a
+  the notification services' parts, the time limits, `works`, the supervisor and `lifecycle` (Corrected: and
+  `channel_parts` and `function_progress`, each shared by several kinds of work); each logger made by the factory from
+  its class's `__module__`. The time limits read the request bound from the client, which makes it a
   public property (`AmuleApiClient.request_bound`), so the limits and the client's bound have one source.
 - `ast-grep/rules/no-literal-logger-name.yml` extends to the loggers' factory, whose calls replace `StdlibLogger`'s in
   the composition. `docs/contributing/architecture.md` names the crawl's composer in place of `supervised_works`.
@@ -363,7 +369,9 @@ async with (
   connector's); `reading_app()`; the console, a scope per query; the merge's checks, on `in_memory()`; the
   pre-migration copy, through `ReaderConnector`; the merge, whose opening's errors keep their translation and their
   messages by entering the scope on a `contextlib.ExitStack` inside the narrow `try` that translates them, the removal
-  of a new output registered after the entry, so that, as today, an output whose opening failed is left in place.
+  of a new output registered after the entry (Corrected: the stack closed in the `finally`, then a new output removed,
+  since a callback registered after the entry runs before the close), so that, as today, an output whose opening
+  failed is left in place.
 - Tests: the scopes' own (closed at the exit however the block ends, through `with` and `async with`); the tests'
   helpers (`tests/support/adapters/driven/persistence_sqlite/`) return scopes, and each test module that opened a
   connection and closed it itself enters a scope instead, the connector's own tests included. That part is mechanical,
