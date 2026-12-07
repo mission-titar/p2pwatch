@@ -243,7 +243,8 @@ flowchart TB
   les trois fichiers et en liste chaque problème, puis ouvre chaque ressource du crawler dans un seul
   `async with`, dans son ordre (les signaux du processus, la borne de l'arrêt, `catalog.db`,
   `local.db`, la webui, le client aMule), qui les ferme dans l'ordre inverse ; aucune autre de ses
-  fonctions n'en ouvre une. Trois composeurs construisent ce qu'elle assemble, chaque objet une
+  fonctions n'ouvre l'une de ces ressources, le thread de la webui ouvrant ses propres connexions en
+  lecture. Trois composeurs construisent ce qu'elle assemble, chaque objet une
   fois, à sa première lecture : celui du processus (`ProcessComposer`) ce qui vit autant que lui,
   ses ressources comprises, celui du crawl (`CrawlComposer`) ce qui vit tant qu'elles sont
   ouvertes, et celui d'un thread qui lit pour la webui (`ReadingComposer`) ce qui vit autant que ce
