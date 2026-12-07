@@ -22,7 +22,7 @@ from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     open_catalog_at,
     open_catalog_forcing_secure_delete_at,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 
 _A, _B = "a" * 32, "b" * 32
 _T1 = "2026-06-11T12:00:00.000001+00:00"
@@ -256,7 +256,7 @@ def test_migrating_leaves_none_of_the_pragmas_0007_sets(tmp_path: Path) -> None:
         connection.close()
 
 
-def test_the_forcing_opener_closes_its_connection_when_migrating_fails(tmp_path: Path) -> None:
+def test_the_forcing_connector_closes_its_connection_when_migrating_fails(tmp_path: Path) -> None:
     path = tmp_path / "catalog.db"
     open_catalog_at(path, version=8).close()
     with warnings.catch_warnings(record=True) as caught:

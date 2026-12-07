@@ -26,7 +26,7 @@ from p2pwatch.domain.source import (
     SourceRole,
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 from tests.support.catalog_rows import insert_file
 
 _FILE = FileKey(network=Network.ED2K, native_id="a" * 32)

@@ -25,7 +25,7 @@ from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
     StorageRefusal,
     refusing,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 from tests.support.catalog_rows import insert_decision, insert_file
 from tests.support.refused_writes import RefuseWrites
 

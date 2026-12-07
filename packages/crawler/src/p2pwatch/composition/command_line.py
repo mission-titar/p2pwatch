@@ -11,8 +11,8 @@ from p2pwatch.adapters.driven.config.filesystem_config_checker import Filesystem
 from p2pwatch.adapters.driven.filesystem_catalog_finder import FilesystemCatalogFinder
 from p2pwatch.adapters.driven.glibc_memory_releaser import GlibcMemoryReleaser
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_copier import SqliteCatalogCopier
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    SqliteDatabaseOpener,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     SqlitePreMigrationCopier,
@@ -53,7 +53,7 @@ def build_command_line(
         catalog_merger=MergeCatalogs(
             FilesystemCatalogFinder(),
             catalog_copier=SqliteCatalogCopier(
-                SqliteDatabaseOpener(
+                SqliteDatabaseConnector(
                     SqlitePreMigrationCopier(
                         SystemWallClock(),
                         ticker=ticker,

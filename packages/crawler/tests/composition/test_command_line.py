@@ -18,7 +18,7 @@ from tests.support.adapters.driven.persistence_sqlite.helpers import (
     make_catalog,
 )
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 from tests.support.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     pre_migration_copies,
 )

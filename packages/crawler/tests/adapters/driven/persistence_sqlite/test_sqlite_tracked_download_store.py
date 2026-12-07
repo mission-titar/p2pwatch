@@ -23,7 +23,7 @@ from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
     StorageRefusal,
     refusing,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_local
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
 from tests.support.refused_writes import RefuseWrites
 
 _A = FileKey(network=Network.ED2K, native_id="a" * 32)

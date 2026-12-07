@@ -19,7 +19,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
 from p2pwatch.domain.download.states import DownloadState
 from p2pwatch.domain.file_key import FileKey, Network
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_local,
 )

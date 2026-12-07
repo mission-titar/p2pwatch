@@ -20,7 +20,7 @@ from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonoto
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.fake_amule_api import FakeAmuleApi
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_local,
 )

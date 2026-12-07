@@ -17,7 +17,7 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from tests.contracts.application.ports.driven.catalog_scan_reader_contract import (
     CatalogScanReaderContract,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_catalog
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_catalog
 from tests.support.catalog_rows import insert_file
 
 _HASH = "31d6cfe0d16ae931b73c59d7e0c089c0"

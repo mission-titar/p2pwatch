@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_local,
 )

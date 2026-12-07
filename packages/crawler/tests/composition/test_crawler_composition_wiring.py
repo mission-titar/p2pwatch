@@ -23,8 +23,8 @@ from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CAL
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_backoff_state_store import (
     SqliteBackoffStateStore,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_opener import (
-    SqliteDatabaseOpener,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_search_start_store import (
@@ -51,7 +51,7 @@ from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     open_catalog_at,
     open_local_at,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_local,
     open_reader,
@@ -959,16 +959,16 @@ async def test_a_sigterm_during_the_migrations_rolls_their_block_back_and_ends_t
         catalog.execute(_FILES_AT_5)
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
     api = FakeAmuleApi()
-    opener_logger = logging.getLogger(SqliteDatabaseOpener.__module__)
+    connector_logger = logging.getLogger(SqliteDatabaseConnector.__module__)
     sigterm = _SigtermAtRecord(
         "migration 6: applying", default_handler=signal.getsignal(signal.SIGTERM)
     )
-    opener_logger.addHandler(sigterm)
+    connector_logger.addHandler(sigterm)
     try:
         with FakeAmuleApiServer(api) as server, caplog.at_level(logging.INFO):
             await asyncio.wait_for(_crawl(server, config_path=config_path), _WAIT_SECONDS)
     finally:
-        opener_logger.removeHandler(sigterm)
+        connector_logger.removeHandler(sigterm)
 
     interrupted = _INTERRUPTED_START.search(capsys.readouterr().err)
     assert interrupted is not None and interrupted.group(1) == str(catalog_path)

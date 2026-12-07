@@ -2,7 +2,7 @@
 page cache instead of paying a cold open per request.
 
 The webui is strictly read-only: each connection comes from the ``open_reader`` it is given,
-``SqliteDatabaseOpener.open_reader``. An autocommit read holds no persistent read lock, so a
+``SqliteDatabaseConnector.open_reader``. An autocommit read holds no persistent read lock, so a
 long-lived reader does not block the writer's WAL checkpointing.
 """
 
@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from typing import Self
 
-from p2pwatch.adapters.driven.persistence_sqlite.reader_opener import ReaderOpener
+from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
 
 
 class ThreadLocalConnection(threading.local):
@@ -25,7 +25,7 @@ class ThreadReadConnections:
     """A reused, thread-affine read-only connection source: each calling thread gets its OWN
     connection to ``path``, opened by ``open_reader`` on first use and reused thereafter."""
 
-    def __init__(self, path: Path, *, open_reader: ReaderOpener) -> None:
+    def __init__(self, path: Path, *, open_reader: ReaderConnector) -> None:
         self._path = path
         self._open_reader = open_reader
         self._local = ThreadLocalConnection()

@@ -14,7 +14,7 @@ from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
     StorageRefusal,
     refusing,
 )
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import open_local
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import open_local
 from tests.support.refused_writes import RefuseWrites
 
 _START = datetime(2026, 6, 11, 12, 0, 0, 123456, tzinfo=UTC)

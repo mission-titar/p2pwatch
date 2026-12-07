@@ -14,7 +14,7 @@ Three guardrails make this structurally safe against a hostile / clumsy operator
 already impossible, so these are the real risks, spec §11/§12):
 
 - **Read-only** is doubly enforced by the ``open_reader`` it is given,
-  ``SqliteDatabaseOpener.open_reader`` (OS-level ``mode=ro`` PLUS ``PRAGMA query_only=ON``): a
+  ``SqliteDatabaseConnector.open_reader`` (OS-level ``mode=ro`` PLUS ``PRAGMA query_only=ON``): a
   write raises ``sqlite3.OperationalError`` ("attempt to write a readonly database"), mapped to a
   clear read-only error.
 - **Single statement**: ``Cursor.execute`` runs exactly one statement and rejects a second
@@ -42,7 +42,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from p2pwatch.adapters.driven.persistence_sqlite.errors import PersistenceError
-from p2pwatch.adapters.driven.persistence_sqlite.reader_opener import ReaderOpener
+from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.sql_executor import SqlExecutor
 from p2pwatch.domain.console_query import QueryAnswer, QueryFailure
@@ -64,7 +64,7 @@ class SqliteSqlExecutor(SqlExecutor):
         self,
         db_path: Path,
         *,
-        open_reader: ReaderOpener,
+        open_reader: ReaderConnector,
         monotonic_clock: MonotonicClock,
         budget_check_instructions: int,
     ) -> None:

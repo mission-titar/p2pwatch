@@ -12,7 +12,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import 
     ThreadReadConnections,
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_reader,
 )

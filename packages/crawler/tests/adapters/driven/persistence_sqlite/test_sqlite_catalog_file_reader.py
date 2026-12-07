@@ -36,7 +36,7 @@ from tests.contracts.application.ports.driven.catalog_file_reader_contract impor
     CatalogFileReaderContract,
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
-from tests.support.adapters.driven.persistence_sqlite.sqlite_database_opener import (
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     open_catalog,
     open_reader,
 )

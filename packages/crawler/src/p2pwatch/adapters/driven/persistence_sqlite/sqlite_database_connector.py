@@ -69,7 +69,7 @@ class ShutdownCheck(Protocol):
     def __call__(self) -> bool: ...
 
 
-class SqliteDatabaseOpener:
+class SqliteDatabaseConnector:
     """Opens a database and applies its pending migrations, the one way the code migrates one, or
     opens a reader of it."""
 
