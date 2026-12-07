@@ -243,9 +243,11 @@ flowchart TB
   les trois fichiers et en liste chaque problème, puis ouvre chaque ressource du crawler dans un seul
   `async with`, dans son ordre (les signaux du processus, la borne de l'arrêt, `catalog.db`,
   `local.db`, la webui, le client aMule), qui les ferme dans l'ordre inverse ; aucune autre de ses
-  fonctions n'en ouvre une. Dans son corps, elle résout le `node_id` une fois les ressources
-  ouvertes, câble les adapters concrets qu'elle décrit et donne le `node_id` à chaque étape qui
-  l'écrit, puis lance
+  fonctions n'en ouvre une. Deux composeurs construisent ce qu'elle assemble, chaque objet une
+  fois, à sa première lecture : celui du processus (`ProcessComposer`) ce qui vit autant que lui,
+  ses ressources comprises, celui du crawl (`CrawlComposer`) ce qui vit tant qu'elles sont
+  ouvertes. Dans son corps, elle résout le `node_id` une fois les ressources ouvertes, demande au
+  premier le second, qui donne le `node_id` à chaque étape qui l'écrit, puis lance
   `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
   garde de sa boucle (§13), il annonce le démarrage, réévalue tout le catalogue et notifie ce qu'il
   a fait, puis le `Supervisor` fait tourner les `Work` que la composition a construits (§10.3).
@@ -923,9 +925,9 @@ que le journal.
 
 ### 10.3 Les bugs d'un `Work`, la webui relancée
 
-Une fonction de la composition, `supervised_works`, construit chaque `Work` une fois, chacun par sa
-classe, dans l'ordre où le `Supervisor` les démarre : la surveillance de la webui d'abord, puis les
-`Work` sur le client aMule, puis le travail du notifieur de chaque service. Un bug
+Une propriété du composeur du crawl, `CrawlComposer.works`, construit chaque `Work` une fois, chacun
+par sa classe, dans l'ordre où le `Supervisor` les démarre : la surveillance de la webui d'abord,
+puis les `Work` sur le client aMule, puis le travail du notifieur de chaque service. Un bug
 n'est pas une panne : c'est notre code qui l'a, jamais une partie, et aucune ligne ne dit qu'un
 canal a des bugs. Le `Supervisor` juge chaque `Work` sur ses propres tours, comptés dans sa tâche
 sous `BUGS` : un tour qui lève autre chose qu'une erreur attendue, ou qui dépasse sa limite de
@@ -996,7 +998,7 @@ sains n'alertent pas.
 
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
-| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/supervised_works.py` (`supervised_works`, chaque `Work` du `Supervisor`), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf) |
+| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque `Work` du `Supervisor` compris), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf) |
 | Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
 | Les `Work` | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un `Work`, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un `Work`), `download_cycle.py` (`DownloadCycle`, un `Work`, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un `Work`), `webui_thread_watch.py` (`WebuiThreadWatch`, un `Work`), `stall_watch.py` (`StallWatch`, un `Work`), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |

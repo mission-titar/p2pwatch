@@ -1,0 +1,427 @@
+"""The crawl's composer: its works, in the order the supervisor starts them, those over its aMule
+client sending their requests to it, their checks recorded on its parts. The supervisor it builds
+takes their turns on the virtual-time loop, so that they share one simulated time."""
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
+from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
+from p2pwatch.application.steps.node_health import NodeHealth
+from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN
+from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
+from p2pwatch.domain.health.health_rule import HealthRule
+from p2pwatch.domain.health.open_alert import OpenAlert
+from p2pwatch.domain.identifiers import Channel
+from p2pwatch.domain.monotonic_instant import MonotonicInstant
+from p2pwatch.domain.observability.events import (
+    ChannelNotConnectedAlert,
+    ClientUnreachableAlert,
+    ClientUnreachableAlertEnded,
+    DiskSpaceLowAlert,
+    Event,
+    ProgressStalledAlert,
+    ProgressStalledAlertEnded,
+)
+from p2pwatch.domain.status_reading import CHANNEL_NOT_CONNECTED, SEARCHES_FAILED
+from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
+from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
+from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
+from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.fake_amule_api import FakeAmuleApi, error
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    open_catalog,
+    open_local,
+)
+from tests.support.composition.crawl_composer import (
+    AMULED,
+    HEALTH,
+    NODE_ID,
+    Loggers,
+    amule_api_client,
+    build_crawl_composer,
+    loaded_config,
+    supervise,
+)
+from tests.support.virtual_time import MONOTONIC_EPOCH, VirtualLoop
+
+_KEYWORDS = ["keroro", "titar"]
+_TRACKING = ["download tracking amuled", "source tracking amuled"]
+_SEARCHES = [
+    "search 'keroro' amuled ed2k",
+    "search 'titar' amuled ed2k",
+    "search 'keroro' amuled kad",
+    "search 'titar' amuled kad",
+]
+_SENDING = ["notification sending fake community", "notification sending fake operations"]
+# A floor no disk reaches: each reading of the free space is under it.
+_FLOOR_NO_DISK_REACHES = 2**62
+_LOGIN = ("POST", "/api/v1/auth/login")
+_SEARCH = ("POST", "/api/v1/search")
+_CONNECTED = {"state": "connected", "high_id": True, "firewalled_tcp": False}
+_SHORT_HEALTH = HealthConfig(
+    client_status_interval=timedelta(seconds=2), no_progress_alert_after=timedelta(minutes=2)
+)
+_KAD = Channel("kad")
+_ED2K_CRAWL = WatchedCrawl(client_name=AMULED, channel=Channel("ed2k"))
+_KAD_CRAWL = WatchedCrawl(client_name=AMULED, channel=_KAD)
+_DOWNLOADS = WatchedDownloads(client_name=AMULED)
+_A_MINUTE = timedelta(minutes=1)
+# Between two readings and two download rounds; the searches, backed off, retry at 22 min 30 s.
+_ANSWERING_AGAIN_AT = timedelta(minutes=15, seconds=40)
+
+
+def _unreachable(*, for_seconds: float) -> ClientUnreachableAlert:
+    return ClientUnreachableAlert(
+        client_name=AMULED, unreachable_for_seconds=for_seconds, node_id=NODE_ID
+    )
+
+
+def _stalled(function: WatchedFunction, *, for_seconds: float) -> ProgressStalledAlert:
+    return ProgressStalledAlert(function=function, stalled_for_seconds=for_seconds, node_id=NODE_ID)
+
+
+def _moving_again(function: WatchedFunction) -> ProgressStalledAlertEnded:
+    return ProgressStalledAlertEnded(function=function, node_id=NODE_ID)
+
+
+def _unreachable_login(_request: httpx.Request) -> httpx.Response:
+    return error(503, code="daemon_unreachable")
+
+
+def _refused_search(_request: httpx.Request) -> httpx.Response:
+    return error(400, code="amuled_rejected", message="Kad is not running")
+
+
+@pytest.fixture
+def catalog_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = open_catalog(tmp_path / "catalog.db")
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def local_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = open_local(tmp_path / "local.db")
+    yield connection
+    connection.close()
+
+
+class _AlertLooks:
+    """Reads the open alerts' store at each look: each alert opened since the look before, then
+    each ended, stamped with the look's index."""
+
+    def __init__(self, store: InMemoryOpenAlertStore) -> None:
+        self._store = store
+        self._open: tuple[OpenAlert, ...] = ()
+        self._looks = 0
+        self.changes: list[tuple[int, Event]] = []
+
+    def look(self) -> None:
+        index = self._looks
+        now = self._store.read_open_alerts()
+        alerts_now, alerts_before = {o.alert for o in now}, {o.alert for o in self._open}
+        self.changes += [(index, o.alert.when_failing) for o in now if o.alert not in alerts_before]
+        self.changes += [
+            (index, o.alert.when_healthy_again) for o in self._open if o.alert not in alerts_now
+        ]
+        self._open = now
+        self._looks += 1
+
+
+class _Node:
+    """A crawl's composer over a client of ``api`` on ``loop``, and the doubles its tests read."""
+
+    def __init__(
+        self,
+        loop: VirtualLoop,
+        *,
+        api: FakeAmuleApi,
+        tmp_path: Path,
+        catalog: sqlite3.Connection,
+        local: sqlite3.Connection,
+        downloading: bool,
+        health: HealthConfig = HEALTH,
+    ) -> None:
+        self.loop = loop
+        self.api = api
+        self.loggers = Loggers()
+        self.open_alerts = InMemoryOpenAlertStore()
+        self.run_state = FakeRunStateStore()
+        self.client = amule_api_client(api, wall_clock=FakeLoopWallClock(loop))
+        download = _download_config(tmp_path) if downloading else None
+        self.composer = build_crawl_composer(
+            loop,
+            catalog=catalog,
+            local=local,
+            amule_client=self.client,
+            config=loaded_config(keywords=_KEYWORDS, download=download, health=health),
+            loggers=self.loggers,
+            open_alert_store=self.open_alerts,
+            run_state=self.run_state,
+        )
+
+    def supervise_for(self, duration: timedelta) -> None:
+        """Has the composer's supervisor take its works' turns until the shutdown, ``duration``
+        from now."""
+        self.loop.call_later(duration.total_seconds(), self.run_state.set_shutdown_requested)
+        self.loop.run_until_complete(supervise(self.composer, client=self.client))
+
+    def alert_changes(self, *, looks: int, every: timedelta) -> list[tuple[timedelta, Event]]:
+        """Each alert opened or ended, by the time it did to ``every``, over ``looks`` of them
+        ``every`` apart, each half of it past its time."""
+        alert_looks = _AlertLooks(self.open_alerts)
+        for index in range(looks):
+            self.loop.call_later((index + 0.5) * every.total_seconds(), alert_looks.look)
+        self.supervise_for(looks * every)
+        return [(index * every, event) for index, event in alert_looks.changes]
+
+    def alerts_minute_by_minute(self, *, minutes: int) -> list[tuple[int, Event]]:
+        """Each alert opened or ended, by the minute since the start it did, over ``minutes``."""
+        changes = self.alert_changes(looks=minutes, every=_A_MINUTE)
+        return [(elapsed // _A_MINUTE, event) for elapsed, event in changes]
+
+    def answer_again_at(self, instant: timedelta) -> None:
+        """amuled, unreachable until ``instant``, logs the client in from there on."""
+        self.loop.call_later(instant.total_seconds(), self.api.overrides.pop, _LOGIN)
+
+    def parts_changed_under(self, rule: HealthRule) -> list[str]:
+        """The part of each change of health its works recorded under ``rule``, as the log names
+        it: "channel amuled kad"."""
+        changes = [line.message for line in self.loggers.lines(NodeHealth.__module__)]
+        return [change.split(", ")[0] for change in changes if f", {rule.name}: " in change]
+
+
+def _download_config(tmp_path: Path) -> DownloadConfig:
+    # Off the minute, so that no round lands on a stall watch's look.
+    return DownloadConfig(
+        poll_interval_seconds=25.0,
+        min_free_bytes=_FLOOR_NO_DISK_REACHES,
+        lost_after=timedelta(days=1),
+        output_directory=str(tmp_path),
+        reappeared_after=timedelta(hours=12),
+        sources_interval=timedelta(minutes=5),
+    )
+
+
+class _NodeFactory:
+    """Builds a test's node and the amuled it drives, both on the virtual loop's clock."""
+
+    def __init__(
+        self,
+        loop: VirtualLoop,
+        *,
+        tmp_path: Path,
+        catalog: sqlite3.Connection,
+        local: sqlite3.Connection,
+    ) -> None:
+        self.loop = loop
+        self._tmp_path = tmp_path
+        self._catalog = catalog
+        self._local = local
+
+    def api(self, **answers: Any) -> FakeAmuleApi:
+        """An amuled answering on the loop's clock, ``answers`` as ``FakeAmuleApi`` takes them."""
+        return FakeAmuleApi(monotonic_clock=FakeLoopMonotonicClock(self.loop), **answers)
+
+    def __call__(
+        self, api: FakeAmuleApi, *, downloading: bool, health: HealthConfig = HEALTH
+    ) -> _Node:
+        return _Node(
+            self.loop,
+            api=api,
+            tmp_path=self._tmp_path,
+            catalog=self._catalog,
+            local=self._local,
+            downloading=downloading,
+            health=health,
+        )
+
+
+@pytest.fixture
+def node_on(
+    *,
+    virtual_loop: VirtualLoop,
+    tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
+) -> _NodeFactory:
+    return _NodeFactory(
+        virtual_loop, tmp_path=tmp_path, catalog=catalog_connection, local=local_connection
+    )
+
+
+def _seconds(instant: MonotonicInstant) -> float:
+    return (instant - MONOTONIC_EPOCH).total_seconds()
+
+
+@pytest.mark.parametrize("downloading", [True, False], ids=["downloading", "not-downloading"])
+def test_the_works_over_a_client_track_its_downloads_on_a_node_that_downloads_alone(
+    node_on: _NodeFactory, *, downloading: bool
+) -> None:
+    node = node_on(node_on.api(), downloading=downloading)
+
+    tracking = _TRACKING if downloading else []
+    assert [str(supervised.work) for supervised in node.composer.works] == [
+        "webui thread watch",
+        "status reading amuled",
+        *tracking,
+        *_SEARCHES,
+        "stall watch amuled",
+        *_SENDING,
+    ]
+
+
+def test_the_download_and_source_tracking_are_each_cut_at_the_tracking_s_time_limit(
+    node_on: _NodeFactory,
+) -> None:
+    node = node_on(node_on.api(), downloading=True)
+
+    limits = [(str(supervised.work), supervised.time_limit) for supervised in node.composer.works]
+    # The client's two lists, each call its requests of 60 s, then the margin.
+    two_calls = 2 * REQUESTS_PER_CALL * timedelta(seconds=60) + TIME_LIMIT_MARGIN
+    assert [(name, limit) for name, limit in limits if name in _TRACKING] == [
+        ("download tracking amuled", two_calls),
+        ("source tracking amuled", two_calls),
+    ]
+
+
+def test_the_status_reading_the_tracking_and_each_search_send_their_requests_to_the_client(
+    node_on: _NodeFactory,
+) -> None:
+    api = node_on.api()
+    node = node_on(api, downloading=True)
+
+    node.supervise_for(timedelta(seconds=90))
+
+    paths = {request.url.path for request in api.requests}
+    starts = [
+        json.loads(request.content)
+        for request in api.requests
+        if (request.method, request.url.path) == _SEARCH
+    ]
+    assert {"/api/v1/status", "/api/v1/downloads"} <= paths
+    assert sorted({(start["type"], start["query"]) for start in starts}) == [
+        (search_type, keyword) for search_type in ("global", "kad") for keyword in _KEYWORDS
+    ]
+
+
+def test_the_status_reading_records_a_channel_on_the_part_its_searches_record_on(
+    node_on: _NodeFactory,
+) -> None:
+    api = node_on.api()
+    api.overrides[_SEARCH] = _refused_search  # aMule's status by default: neither connected
+    node = node_on(api, downloading=False)
+
+    node.supervise_for(timedelta(minutes=10))
+
+    both_channels = ["channel amuled ed2k", "channel amuled kad"]
+    assert sorted(set(node.parts_changed_under(SEARCHES_FAILED))) == both_channels
+    assert set(both_channels) <= set(node.parts_changed_under(CHANNEL_NOT_CONNECTED))
+
+
+def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_stalling_not(
+    node_on: _NodeFactory,
+) -> None:
+    # amuled accepts a Kad search while Kad has no contact, and ends it empty.
+    api = node_on.api(
+        status={"ec_connected": True, "ed2k": _CONNECTED, "kad": {"state": "connecting"}}
+    )
+    node = node_on(api, downloading=False)
+
+    assert node.alerts_minute_by_minute(minutes=20) == [
+        (
+            5,
+            ChannelNotConnectedAlert(
+                client_name=AMULED, channel=_KAD, not_connected_for_seconds=300.0, node_id=NODE_ID
+            ),
+        )
+    ]
+
+
+def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_until_it_answers(
+    node_on: _NodeFactory,
+) -> None:
+    api = node_on.api(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
+    api.overrides[_LOGIN] = _unreachable_login
+    node = node_on(api, downloading=False)
+    node.answer_again_at(_ANSWERING_AGAIN_AT)
+
+    assert node.alerts_minute_by_minute(minutes=24) == [
+        (2, _unreachable(for_seconds=120.0)),
+        (15, _stalled(_ED2K_CRAWL, for_seconds=900.0)),
+        (15, _stalled(_KAD_CRAWL, for_seconds=900.0)),
+        (18, ClientUnreachableAlertEnded(client_name=AMULED, node_id=NODE_ID)),
+        (23, _moving_again(_ED2K_CRAWL)),
+        (23, _moving_again(_KAD_CRAWL)),
+    ]
+
+
+def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stalling_at_2_min(
+    node_on: _NodeFactory,
+) -> None:
+    api = node_on.api(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
+    api.overrides[_LOGIN] = _unreachable_login
+    node = node_on(api, downloading=False, health=_SHORT_HEALTH)
+
+    alerts = node.alert_changes(looks=61, every=timedelta(seconds=2))
+
+    assert alerts == [
+        (timedelta(seconds=4), _unreachable(for_seconds=4.0)),
+        (timedelta(minutes=2), _stalled(_ED2K_CRAWL, for_seconds=120.0)),
+        (timedelta(minutes=2), _stalled(_KAD_CRAWL, for_seconds=120.0)),
+    ]
+
+
+def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
+    node_on: _NodeFactory,
+) -> None:
+    api = node_on.api()
+    api.overrides[_SEARCH] = _refused_search  # no search progresses
+    # Off any minute: a watch looking every minute would see its stall at 2 min only.
+    health = HealthConfig(
+        client_status_interval=timedelta(seconds=2), no_progress_alert_after=timedelta(seconds=101)
+    )
+    node = node_on(api, downloading=False, health=health)
+
+    alerts = node.alert_changes(looks=55, every=timedelta(seconds=2))
+
+    reads = [_seconds(at) for at, request in api.calls if request.url.path == "/api/v1/status"]
+    assert reads[:4] == [0.0, 2.0, 4.0, 6.0]
+    stalls = [(at, event) for at, event in alerts if isinstance(event, ProgressStalledAlert)]
+    assert stalls == [
+        (timedelta(seconds=102), _stalled(_ED2K_CRAWL, for_seconds=101.0)),
+        (timedelta(seconds=102), _stalled(_KAD_CRAWL, for_seconds=101.0)),
+    ]
+
+
+def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_too(
+    node_on: _NodeFactory,
+) -> None:
+    api = node_on.api(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
+    api.overrides[_LOGIN] = _unreachable_login
+    node = node_on(api, downloading=True)
+    node.answer_again_at(_ANSWERING_AGAIN_AT)
+
+    # The disk under this node's floor is an outage of its own: the downloads' round is done.
+    disk_low = DiskSpaceLowAlert(
+        client_name=AMULED, min_free_bytes=_FLOOR_NO_DISK_REACHES, node_id=NODE_ID
+    )
+    assert node.alerts_minute_by_minute(minutes=24) == [
+        (2, _unreachable(for_seconds=120.0)),
+        (15, _stalled(_ED2K_CRAWL, for_seconds=900.0)),
+        (15, _stalled(_KAD_CRAWL, for_seconds=900.0)),
+        (15, _stalled(_DOWNLOADS, for_seconds=900.0)),
+        (16, disk_low),
+        (16, _moving_again(_DOWNLOADS)),
+        (18, ClientUnreachableAlertEnded(client_name=AMULED, node_id=NODE_ID)),
+        (23, _moving_again(_ED2K_CRAWL)),
+        (23, _moving_again(_KAD_CRAWL)),
+    ]

@@ -1,0 +1,245 @@
+"""The process's composer: what lives from the node's start to its exit, each piece built once,
+whichever thread reads it first, and the crawl's composer it builds on the run's resources."""
+
+import asyncio
+import signal
+import sqlite3
+from collections.abc import Iterator
+from contextlib import suppress
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+
+from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterruptedError
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
+from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS, ProcessComposer
+from p2pwatch.composition.served_webui import serve_webui
+from p2pwatch.domain.crawler_config import LoadedConfig, NotificationTarget
+from p2pwatch.domain.identifiers import NodeId
+from p2pwatch.domain.matching.models import FileCandidate
+from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
+from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
+from tests.support.adapters.driven.persistence_sqlite.older_catalog import open_catalog_at
+from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    open_catalog,
+    open_local,
+)
+from tests.support.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
+    pre_migration_copies,
+)
+from tests.support.composition.crawl_composer import loaded_config
+
+_DEADLINE_SECONDS = 10.0
+_OPERATIONS = NotificationTarget(
+    url="json://127.0.0.1:9/", audience=Audience.OPERATIONS, node_prefix=True
+)
+# Far beyond what a step takes here: only a piece built twice reaches it.
+_WAIT_SECONDS = 2.0
+
+
+def _config(tmp_path: Path) -> LoadedConfig:
+    """The node's config files: its databases in ``tmp_path``, one operations service."""
+    loaded = loaded_config(keywords=["keroro"])
+    crawler_config = loaded.crawler_config
+    return replace(
+        loaded,
+        crawler_config=replace(
+            crawler_config,
+            shutdown_deadline_seconds=_DEADLINE_SECONDS,
+            amule_api_password=PASSWORD,
+            catalog_db_path=str(tmp_path / "catalog.db"),
+            local_db_path=str(tmp_path / "local.db"),
+            observability=replace(crawler_config.observability, notifications=(_OPERATIONS,)),
+        ),
+    )
+
+
+def _composer(
+    tmp_path: Path,
+    *,
+    loop: asyncio.AbstractEventLoop,
+    amule_api_address: tuple[str, int] = ("127.0.0.1", 9),
+) -> ProcessComposer:
+    return ProcessComposer(
+        _config(tmp_path),
+        loop=loop,
+        webui_address=("127.0.0.1", 0),
+        amule_api_address=amule_api_address,
+        amule_api_timeout_seconds=_WAIT_SECONDS,
+    )
+
+
+@pytest.fixture
+def catalog_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = open_catalog(tmp_path / "catalog.db")
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def local_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = open_local(tmp_path / "local.db")
+    yield connection
+    connection.close()
+
+
+def _request_the_shutdown(composer: ProcessComposer) -> None:
+    """As a signal's handler or the webui's thread does, reading the requester first."""
+    composer.shutdown_requester.request_shutdown()
+
+
+@pytest.mark.asyncio
+async def test_the_last_resort_is_set_its_margin_past_the_shutdown_deadline(
+    tmp_path: Path,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    delay = composer.last_resort_delay
+
+    assert delay == timedelta(seconds=_DEADLINE_SECONDS + LAST_RESORT_MARGIN_SECONDS)
+
+
+@pytest.mark.asyncio
+async def test_a_shutdown_requested_on_another_thread_is_read_on_the_run_s_loop(
+    tmp_path: Path,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    await asyncio.to_thread(_request_the_shutdown, composer)
+    with suppress(TimeoutError):
+        await asyncio.wait_for(
+            composer.run_state_store.wait_until_shutdown_requested(), _WAIT_SECONDS
+        )
+
+    assert composer.run_state_store.is_shutdown_requested()
+
+
+@pytest.mark.asyncio
+async def test_a_sigterm_to_the_entered_process_interrupts_an_opening_of_the_connector(
+    tmp_path: Path,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    default_sigterm = signal.getsignal(signal.SIGTERM)
+
+    async with composer.posix_process:
+        assert signal.getsignal(signal.SIGTERM) is not default_sigterm  # else pytest would die
+        signal.raise_signal(signal.SIGTERM)
+        with pytest.raises(OpeningInterruptedError):
+            composer.connector.open_catalog(tmp_path / "catalog.db")
+
+
+@pytest.mark.asyncio
+async def test_the_connector_copies_an_older_catalog_before_its_migrations(tmp_path: Path) -> None:
+    open_catalog_at(tmp_path / "catalog.db", version=5).close()
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    composer.connector.open_catalog(tmp_path / "catalog.db").close()
+
+    assert [prefix for prefix, _ in pre_migration_copies(tmp_path)] == ["catalog.db.pre-0006"]
+
+
+@pytest.mark.asyncio
+async def test_the_engine_never_matches_a_filename_past_4096_characters(tmp_path: Path) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    padding = "x" * (4096 - len("keroro N°062B.avi"))
+
+    at_most, past = [
+        composer.engine.evaluate_file((FileCandidate(filename=f"keroro N°062B{name}.avi"),))
+        for name in (padding, padding + "x")
+    ]
+
+    assert ([decision.target_id for decision in at_most], past) == (["062B"], [])
+
+
+@pytest.mark.asyncio
+async def test_each_notifier_is_a_new_one_sending_to_each_service_the_config_lists(
+    tmp_path: Path,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    first, second = composer.notifier(), composer.notifier()
+
+    operations = NotificationService(scheme="json", audience=Audience.OPERATIONS)
+    assert (first is not second, first.services(), second.services()) == (
+        True,
+        (operations,),
+        (operations,),
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_client_logs_in_to_amuled_at_its_address_with_the_config_s_password(
+    *, tmp_path: Path, local_connection: sqlite3.Connection
+) -> None:
+    api = FakeAmuleApi()
+
+    with FakeAmuleApiServer(api) as server:
+        composer = _composer(
+            tmp_path, loop=asyncio.get_running_loop(), amule_api_address=(server.host, server.port)
+        )
+        async with composer.amule_client(local_connection) as client:
+            request_bound = client.request_bound
+
+    assert (api.logins, api.logouts, request_bound) == (1, 1, timedelta(seconds=60))
+
+
+@pytest.mark.asyncio
+async def test_the_node_s_id_is_written_at_its_first_start_and_read_at_the_next(
+    *, tmp_path: Path, local_connection: sqlite3.Connection
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    first, next_start = (composer.resolve_node_id(local_connection) for _ in range(2))
+
+    assert SqliteNodeIdStore(local_connection).read_node_id() == first == next_start
+
+
+@pytest.mark.asyncio
+async def test_each_webui_thread_is_a_new_one_serving_the_webui_at_its_address(
+    tmp_path: Path,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    thread = composer.webui_thread()
+
+    await thread.start()
+    try:
+        host, port = thread.bound_address
+        async with httpx.AsyncClient() as http:
+            health = await http.get(f"http://{host}:{port}/health")
+    finally:
+        await thread.stop()
+
+    assert (health.status_code, composer.webui_thread() is not thread) == (200, True)
+
+
+@pytest.mark.asyncio
+async def test_the_crawl_s_composer_builds_the_works_over_the_client_and_the_config_s_services(
+    *,
+    tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
+) -> None:
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+
+    async with serve_webui(composer.webui_thread) as webui:
+        crawl = composer.crawl(
+            catalog=catalog_connection,
+            local=local_connection,
+            amule_client=composer.amule_client(local_connection),
+            webui=webui,
+            node_id=NodeId("n1"),
+        )
+        names = [str(supervised.work) for supervised in crawl.works]
+
+    assert names == [
+        "webui thread watch",
+        "status reading amuled",
+        "search 'keroro' amuled ed2k",
+        "search 'keroro' amuled kad",
+        "stall watch amuled",
+        "notification sending json operations",
+    ]
