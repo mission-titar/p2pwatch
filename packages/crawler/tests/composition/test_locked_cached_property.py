@@ -78,7 +78,7 @@ def _locked_pieces() -> _Pieces:
 
 def test_two_threads_reading_a_piece_first_at_once_build_it_once() -> None:
     pieces = _locked_pieces()
-    first, second = (threading.Thread(target=pieces.read_held) for _ in range(2))
+    first, second = (threading.Thread(target=pieces.read_held, daemon=True) for _ in range(2))
 
     first.start()
     pieces.building.wait(_WAIT_SECONDS)
@@ -95,13 +95,14 @@ def test_two_threads_reading_a_piece_first_at_once_build_it_once() -> None:
 def test_a_piece_built_from_another_of_its_composer_reads_it_built_once() -> None:
     pieces = _locked_pieces()
     # On a thread of its own, so that a read held for good fails instead of holding the run.
-    reader = threading.Thread(target=pieces.read_outer)
+    reader = threading.Thread(target=pieces.read_outer, daemon=True)
 
     reader.start()
     reader.join(_WAIT_SECONDS)
 
-    assert pieces.outer_reads == [(pieces.inner,)]
+    # Counted first: reading ``inner`` here would wait on a lock held for good.
     assert pieces.inner_builds == 1
+    assert pieces.outer_reads == [(pieces.inner,)]
 
 
 def test_a_piece_whose_build_raised_is_built_again_at_its_next_read() -> None:
