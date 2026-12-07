@@ -13,6 +13,7 @@ from starlette.applications import Starlette
 from p2pwatch.adapters.driven.config.targets_schema import targets_from_document
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driving.webui.app import build_app
+from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRun
 from p2pwatch.application.ports.driving.crawl_summarizer import CrawlSummary
 from p2pwatch.application.ports.driving.file_lister import FileListing
@@ -78,25 +79,29 @@ def _build(console_query_runner: FakeConsoleQueryRunner) -> Starlette:
         templates_directory=templates_directory,
         static_directory=static_directory,
         shutdown_requester=FakeShutdownRequester(),  # the console routes never restart
-        crawl_summarizer=FakeCrawlSummarizer(
-            CrawlSummary(client_summaries=(), node_state=node_state, target_coverages=())
+        reads=WebuiReads(
+            crawl_summarizer=FakeCrawlSummarizer(
+                CrawlSummary(client_summaries=(), node_state=node_state, target_coverages=())
+            ),
+            node_describer=FakeNodeDescriber(
+                NodeDescription(node_state=node_state, open_alerts=())
+            ),
+            file_lister=FakeFileLister(
+                FileListing(
+                    catalog_entries=(),
+                    has_next_page=False,
+                    matched_file_count=0,
+                    total_file_count=0,
+                    file_count_by_tier={},
+                )
+            ),
+            file_describer=FakeFileDescriber(None),
+            source_lister=FakeSourceLister(
+                SourceListing(known_sources=(), has_next_page=False, source_count=0)
+            ),
+            source_describer=FakeSourceDescriber(None),
+            source_name_describer=FakeSourceNameDescriber(None),
         ),
-        node_describer=FakeNodeDescriber(NodeDescription(node_state=node_state, open_alerts=())),
-        file_lister=FakeFileLister(
-            FileListing(
-                catalog_entries=(),
-                has_next_page=False,
-                matched_file_count=0,
-                total_file_count=0,
-                file_count_by_tier={},
-            )
-        ),
-        file_describer=FakeFileDescriber(None),
-        source_lister=FakeSourceLister(
-            SourceListing(known_sources=(), has_next_page=False, source_count=0)
-        ),
-        source_describer=FakeSourceDescriber(None),
-        source_name_describer=FakeSourceNameDescriber(None),
         console_query_runner=console_query_runner,
         node_metric_lister=FakeNodeMetricLister(NodeMetricListing(samples_by_node_metric={})),
         health_describer=DescribeHealth(InMemoryOpenAlertStore()),

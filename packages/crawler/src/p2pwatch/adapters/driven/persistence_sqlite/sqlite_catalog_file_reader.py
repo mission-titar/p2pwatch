@@ -8,6 +8,7 @@ and its current decisions, ``None`` if the file is unknown or never observed.
 All SQL lives in module constants, parameterized (no value interpolation).
 """
 
+import sqlite3
 from collections.abc import Mapping
 from datetime import datetime
 
@@ -22,9 +23,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.observation_read import (
     known_filenames,
     observation_from_row,
     observations_between,
-)
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
 )
 from p2pwatch.application.ports.driven.catalog_file_reader import CatalogFileReader
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
@@ -247,10 +245,10 @@ def _split_concat(concat: str | None) -> list[str]:
 
 
 class SqliteCatalogFileReader(CatalogFileReader):
-    """Reads through the calling thread's read-only connection."""
+    """Reads on a read-only connection, which only the thread that opened it uses."""
 
-    def __init__(self, thread_read_connections: ThreadReadConnections) -> None:
-        self._thread_read_connections = thread_read_connections
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
 
     @wrap_sqlite_errors()
     def read_matched_and_total_file_counts(
@@ -265,7 +263,7 @@ class SqliteCatalogFileReader(CatalogFileReader):
         sql = _SQL_COUNT_FILES_BASE + _latest_observation_join(search_text) + _JOIN_DECISIONS
         if clauses:
             sql += "WHERE " + " AND ".join(clauses) + "\n"
-        row = self._thread_read_connections.connection().execute(sql, params).fetchone()
+        row = self._connection.execute(sql, params).fetchone()
         matched: int = row["matched"]
         total: int = row["total"]
         return (matched, total)
@@ -284,7 +282,7 @@ class SqliteCatalogFileReader(CatalogFileReader):
         if clauses:
             sql += "WHERE " + " AND ".join(clauses) + "\n"
         sql += "GROUP BY ld.tier\n"
-        rows = self._thread_read_connections.connection().execute(sql, params).fetchall()
+        rows = self._connection.execute(sql, params).fetchall()
         return {DecisionTier(row["tier"]): row["n"] for row in rows}
 
     # ------------------------------------------------------------------
@@ -323,7 +321,7 @@ class SqliteCatalogFileReader(CatalogFileReader):
         params.append(limit)
         params.append(offset)
 
-        rows = self._thread_read_connections.connection().execute(sql, params).fetchall()
+        rows = self._connection.execute(sql, params).fetchall()
         with wrap_stored_value_errors():
             return tuple(
                 CatalogEntry(
@@ -346,7 +344,7 @@ class SqliteCatalogFileReader(CatalogFileReader):
     def read_file_history(
         self, file_id: FileId, *, since: datetime, until: datetime
     ) -> FileHistory | None:
-        connection = self._thread_read_connections.connection()
+        connection = self._connection
         latest_row = connection.execute(SELECT_LATEST_OBSERVATION, (file_id,)).fetchone()
         if latest_row is None:
             return None

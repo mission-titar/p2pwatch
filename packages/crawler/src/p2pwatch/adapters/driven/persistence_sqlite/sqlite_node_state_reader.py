@@ -7,6 +7,7 @@
 All SQL lives in module constants, parameterized (no value interpolation).
 """
 
+import sqlite3
 from datetime import datetime
 from enum import StrEnum
 
@@ -17,9 +18,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
 )
 from p2pwatch.adapters.driven.persistence_sqlite.micros import micros_to_instant
 from p2pwatch.adapters.driven.persistence_sqlite.named_row import NamedRow
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
-)
 from p2pwatch.application.ports.driven.node_state_reader import NodeStateReader
 from p2pwatch.domain.download.states import DownloadState, FailureReason, WaitingReason
 from p2pwatch.domain.file_key import FileKey, Network
@@ -85,14 +83,14 @@ def _tracked_download(row: NamedRow) -> TrackedDownload:
 
 
 class SqliteNodeStateReader(NodeStateReader):
-    """Read-only access to local.db through the calling thread's connection."""
+    """Reads local.db on a read-only connection, which only the thread that opened it uses."""
 
-    def __init__(self, thread_read_connections: ThreadReadConnections) -> None:
-        self._thread_read_connections = thread_read_connections
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
 
     @wrap_sqlite_errors()
     def read_node_state(self) -> NodeState:
-        connection = self._thread_read_connections.connection()
+        connection = self._connection
         downloads = tuple(map(_tracked_download, connection.execute(_SQL_DOWNLOADS)))
         backoff_state_by_key = dict(map(backoff_from_row, connection.execute(_SQL_BACKOFF)))
         identity_row = connection.execute(_SQL_NODE_IDENTITY).fetchone()

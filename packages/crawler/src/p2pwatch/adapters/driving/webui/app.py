@@ -72,17 +72,12 @@ from p2pwatch.adapters.driving.webui.prometheus_text import (
     PROMETHEUS_TEXT_MEDIA_TYPE,
     prometheus_text,
 )
+from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRunner
-from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary, CrawlSummarizer
-from p2pwatch.application.ports.driving.file_describer import FileDescriber
-from p2pwatch.application.ports.driving.file_lister import FileLister
+from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary
 from p2pwatch.application.ports.driving.health_describer import HealthDescriber
-from p2pwatch.application.ports.driving.node_describer import NodeDescriber
 from p2pwatch.application.ports.driving.node_metric_lister import NodeMetricLister
 from p2pwatch.application.ports.driving.shutdown_requester import ShutdownRequester
-from p2pwatch.application.ports.driving.source_describer import SourceDescriber
-from p2pwatch.application.ports.driving.source_lister import SourceLister
-from p2pwatch.application.ports.driving.source_name_describer import SourceNameDescriber
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFailure
 from p2pwatch.domain.ed2k_link import build_ed2k_link
@@ -763,13 +758,7 @@ def build_app(
     templates_directory: Path,
     static_directory: Path,
     shutdown_requester: ShutdownRequester,
-    crawl_summarizer: CrawlSummarizer,
-    node_describer: NodeDescriber,
-    file_lister: FileLister,
-    file_describer: FileDescriber,
-    source_lister: SourceLister,
-    source_describer: SourceDescriber,
-    source_name_describer: SourceNameDescriber,
+    reads: WebuiReads,
     console_query_runner: ConsoleQueryRunner,
     node_metric_lister: NodeMetricLister,
     health_describer: HealthDescriber,
@@ -780,11 +769,9 @@ def build_app(
     ``target_segments`` arrive ALREADY PARSED from the caller, for their titles.
 
     A POST to ``/controls/restart`` calls its use case, which returns at once; the webui
-    itself holds no write connection (spec §4/§10). ``crawl_summarizer`` serves the dashboard,
-    ``node_describer`` /node, ``file_lister`` /files and a target's page, ``file_describer`` a
-    file's page, ``source_lister`` /sources, ``source_describer`` a source's page,
-    ``source_name_describer`` a name's page, ``console_query_runner`` the console,
-    ``node_metric_lister`` /metrics, ``health_describer`` /health.
+    itself holds no write connection (spec §4/§10). ``reads`` serve the pages reading a
+    database, ``console_query_runner`` the console, ``node_metric_lister`` /metrics,
+    ``health_describer`` /health.
 
     ``amule_url`` is the base the nav's aMule entry points at (design §9); the caller reads it
     from ``webui.amule_url``."""
@@ -818,7 +805,7 @@ def build_app(
         )
 
     async def handle_dashboard(request: Request) -> Response:
-        summary = crawl_summarizer.summarize_crawl()
+        summary = reads.crawl_summarizer.summarize_crawl()
 
         coverage_rows = [
             TargetCoverageDisplay(
@@ -859,7 +846,7 @@ def build_app(
         direction_param = _normalize_direction(request.query_params.get("direction"))
         page = _page_number(request.query_params.get("page"))
 
-        file_listing = file_lister.list_files(
+        file_listing = reads.file_lister.list_files(
             target_id=target_id_param,
             tier=tier_param,
             search_text=search_text,
@@ -944,7 +931,7 @@ def build_app(
     async def handle_sources(request: Request) -> Response:
         search_text = _normalize_param(request.query_params.get("search"))
         page = _page_number(request.query_params.get("page"))
-        source_listing = source_lister.list_sources(search_text=search_text, page=page)
+        source_listing = reads.source_lister.list_sources(search_text=search_text, page=page)
         count = source_listing.source_count
         kept_params = {} if search_text is None else {"search": search_text}
         return templates.TemplateResponse(
@@ -972,7 +959,7 @@ def build_app(
         page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
-            source_describer.describe_source(
+            reads.source_describer.describe_source(
                 SourceId(bytes.fromhex(source_id_hex)),
                 page=page,
                 requested_since=requested_since,
@@ -1022,7 +1009,7 @@ def build_app(
         description = (
             None
             if source_name is None
-            else source_name_describer.describe_source_name(
+            else reads.source_name_describer.describe_source_name(
                 source_name,
                 page=page,
                 requested_since=requested_since,
@@ -1067,7 +1054,7 @@ def build_app(
 
         requested_since, requested_until = _requested_ends(request)
         description = (
-            file_describer.describe_file(
+            reads.file_describer.describe_file(
                 FileId(bytes.fromhex(file_id_hex)),
                 requested_since=requested_since,
                 requested_until=requested_until,
@@ -1152,7 +1139,7 @@ def build_app(
 
     async def handle_target(request: Request) -> Response:
         target_id = TargetId(request.path_params["target_id"])
-        file_listing = file_lister.list_files(
+        file_listing = reads.file_lister.list_files(
             target_id=target_id,
             tier=None,
             search_text=None,
@@ -1184,7 +1171,7 @@ def build_app(
         )
 
     async def handle_node(request: Request) -> Response:
-        node_description = node_describer.describe_node()
+        node_description = reads.node_describer.describe_node()
         node_state = node_description.node_state
         return templates.TemplateResponse(
             request,

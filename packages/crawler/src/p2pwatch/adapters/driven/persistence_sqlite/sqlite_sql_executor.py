@@ -5,10 +5,10 @@ it measures time on the ``MonotonicClock`` it is given. It runs an operator-supp
 against a FRESH read-only connection and returns a ``QueryAnswer`` (rows + timing) or a
 ``QueryFailure``.
 
-Why a fresh, dedicated connection per query (not the shared ``ThreadReadConnections``): the console
-sets a PER-QUERY progress handler (the monotonic budget's abort) and a runaway query is aborted
-mid-flight; isolating that on its own connection keeps it from disturbing the reused page-serving
-readers. The connection is always closed in a ``finally``.
+Why a fresh, dedicated connection per query (not the serving thread's own): the console sets a
+PER-QUERY progress handler (the monotonic budget's abort) and a runaway query is aborted mid-flight;
+isolating that on its own connection keeps it from disturbing the connections the pages read on.
+The connection is always closed in a ``finally``.
 
 Three guardrails make this structurally safe against a hostile / clumsy operator (writes are
 already impossible, so these are the real risks, spec §11/§12):

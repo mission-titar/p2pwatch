@@ -13,7 +13,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
-from tests.fakes.adapters.driven.fake_serving_resource import FakeServingResource
+from tests.fakes.adapters.driven.fake_app_scope import FakeAppScope
 
 _LOGGER = "p2pwatch.adapters.driving.webui.uvicorn_server_thread"
 
@@ -31,11 +31,10 @@ async def test_start_serves_the_app_on_the_port_bound_and_stop_ends_the_thread(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     server_thread = UvicornServerThread(
-        Starlette(routes=[Route("/", _ok)]),
+        FakeAppScope(Starlette(routes=[Route("/", _ok)])),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,
-        serving_resources=(),
     )
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         await server_thread.start()
@@ -54,11 +53,10 @@ async def test_start_serves_the_app_on_the_port_bound_and_stop_ends_the_thread(
 @pytest.mark.asyncio
 async def test_its_thread_is_alive_while_it_serves_and_no_more_once_stopped() -> None:
     server_thread = UvicornServerThread(
-        Starlette(routes=[Route("/", _ok)]),
+        FakeAppScope(Starlette(routes=[Route("/", _ok)])),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,
-        serving_resources=(),
     )
     await server_thread.start()
     alive_while_serving = server_thread.is_alive()
@@ -73,11 +71,10 @@ async def test_the_access_log_leaves_out_the_metrics_scrapes(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     server_thread = UvicornServerThread(
-        Starlette(routes=[Route("/", _ok), Route("/metrics", _ok)]),
+        FakeAppScope(Starlette(routes=[Route("/", _ok), Route("/metrics", _ok)])),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,
-        serving_resources=(),
     )
     # uvicorn's access logger does not propagate: caplog reads it through a handler of its own.
     access_logger = logging.getLogger("uvicorn.access")
@@ -107,11 +104,10 @@ async def test_a_port_already_bound_ends_its_thread_without_raising(
         holder.bind(("127.0.0.1", 0))
         holder.listen()
         server_thread = UvicornServerThread(
-            Starlette(),
+            FakeAppScope(Starlette()),
             address=holder.getsockname(),
             start_timeout_seconds=5.0,
             join_timeout_seconds=5.0,
-            serving_resources=(),
         )
         with caplog.at_level(logging.INFO, logger=_LOGGER):
             await server_thread.start()
@@ -133,11 +129,10 @@ async def test_a_server_that_does_not_start_in_time_is_logged_not_serving(
         yield
 
     server_thread = UvicornServerThread(
-        Starlette(lifespan=held_startup),
+        FakeAppScope(Starlette(lifespan=held_startup)),
         address=("127.0.0.1", 0),
         start_timeout_seconds=0.05,
         join_timeout_seconds=5.0,
-        serving_resources=(),
     )
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         await server_thread.start()
@@ -150,11 +145,10 @@ async def test_a_server_that_does_not_start_in_time_is_logged_not_serving(
 @pytest.mark.asyncio
 async def test_stopping_a_thread_never_started_does_nothing() -> None:
     server_thread = UvicornServerThread(
-        Starlette(routes=[Route("/", _ok)]),
+        FakeAppScope(Starlette(routes=[Route("/", _ok)])),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,
-        serving_resources=(),
     )
 
     await server_thread.stop()
@@ -172,11 +166,10 @@ async def test_stop_gives_up_on_a_server_that_does_not_end_within_its_join_timeo
         await asyncio.to_thread(released.wait)
 
     server_thread = UvicornServerThread(
-        Starlette(lifespan=held_shutdown),
+        FakeAppScope(Starlette(lifespan=held_shutdown)),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=0.05,
-        serving_resources=(),
     )
     await server_thread.start()
     await server_thread.stop()
@@ -197,11 +190,10 @@ async def test_a_failing_lifespan_ends_its_thread_without_raising(
         yield
 
     server_thread = UvicornServerThread(
-        Starlette(lifespan=failing_startup),
+        FakeAppScope(Starlette(lifespan=failing_startup)),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,
-        serving_resources=(),
     )
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         await server_thread.start()
@@ -211,35 +203,33 @@ async def test_a_failing_lifespan_ends_its_thread_without_raising(
 
 
 @pytest.mark.asyncio
-async def test_the_serving_resources_are_held_by_the_webui_thread_while_it_serves() -> None:
-    resource = FakeServingResource()
+async def test_the_app_s_scope_is_entered_on_its_thread_and_left_after_its_stop() -> None:
+    app_scope = FakeAppScope(Starlette(routes=[Route("/", _ok)]))
     server_thread = UvicornServerThread(
-        Starlette(),
+        app_scope,
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,
-        serving_resources=(resource,),
     )
     await server_thread.start()
-    entered = list(resource.threads)
+    entered = list(app_scope.threads)
     await server_thread.stop()
     assert entered == [("enter", "webui")]
-    assert resource.threads == [("enter", "webui"), ("exit", "webui")]
+    assert app_scope.threads == [("enter", "webui"), ("exit", "webui")]
 
 
 @pytest.mark.asyncio
-async def test_the_serving_resources_are_left_when_serving_fails() -> None:
-    resource = FakeServingResource()
+async def test_the_app_s_scope_is_left_when_serving_fails() -> None:
+    app_scope = FakeAppScope(Starlette())
     with socket.socket() as holder:
         holder.bind(("127.0.0.1", 0))
         holder.listen()
         server_thread = UvicornServerThread(
-            Starlette(),
+            app_scope,
             address=holder.getsockname(),
             start_timeout_seconds=5.0,
             join_timeout_seconds=5.0,
-            serving_resources=(resource,),
         )
         await server_thread.start()
         await server_thread.stop()
-    assert resource.threads == [("enter", "webui"), ("exit", "webui")]
+    assert app_scope.threads == [("enter", "webui"), ("exit", "webui")]

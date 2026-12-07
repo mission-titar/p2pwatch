@@ -17,9 +17,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
 from p2pwatch.adapters.driven.persistence_sqlite.micros import instant_to_micros, micros_to_instant
 from p2pwatch.adapters.driven.persistence_sqlite.named_row import NamedRow
 from p2pwatch.adapters.driven.persistence_sqlite.observation_read import best_observation
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
-)
 from p2pwatch.application.ports.driven.source_reader import SourceReader
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import NodeId, SourceId
@@ -272,10 +269,10 @@ def _best_filename_by_file(
 
 
 class SqliteSourceReader(SourceReader):
-    """Reads through the calling thread's read-only connection."""
+    """Reads on a read-only connection, which only the thread that opened it uses."""
 
-    def __init__(self, thread_read_connections: ThreadReadConnections) -> None:
-        self._thread_read_connections = thread_read_connections
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
 
     @wrap_sqlite_errors()
     def read_known_sources(
@@ -288,21 +285,21 @@ class SqliteSourceReader(SourceReader):
             + search
             + "ORDER BY seen.latest_seen_at_micros DESC, s.source_id\nLIMIT ? OFFSET ?\n"
         )
-        rows = self._thread_read_connections.connection().execute(sql, [*params, limit, offset])
+        rows = self._connection.execute(sql, [*params, limit, offset])
         return tuple(map(_known_source, rows))
 
     @wrap_sqlite_errors()
     def read_source_count(self, *, search_text: str | None) -> int:
         search, params = _sources_search(search_text)
         sql = "SELECT COUNT(*) AS n\n" + _SQL_SOURCES_FROM + search
-        count: int = self._thread_read_connections.connection().execute(sql, params).fetchone()["n"]
+        count: int = self._connection.execute(sql, params).fetchone()["n"]
         return count
 
     @wrap_sqlite_errors()
     def read_source_history(
         self, source_id: SourceId, *, limit: int, offset: int, window: PeriodWindow
     ) -> SourceHistory | None:
-        connection = self._thread_read_connections.connection()
+        connection = self._connection
         row = connection.execute(_SQL_SOURCE, (source_id,)).fetchone()
         if row is None:
             return None
@@ -328,7 +325,7 @@ class SqliteSourceReader(SourceReader):
     def read_source_name_history(
         self, source_name: str, *, limit: int, offset: int, window: PeriodWindow
     ) -> SourceNameHistory | None:
-        connection = self._thread_read_connections.connection()
+        connection = self._connection
         if connection.execute(_SQL_NAME_EXISTS, (source_name,)).fetchone() is None:
             return None
         sharing_periods = tuple(
@@ -355,7 +352,7 @@ class SqliteSourceReader(SourceReader):
     def read_sharing_periods(
         self, file: FileKey, *, window: PeriodWindow
     ) -> tuple[SharingPeriod, ...]:
-        connection = self._thread_read_connections.connection()
+        connection = self._connection
         return tuple(
             map(
                 _sharing_period,

@@ -5,12 +5,12 @@ import copy
 import logging
 import socket
 import threading
-from collections.abc import Iterable
-from contextlib import AbstractContextManager, ExitStack
-from typing import Any
+from contextlib import AbstractContextManager
+from typing import Any, Protocol
 
 import uvicorn
 from starlette.applications import Starlette
+from starlette.types import Receive, Scope, Send
 from uvicorn.config import LOGGING_CONFIG
 
 _logger = logging.getLogger(__name__)
@@ -43,23 +43,38 @@ class _StartReportingServer(uvicorn.Server):
         self._settled.set()
 
 
+# Gives the context manager that yields the app the thread serves, entered and left on that thread.
+class AppScope(Protocol):
+    def __call__(self) -> AbstractContextManager[Starlette]: ...
+
+
 class UvicornServerThread:
     """Serves the webui on a daemon thread: a failure ends that thread, never the crawler."""
 
+    # Bound by its thread inside the app's scope, before uvicorn serves.
+    _app: Starlette
+
     def __init__(
         self,
-        app: Starlette,
+        app_scope: AppScope,
         *,
         address: tuple[str, int],
         start_timeout_seconds: float,
         join_timeout_seconds: float,
-        serving_resources: Iterable[AbstractContextManager[object]],
     ) -> None:
         host, port = address
-        self._serving_resources = tuple(serving_resources)
+        self._app_scope = app_scope
         self._settled = threading.Event()
         self._server = _StartReportingServer(
-            uvicorn.Config(app, host=host, port=port, log_config=_log_config(), log_level="info"),
+            uvicorn.Config(
+                self._forward,
+                # Else uvicorn 0.55 loads a bound method as ASGI 2, and every request fails.
+                interface="asgi3",
+                host=host,
+                port=port,
+                log_config=_log_config(),
+                log_level="info",
+            ),
             settled=self._settled,
         )
         self._thread = threading.Thread(target=self._serve, name="webui", daemon=True)
@@ -97,12 +112,14 @@ class UvicornServerThread:
     def _serve(self) -> None:
         # uvicorn ends a failed bind with ``sys.exit``, whose traceback chains the ``OSError``.
         try:
-            # Entered and left on this thread: what they hold may be thread-affine.
-            with ExitStack() as stack:
-                for resource in self._serving_resources:
-                    stack.enter_context(resource)
+            # Entered and left on this thread, which alone may use its connections.
+            with self._app_scope() as app:
+                self._app = app
                 asyncio.run(self._server.serve())
         except (Exception, SystemExit) as error:
             _logger.error("webui thread ended on an error", exc_info=error)
         finally:
             self._settled.set()
+
+    async def _forward(self, scope: Scope, receive: Receive, send: Send) -> None:  # noqa: PLR0917
+        await self._app(scope, receive, send)

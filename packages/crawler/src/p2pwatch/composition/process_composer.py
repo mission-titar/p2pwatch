@@ -5,14 +5,16 @@ import asyncio
 import ctypes
 import faulthandler
 import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
 
 import apprise
 import httpx
+from starlette.applications import Starlette
 
-import p2pwatch.adapters.driving.webui
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
 from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
@@ -23,27 +25,15 @@ from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMet
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.adapters.driven.observability.apprise_notifier import AppriseNotifier
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_file_reader import (
-    SqliteCatalogFileReader,
-)
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_coverage_reader import SqliteCoverageReader
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_state_reader import (
-    SqliteNodeStateReader,
-)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     SqlitePreMigrationCopier,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_search_start_store import (
     SqliteSearchStartStore,
-)
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_reader import SqliteSourceReader
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_sql_executor import SqliteSqlExecutor
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
 )
 from p2pwatch.adapters.driven.random_jitter_generator import RandomJitterGenerator
 from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
@@ -52,37 +42,25 @@ from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
 from p2pwatch.adapters.driven.threading_ticker import ThreadingTicker
 from p2pwatch.adapters.driven.uuid4_node_id_generator import Uuid4NodeIdGenerator
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
-from p2pwatch.adapters.driving.webui.app import build_app as build_webui_app
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
 from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
-from p2pwatch.application.use_cases.describe_file import DescribeFile
-from p2pwatch.application.use_cases.describe_health import DescribeHealth
-from p2pwatch.application.use_cases.describe_node import DescribeNode
-from p2pwatch.application.use_cases.describe_source import DescribeSource
-from p2pwatch.application.use_cases.describe_source_name import DescribeSourceName
-from p2pwatch.application.use_cases.list_files import ListFiles
-from p2pwatch.application.use_cases.list_node_metrics import ListNodeMetrics
-from p2pwatch.application.use_cases.list_sources import ListSources
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
-from p2pwatch.application.use_cases.run_console_query import RunConsoleQuery
-from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
 from p2pwatch.composition.crawl_composer import CrawlComposer, LoggerFactory
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
+from p2pwatch.composition.reading_composer import ReadingComposer
 from p2pwatch.composition.served_webui import (
     WEBUI_JOIN_TIMEOUT_SECONDS,
     WEBUI_START_TIMEOUT_SECONDS,
     ServedWebui,
 )
 from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN
-from p2pwatch.domain.console_query import ConsoleDatabase
 from p2pwatch.domain.crawler_config import LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
-from p2pwatch.domain.matching_read import MatchingExplainer
 
 # The label of the one client a node drives: crawler.yml has no key to name it.
 _AMULE_CLIENT_NAME = ClientName("amuled")
@@ -93,8 +71,6 @@ _AMULE_API_REQUEST_BOUND_SECONDS = 60.0
 _AMULE_API_PAGE_SIZE = 500
 # How often a search's progress is read: local traffic with our own daemon.
 _AMULE_API_PROGRESS_POLL_INTERVAL = timedelta(seconds=5)
-# How many SQLite VM steps the SQL console runs between two checks of its query budget.
-_CONSOLE_BUDGET_CHECK_INSTRUCTIONS = 1000
 # A longer filename is never matched: it bounds the matching's cost on what a peer advertises.
 _MAX_FILENAME_LENGTH = 4096
 # The last resort's margin past the shutdown deadline: Docker's 30 s grace leaves 5 s past the
@@ -261,83 +237,38 @@ class ProcessComposer:
             wall_clock=self.wall_clock,
         ).resolve()
 
-    def webui_thread(self) -> UvicornServerThread:
-        """The read-only webui on its own thread and loop, not started: it shares with the crawl
-        what holds no state, stores swapped whole and the run state, and reads on its own."""
+    @contextmanager
+    def reading_app(self) -> Iterator[Starlette]:
+        """The webui's app on two read connections the entering thread opens, which alone may use
+        them, both closed at the exit."""
         crawler_config = self._crawler_config
-        webui_package_directory = Path(p2pwatch.adapters.driving.webui.__file__).parent
-        local_db_path = Path(crawler_config.local_db_path)
-        catalog_db_path = Path(crawler_config.catalog_db_path)
-        local_read_connections = ThreadReadConnections(
-            local_db_path, open_reader=self.connector.open_reader
-        )
-        node_state_reader = SqliteNodeStateReader(local_read_connections)
-        catalog_read_connections = ThreadReadConnections(
-            catalog_db_path, open_reader=self.connector.open_reader
-        )
-        catalog_file_reader = SqliteCatalogFileReader(catalog_read_connections)
-        source_reader = SqliteSourceReader(catalog_read_connections)
-        app = build_webui_app(
-            target_segments=self._config.targets,
-            templates_directory=webui_package_directory / "templates",
-            static_directory=webui_package_directory / "static",
-            shutdown_requester=self.shutdown_requester,
-            crawl_summarizer=SummarizeCrawl(
-                target_ids=tuple(target.target_id for target in self._config.targets),
-                coverage_reader=SqliteCoverageReader(catalog_read_connections),
-                node_state_reader=node_state_reader,
-                status_reading_reader=self.status_reading_store,
+        # closing() until the connector's openings are scopes of their own.
+        with (
+            closing(self.connector.open_reader(Path(crawler_config.catalog_db_path))) as catalog,
+            closing(self.connector.open_reader(Path(crawler_config.local_db_path))) as local,
+        ):
+            yield ReadingComposer(
+                self._config,
+                catalog=catalog,
+                local=local,
+                connector=self.connector,
+                engine=self.engine,
+                wall_clock=self.wall_clock,
                 monotonic_clock=self.monotonic_clock,
-                status_interval=crawler_config.health.client_status_interval,
-            ),
-            node_describer=DescribeNode(
-                node_state_reader=node_state_reader, open_alert_reader=self.open_alert_store
-            ),
-            file_lister=ListFiles(catalog_file_reader),
-            file_describer=DescribeFile(
-                catalog_file_reader=catalog_file_reader,
-                source_reader=source_reader,
-                explainer=MatchingExplainer(engine=self.engine),
-                wall_clock=self.wall_clock,
-                source_period_gap=crawler_config.webui.source_period_gap,
-            ),
-            source_lister=ListSources(source_reader),
-            source_describer=DescribeSource(
-                source_reader=source_reader,
-                wall_clock=self.wall_clock,
-                source_period_gap=crawler_config.webui.source_period_gap,
-            ),
-            source_name_describer=DescribeSourceName(
-                source_reader=source_reader,
-                wall_clock=self.wall_clock,
-                source_period_gap=crawler_config.webui.source_period_gap,
-            ),
-            console_query_runner=RunConsoleQuery(
-                {
-                    ConsoleDatabase.CATALOG: SqliteSqlExecutor(
-                        catalog_db_path,
-                        open_reader=self.connector.open_reader,
-                        monotonic_clock=self.monotonic_clock,
-                        budget_check_instructions=_CONSOLE_BUDGET_CHECK_INSTRUCTIONS,
-                    ),
-                    ConsoleDatabase.LOCAL: SqliteSqlExecutor(
-                        local_db_path,
-                        open_reader=self.connector.open_reader,
-                        monotonic_clock=self.monotonic_clock,
-                        budget_check_instructions=_CONSOLE_BUDGET_CHECK_INSTRUCTIONS,
-                    ),
-                }
-            ),
-            node_metric_lister=ListNodeMetrics(self.node_metric_store),
-            health_describer=DescribeHealth(self.open_alert_store),
-            amule_url=crawler_config.webui.amule_url,
-        )
+                status_reading_reader=self.status_reading_store,
+                node_metric_reader=self.node_metric_store,
+                open_alert_reader=self.open_alert_store,
+                shutdown_requester=self.shutdown_requester,
+            ).app
+
+    def webui_thread(self) -> UvicornServerThread:
+        """The read-only webui on its own thread and loop, not started, serving the app of a
+        reading composer on the connections that thread opens."""
         return UvicornServerThread(
-            app,
+            self.reading_app,
             address=self._webui_address,
             start_timeout_seconds=WEBUI_START_TIMEOUT_SECONDS,
             join_timeout_seconds=WEBUI_JOIN_TIMEOUT_SECONDS,
-            serving_resources=(catalog_read_connections, local_read_connections),
         )
 
     def crawl(

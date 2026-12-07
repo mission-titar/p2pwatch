@@ -26,9 +26,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import Sq
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
-)
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.file_history import FileHistory
 from p2pwatch.domain.matching.decision_tier import DecisionTier
@@ -60,9 +57,9 @@ def connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
 
 
 @pytest.fixture
-def thread_read_connections(catalog_db: Path) -> Iterator[ThreadReadConnections]:
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        yield thread_read_connections
+def read_connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
+    with closing(open_reader(catalog_db)) as read_connection:
+        yield read_connection
 
 
 class TestSqliteCatalogFileReader(CatalogFileReaderContract):
@@ -75,13 +72,13 @@ class TestSqliteCatalogFileReader(CatalogFileReaderContract):
         return SqliteDecisionStore(connection)
 
     @pytest.fixture
-    def reader(self, thread_read_connections: ThreadReadConnections) -> SqliteCatalogFileReader:
-        return SqliteCatalogFileReader(thread_read_connections)
+    def reader(self, read_connection: sqlite3.Connection) -> SqliteCatalogFileReader:
+        return SqliteCatalogFileReader(read_connection)
 
     @pytest.fixture
-    def unreadable_reader(self, unreadable_database: Path) -> Iterator[SqliteCatalogFileReader]:
-        with ThreadReadConnections(unreadable_database, open_reader=open_reader) as connections:
-            yield SqliteCatalogFileReader(connections)
+    def unreadable_reader(self, not_a_database: Path) -> Iterator[SqliteCatalogFileReader]:
+        with closing(open_reader(not_a_database)) as read_connection:
+            yield SqliteCatalogFileReader(read_connection)
 
 
 def _entries(
@@ -91,8 +88,8 @@ def _entries(
     sort: CatalogEntrySort = CatalogEntrySort.LATEST_SEEN,
     direction: SortDirection = SortDirection.DESC,
 ) -> tuple[CatalogEntry, ...]:
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        return SqliteCatalogFileReader(thread_read_connections).read_catalog_entries(
+    with closing(open_reader(catalog_db)) as read_connection:
+        return SqliteCatalogFileReader(read_connection).read_catalog_entries(
             target_id=None,
             tier=None,
             search_text=search_text,
@@ -105,8 +102,8 @@ def _entries(
 
 
 def _counts(catalog_db: Path) -> tuple[int, int]:
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        return SqliteCatalogFileReader(thread_read_connections).read_matched_and_total_file_counts(
+    with closing(open_reader(catalog_db)) as read_connection:
+        return SqliteCatalogFileReader(read_connection).read_matched_and_total_file_counts(
             target_id=None, tier=None, search_text=None
         )
 
@@ -184,8 +181,8 @@ def test_read_catalog_entries_observation_tie_break_on_the_newest_variant(catalo
 
 
 def _history(catalog_db: Path, *, native_id: str) -> FileHistory | None:
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        reader = SqliteCatalogFileReader(thread_read_connections)
+    with closing(open_reader(catalog_db)) as read_connection:
+        reader = SqliteCatalogFileReader(read_connection)
         return reader.read_file_history(file_id(native_id), since=_EPOCH, until=_YEAR_3000)
 
 
@@ -269,11 +266,9 @@ def test_counters_read_observations_only_for_a_name_filter(
             tables.add(table)
         return sqlite3.SQLITE_OK
 
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        thread_read_connections.connection().set_authorizer(record)
-        _COUNTERS[counter](
-            SqliteCatalogFileReader(thread_read_connections), search_text=search_text
-        )
+    with closing(open_reader(catalog_db)) as read_connection:
+        read_connection.set_authorizer(record)
+        _COUNTERS[counter](SqliteCatalogFileReader(read_connection), search_text=search_text)
     assert ("observations" in tables) is (search_text is not None)
 
 

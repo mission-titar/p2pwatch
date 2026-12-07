@@ -12,9 +12,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import Sq
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.thread_read_connections import (
-    ThreadReadConnections,
-)
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.identifiers import TargetId
 from tests.contracts.application.ports.driven.coverage_reader_contract import (
@@ -35,9 +32,9 @@ def connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
 
 
 @pytest.fixture
-def thread_read_connections(catalog_db: Path) -> Iterator[ThreadReadConnections]:
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        yield thread_read_connections
+def read_connection(catalog_db: Path) -> Iterator[sqlite3.Connection]:
+    with closing(open_reader(catalog_db)) as read_connection:
+        yield read_connection
 
 
 class TestSqliteCoverageReader(CoverageReaderContract):
@@ -50,18 +47,18 @@ class TestSqliteCoverageReader(CoverageReaderContract):
         return SqliteDecisionStore(connection)
 
     @pytest.fixture
-    def reader(self, thread_read_connections: ThreadReadConnections) -> SqliteCoverageReader:
-        return SqliteCoverageReader(thread_read_connections)
+    def reader(self, read_connection: sqlite3.Connection) -> SqliteCoverageReader:
+        return SqliteCoverageReader(read_connection)
 
     @pytest.fixture
-    def unreadable_reader(self, unreadable_database: Path) -> Iterator[SqliteCoverageReader]:
-        with ThreadReadConnections(unreadable_database, open_reader=open_reader) as connections:
-            yield SqliteCoverageReader(connections)
+    def unreadable_reader(self, not_a_database: Path) -> Iterator[SqliteCoverageReader]:
+        with closing(open_reader(not_a_database)) as read_connection:
+            yield SqliteCoverageReader(read_connection)
 
 
 def _read_target_coverage(catalog_db: Path) -> Mapping[TargetId, tuple[DecisionTier, ...]]:
-    with ThreadReadConnections(catalog_db, open_reader=open_reader) as thread_read_connections:
-        return SqliteCoverageReader(thread_read_connections).read_target_coverage()
+    with closing(open_reader(catalog_db)) as read_connection:
+        return SqliteCoverageReader(read_connection).read_target_coverage()
 
 
 def test_coverage_tie_break_on_id(catalog_db: Path) -> None:

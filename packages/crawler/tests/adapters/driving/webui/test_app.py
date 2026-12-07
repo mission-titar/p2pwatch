@@ -27,6 +27,7 @@ from p2pwatch.adapters.driving.webui.app import (
     build_app,
 )
 from p2pwatch.adapters.driving.webui.displays import DecisionCellDisplay, HiddenInputDisplay
+from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRun
 from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary, CrawlSummary
 from p2pwatch.application.ports.driving.file_describer import FileDescription
@@ -231,15 +232,17 @@ def _app_on_fakes(
         templates_directory=webui_directory / "templates",
         static_directory=webui_directory / "static",
         shutdown_requester=controls.shutdown_requester,
-        crawl_summarizer=FakeCrawlSummarizer(crawl_summary),
-        node_describer=FakeNodeDescriber(
-            NodeDescription(node_state=node_state, open_alerts=open_alerts)
+        reads=WebuiReads(
+            crawl_summarizer=FakeCrawlSummarizer(crawl_summary),
+            node_describer=FakeNodeDescriber(
+                NodeDescription(node_state=node_state, open_alerts=open_alerts)
+            ),
+            file_lister=file_lister,
+            file_describer=file_describer,
+            source_lister=source_lister,
+            source_describer=source_describer,
+            source_name_describer=source_name_describer,
         ),
-        file_lister=file_lister,
-        file_describer=file_describer,
-        source_lister=source_lister,
-        source_describer=source_describer,
-        source_name_describer=source_name_describer,
         amule_url=amule_url,
         console_query_runner=_NO_CONSOLE_QUERY_RUNNER,
         node_metric_lister=node_metric_lister,
@@ -1366,13 +1369,15 @@ async def test_a_template_reading_what_its_context_lacks_raises(
         templates_directory=templates_directory,
         static_directory=Path(p2pwatch.adapters.driving.webui.__file__).parent / "static",
         shutdown_requester=_NO_CONTROLS.shutdown_requester,
-        crawl_summarizer=_SUMMARIZER,
-        node_describer=_DESCRIBER,
-        file_lister=_NO_FILE_LISTER,
-        file_describer=_NO_FILE_DESCRIBER,
-        source_lister=_NO_SOURCE_LISTER,
-        source_describer=_NO_SOURCE_DESCRIBER,
-        source_name_describer=_NO_SOURCE_NAME_DESCRIBER,
+        reads=WebuiReads(
+            crawl_summarizer=_SUMMARIZER,
+            node_describer=_DESCRIBER,
+            file_lister=_NO_FILE_LISTER,
+            file_describer=_NO_FILE_DESCRIBER,
+            source_lister=_NO_SOURCE_LISTER,
+            source_describer=_NO_SOURCE_DESCRIBER,
+            source_name_describer=_NO_SOURCE_NAME_DESCRIBER,
+        ),
         amule_url=_AMULE_URL,
         console_query_runner=_NO_CONSOLE_QUERY_RUNNER,
         node_metric_lister=_NO_NODE_METRIC_LISTER,
