@@ -1055,7 +1055,7 @@ demande par un signal ou le redémarrage de la webui (`RequestShutdown`), ou qua
 une erreur, à la sortie du dernier élément de son `async with`, le minuteur est réglé une dernière
 fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, les battements ne le
 repoussent plus, et seule la fin du processus l'annule, celles d'`asyncio` et de l'interpréteur
-comprises. Le délai d'arrêt est armé à la demande, au tour suivant de la boucle (`shutdown_bound`) :
+comprises. Le délai d'arrêt est armé à la demande, au tour suivant de la boucle (`AsyncioShutdownDeadline`) :
 il coupe aussi une étape du démarrage, la connexion à amuled surtout, `Shutdown deadline elapsed`,
 sortie 0. Ce qui retient encore le processus et que le délai ne coupe pas, une fermeture synchrone,
 une seconde fermeture après la coupure ou un thread que la sortie de l'interpréteur attend, tel un

@@ -45,6 +45,7 @@ import p2pwatch.adapters.driving.webui
 from p2pwatch.adapters.driven.amule_api.amule_api_client import CHANNELS, AmuleApiClient
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
 from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
+from p2pwatch.adapters.driven.asyncio_shutdown_deadline import AsyncioShutdownDeadline
 from p2pwatch.adapters.driven.asyncio_waker import AsyncioWaker
 from p2pwatch.adapters.driven.config.crawler_config import load_config
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
@@ -97,15 +98,14 @@ from p2pwatch.adapters.driving.process.posix_process import PosixProcess
 from p2pwatch.adapters.driving.webui.app import build_app as build_webui_app
 from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
-from p2pwatch.application.ports.driven.last_resort_exit import LastResortExit
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
-from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.ports.driving.crawler_runner import CrawlerRunner
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.last_resort_at_run_end import LastResortAtRunEnd
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
 from p2pwatch.application.steps.notification_outbox import NotificationOutbox
@@ -143,7 +143,6 @@ from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.matching_read import MatchingExplainer
 from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.observability.notification_service import NotificationService
-from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 
 _logger = logging.getLogger(__name__)
 
@@ -175,43 +174,6 @@ _STDERR_FILENO = 2
 def _print_progress(message: str) -> None:
     """Human shutdown line on stderr (spec §6: observable progress, outside logging)."""
     print(message, file=sys.stderr, flush=True)
-
-
-@asynccontextmanager
-async def shutdown_bound(
-    *, deadline_seconds: float, run_state_reader: RunStateReader
-) -> AsyncIterator[None]:
-    """Cuts its body ``deadline_seconds`` after the shutdown is requested, by
-    ``ShutdownDeadlineError``: the run's closes, or a step of the start such as the login."""
-    loop = asyncio.get_running_loop()
-
-    async def arm_when_requested() -> None:
-        await run_state_reader.wait_until_shutdown_requested()
-        timeout.reschedule(loop.time() + deadline_seconds)
-
-    try:
-        async with asyncio.timeout(None) as timeout:
-            arming = asyncio.create_task(arm_when_requested())
-            try:
-                yield
-            finally:
-                arming.cancel()
-    except TimeoutError as error:
-        if not timeout.expired():
-            raise
-        raise ShutdownDeadlineError(f"cut after {deadline_seconds:g} s") from error
-
-
-@asynccontextmanager
-async def last_resort_armed_on_exit(
-    last_resort_exit: LastResortExit, *, delay: timedelta
-) -> AsyncIterator[None]:
-    """Arms ``last_resort_exit`` for ``delay`` once its body ends, whichever way: the closes of a
-    run ended by an error are bounded from it."""
-    try:
-        yield
-    finally:
-        last_resort_exit.exit_after(delay)
 
 
 @asynccontextmanager
@@ -463,7 +425,7 @@ class CrawlerComposition(CrawlerRunner):
             async with (
                 process,
                 # Entered disarmed, the steady state unbounded: armed at the shutdown's request.
-                shutdown_bound(
+                AsyncioShutdownDeadline(
                     deadline_seconds=crawler_config.shutdown_deadline_seconds,
                     run_state_reader=run_state_store,
                 ),
@@ -480,7 +442,7 @@ class CrawlerComposition(CrawlerRunner):
                     search_start_store=SqliteSearchStartStore(local),
                 ) as amule_client,
                 # Its exit comes first: a run ended by an error closes within the last resort too.
-                last_resort_armed_on_exit(exit_timer, delay=last_resort_delay),
+                LastResortAtRunEnd(exit_timer, delay=last_resort_delay),
             ):
                 node_id_store = SqliteNodeIdStore(local)
                 # Read from local.db, or written there at the node's first start.

@@ -193,6 +193,11 @@ layer = "adapters"
 depends_on = ["p2pwatch.application.ports.driven.run_state_reader", "p2pwatch.application.ports.driven.run_state_writer"]
 
 [[modules]]
+path = "p2pwatch.adapters.driven.asyncio_shutdown_deadline"
+layer = "adapters"
+depends_on = ["p2pwatch.domain", "p2pwatch.application.ports.driven.run_state_reader"]
+
+[[modules]]
 path = "p2pwatch.adapters.driven.asyncio_waker"
 layer = "adapters"
 depends_on = ["p2pwatch.domain", "p2pwatch.application.ports.driven.waker"]
@@ -409,6 +414,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.tracked_download_writer",
   "p2pwatch.application.ports.driven.free_space_meter",
   "p2pwatch.application.ports.driven.jitter_generator",
+  "p2pwatch.application.ports.driven.last_resort_exit",
   "p2pwatch.application.ports.driven.logger",
   "p2pwatch.application.ports.driven.monotonic_clock",
   "p2pwatch.application.ports.driven.node_id_generator",
@@ -474,6 +480,7 @@ path = "p2pwatch.composition"
 layer = "composition"
 depends_on = [
   "p2pwatch.adapters.driven.asyncio_run_state_store",
+  "p2pwatch.adapters.driven.asyncio_shutdown_deadline",
   "p2pwatch.adapters.driven.asyncio_waker",
   "p2pwatch.adapters.driven.config",
   "p2pwatch.adapters.driven.faulthandler_exit_timer",
@@ -498,10 +505,8 @@ depends_on = [
   "p2pwatch.adapters.driving.webui",
   "p2pwatch.application.crawler_lifecycle",
   "p2pwatch.application.ports.driven.backoff_state_writer",
-  "p2pwatch.application.ports.driven.last_resort_exit",
   "p2pwatch.application.ports.driven.monotonic_clock",
   "p2pwatch.application.ports.driven.notifier",
-  "p2pwatch.application.ports.driven.run_state_reader",
   "p2pwatch.application.ports.driven.status_reading_writer",
   "p2pwatch.application.ports.driven.waker",
   "p2pwatch.application.ports.driven.wall_clock",

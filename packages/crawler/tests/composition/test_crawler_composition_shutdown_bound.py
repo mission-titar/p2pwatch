@@ -23,20 +23,16 @@ import pytest
 
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
 from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
+from p2pwatch.adapters.driven.asyncio_shutdown_deadline import AsyncioShutdownDeadline
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
 from p2pwatch.application.ports.driven.run_state_writer import RunStateWriter
+from p2pwatch.application.steps.last_resort_at_run_end import LastResortAtRunEnd
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
-from p2pwatch.composition.crawler_composition import (
-    CrawlerComposition,
-    last_resort_armed_on_exit,
-    shutdown_bound,
-)
+from p2pwatch.composition.crawler_composition import CrawlerComposition
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 from tests.support.child_process import Scenario, run_in_a_child
 
-# Far beyond the bound's own deadline: only a bound that never fires reaches it.
-_WAIT_SECONDS = 5.0
 # The children's: a loaded machine stalling a child up to 1.5 s past its deadline never exits it.
 _CHILD_DEADLINE_SECONDS = 0.25
 _CHILD_MARGIN_SECONDS = 1.75
@@ -56,25 +52,6 @@ catalog_db_path: {{directory}}/catalog.db
 local_db_path: {{directory}}/local.db
 """
 _EXIT_WITH_EVERY_STACK = r"Timeout \(0:00:02\)!\nThread 0x[0-9a-f]+ \(most recent call first\):\n"
-
-
-@pytest.mark.asyncio
-async def test_a_timeout_error_of_its_body_passes_through_as_it_is() -> None:
-    run_state = AsyncioRunStateStore(loop=asyncio.get_running_loop())
-
-    with pytest.raises(TimeoutError, match="an amuleapi bug"):
-        async with shutdown_bound(deadline_seconds=_WAIT_SECONDS, run_state_reader=run_state):
-            raise TimeoutError("an amuleapi bug")
-
-
-@pytest.mark.asyncio
-async def test_its_deadline_armed_at_the_request_cuts_the_body() -> None:
-    run_state = AsyncioRunStateStore(loop=asyncio.get_running_loop())
-
-    with pytest.raises(ShutdownDeadlineError, match=r"cut after 0\.01 s"):
-        async with shutdown_bound(deadline_seconds=0.01, run_state_reader=run_state):
-            run_state.set_shutdown_requested()
-            await AsyncioMonotonicClock().sleep(timedelta(seconds=_WAIT_SECONDS))
 
 
 def _child_exit_timer() -> FaulthandlerExitTimer:
@@ -102,7 +79,9 @@ def _child_shutdown_requester(run_state: RunStateWriter) -> RequestShutdown:
 async def _child_bound() -> AsyncIterator[RequestShutdown]:
     """As the node's, armed at a request of the requester it yields."""
     run_state = _child_run_state()
-    async with shutdown_bound(deadline_seconds=_CHILD_DEADLINE_SECONDS, run_state_reader=run_state):
+    async with AsyncioShutdownDeadline(
+        deadline_seconds=_CHILD_DEADLINE_SECONDS, run_state_reader=run_state
+    ):
         yield _child_shutdown_requester(run_state)
 
 
@@ -187,7 +166,7 @@ def hang_a_close_once_the_body_raised() -> None:
         with suppress(RuntimeError):
             async with (
                 _closing_after(_HANG_SECONDS),
-                last_resort_armed_on_exit(_child_exit_timer(), delay=_CHILD_LAST_RESORT_DELAY),
+                LastResortAtRunEnd(_child_exit_timer(), delay=_CHILD_LAST_RESORT_DELAY),
             ):
                 raise RuntimeError("a bug of the run")
 
