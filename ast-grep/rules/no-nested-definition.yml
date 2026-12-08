@@ -1,0 +1,15 @@
+id: no-nested-definition
+language: python
+severity: error
+message: Every class is defined at a module's top level, every function there or as one of its classes' methods; a callback becomes a callable object carrying the values it reads, a method or a module function, and a test that only runs a coroutine becomes that coroutine.
+note: "A nested definition hides the values it reads, and cannot be named, typed or tested alone. A lambda stays allowed."
+rule:
+  any:
+    # Under a function at any depth, a method's body and a decorated definition included.
+    - any:
+        - kind: function_definition
+        - kind: class_definition
+      inside: { kind: function_definition, stopBy: end }
+    # A class under a class; a method, under a class alone, passes.
+    - kind: class_definition
+      inside: { kind: class_definition, stopBy: end }

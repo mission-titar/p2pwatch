@@ -61,9 +61,6 @@ An agent adds an entry only after the operator has agreed to it.
 - **A generic way to write the tests' stubs and spies**: one typed mechanism for all of them, where a call no stub
   expects fails the test, in place of a class per port. Candidates measured in `agents/reference/2026-10-25-stub-and-spy-libraries.md`.
 
-- **No nested function**: an ast-grep rule refusing every function defined inside another, in every package, a smell
-  whose place a method, a module's function or `functools.partial` takes. Section 6 of `agents/specs/2026-12-07-composition-composers-and-connection-scopes.md`.
-
 ## Postponed
 
 - **Adopt ty**, first as the gate's type checker in mypy's place, then as Serena's language server, once it reaches
