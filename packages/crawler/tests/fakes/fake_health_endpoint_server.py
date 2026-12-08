@@ -14,7 +14,9 @@ class FakeHealthEndpointServer:
         self.is_holding = False
         self.request_lines: list[str] = []
         self._released = Event()
-        self._server = _HealthEndpointHttpServer(("127.0.0.1", 0), fake=self)
+        self._server = _HealthEndpointHttpServer(
+            ("127.0.0.1", 0), fake=self, released=self._released
+        )
         self.port: int = self._server.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}/health"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -33,11 +35,14 @@ class FakeHealthEndpointServer:
 
 
 class _HealthEndpointHttpServer(ThreadingHTTPServer):
-    """Serves ``fake``, which each of its requests reads."""
+    """Serves ``fake``, which each of its requests reads, and the fake's ``released``."""
 
-    def __init__(self, server_address: tuple[str, int], *, fake: FakeHealthEndpointServer) -> None:
+    def __init__(
+        self, server_address: tuple[str, int], *, fake: FakeHealthEndpointServer, released: Event
+    ) -> None:
         super().__init__(server_address, _HealthEndpointRequestHandler)
         self.fake = fake
+        self.released = released
 
 
 class _HealthEndpointRequestHandler(BaseHTTPRequestHandler):
@@ -49,7 +54,7 @@ class _HealthEndpointRequestHandler(BaseHTTPRequestHandler):
         fake = self.server.fake
         fake.request_lines.append(self.requestline)
         if fake.is_holding:
-            fake._released.wait()
+            self.server.released.wait()
             return
         if fake.raw_reply is not None:
             self.wfile.write(fake.raw_reply)

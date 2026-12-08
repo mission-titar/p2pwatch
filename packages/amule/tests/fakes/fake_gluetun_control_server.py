@@ -15,7 +15,9 @@ class FakeGluetunControlServer:
         self.is_holding = False
         self.request_lines: list[str] = []
         self._released = Event()
-        self._server = _GluetunControlHttpServer(("127.0.0.1", 0), fake=self)
+        self._server = _GluetunControlHttpServer(
+            ("127.0.0.1", 0), fake=self, released=self._released
+        )
         host, port = self._server.server_address[:2]
         self.control_url = f"http://{host!s}:{port}"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -34,11 +36,14 @@ class FakeGluetunControlServer:
 
 
 class _GluetunControlHttpServer(ThreadingHTTPServer):
-    """Serves ``fake``, which each of its requests reads."""
+    """Serves ``fake``, which each of its requests reads, and the fake's ``released``."""
 
-    def __init__(self, server_address: tuple[str, int], *, fake: FakeGluetunControlServer) -> None:
+    def __init__(
+        self, server_address: tuple[str, int], *, fake: FakeGluetunControlServer, released: Event
+    ) -> None:
         super().__init__(server_address, _GluetunControlRequestHandler)
         self.fake = fake
+        self.released = released
 
 
 class _GluetunControlRequestHandler(BaseHTTPRequestHandler):
@@ -51,7 +56,7 @@ class _GluetunControlRequestHandler(BaseHTTPRequestHandler):
         # requestline, not path, which http.server strips of a leading //.
         fake.request_lines.append(self.requestline)
         if fake.is_holding:
-            fake._released.wait()
+            self.server.released.wait()
             return
         if fake.raw_reply is not None:
             self.wfile.write(fake.raw_reply)
