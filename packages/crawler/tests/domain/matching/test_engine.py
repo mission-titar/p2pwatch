@@ -274,8 +274,8 @@ def test_engine_resolves_each_target_once_at_construction() -> None:
     engine = MatchingEngine(
         config, targets=(_TARGET_62A, _TARGET_62B), max_filename_length=_MAX_FILENAME_LENGTH
     )
-    assert len(engine._resolved) == 2
-    assert {rt.target.target_id for rt in engine._resolved} == {"062A", "062B"}
+    assert engine.target(_TARGET_62A.target_id) is _TARGET_62A
+    assert engine.target(_TARGET_62B.target_id) is _TARGET_62B
 
 
 def test_evaluate_explanation_lists_coverage_value_even_below_threshold() -> None:

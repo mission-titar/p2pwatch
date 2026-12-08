@@ -26,7 +26,7 @@ class FakeAmuleApiServer:
         self.failures: list[Exception] = []
         self._served = threading.Condition()
         config = uvicorn.Config(
-            self._serve_http, interface="asgi3", lifespan="off", log_config=None, access_log=False
+            self.serve_http, interface="asgi3", lifespan="off", log_config=None, access_log=False
         )
         self._server = uvicorn.Server(config)
         self._thread = threading.Thread(target=self._server.run, args=([self._socket],))
@@ -47,7 +47,7 @@ class FakeAmuleApiServer:
         with self._served:
             return self._served.wait_for(lambda: predicate(self.api), timeout_seconds)
 
-    async def _serve_http(  # noqa: PLR0917
+    async def serve_http(  # noqa: PLR0917
         self,
         scope: Scope,
         receive: Receive,

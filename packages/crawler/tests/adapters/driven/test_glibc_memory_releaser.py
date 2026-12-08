@@ -44,7 +44,8 @@ class _RecordingCLibrary(ctypes.CDLL):
 
     def __getitem__(self, name: str) -> "ctypes._NamedFuncPointer":
         assert name == "malloc_trim"
-        return cast("ctypes._NamedFuncPointer", self._malloc_trim)
+        # typeshed types CDLL.__getitem__ with this private class alone, which an override returns.
+        return cast("ctypes._NamedFuncPointer", self._malloc_trim)  # noqa: SLF001
 
 
 class _CLibraryWithoutMallocTrim(ctypes.CDLL):

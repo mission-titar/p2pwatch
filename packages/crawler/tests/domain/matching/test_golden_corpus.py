@@ -250,7 +250,8 @@ def test_other_episode_vetoes_only_another_explicit_number(
 def test_unmarked_or_long_numbers_veto_no_target(filename: str) -> None:
     # A false other_episode would drop a real VF file for every target.
     engine = _engine()
-    for target_id in engine._resolved_by_target:
+    for target in read_targets(_FIXTURES / "golden_targets.yaml"):
+        target_id = target.target_id
         explanation = engine.explain([FileCandidate(filename=filename)], target_id=target_id)
         assert explanation is not None
         assert "other_episode" not in explanation.vetoes_fired, target_id

@@ -16,6 +16,14 @@ class FakeTime:
         self.wall = FakeWallClock(self)
         self.monotonic = FakeMonotonicClock(self)
 
+    @property
+    def wall_now(self) -> datetime:
+        return self._wall_now
+
+    @property
+    def monotonic_now(self) -> MonotonicInstant:
+        return self._monotonic_now
+
     def advance(self, duration: timedelta) -> None:
         self._wall_now += duration
         self._monotonic_now += duration

@@ -70,7 +70,7 @@ JOIN observations AS o ON o.variant_id = v.variant_id
 
 # The file's timeline in an interval, oldest first; an instant's observations by variant_id, then
 # source_count.
-_SELECT_OBSERVATIONS_BETWEEN = (
+SELECT_OBSERVATIONS_BETWEEN = (
     _FROM_OBSERVATIONS
     + """WHERE f.file_id = ? AND o.observed_at_micros >= ? AND o.observed_at_micros < ?
 ORDER BY o.observed_at_micros, v.variant_id, o.source_count
@@ -84,7 +84,7 @@ SELECT DISTINCT filename FROM observation_variants WHERE file_id = ? ORDER BY 1
 """
 
 # The observation with the most sources, latest seen on a tie: the file's clean filename.
-_SELECT_BEST_OBSERVATION = (
+SELECT_BEST_OBSERVATION = (
     _FROM_OBSERVATIONS
     + """WHERE f.file_id = ?
 ORDER BY o.source_count DESC, o.observed_at_micros DESC, v.filename
@@ -132,7 +132,7 @@ def known_filenames(connection: sqlite3.Connection, *, file: FileKey) -> tuple[s
 def best_observation(connection: sqlite3.Connection, *, file: FileKey) -> FileObservation | None:
     """The observation of the clean filename (most sources, then latest); ``None`` if never
     observed."""
-    row = connection.execute(_SELECT_BEST_OBSERVATION, (file.file_id,)).fetchone()
+    row = connection.execute(SELECT_BEST_OBSERVATION, (file.file_id,)).fetchone()
     return None if row is None else observation_from_row(row)
 
 
@@ -141,5 +141,5 @@ def observations_between(
 ) -> tuple[FileObservation, ...]:
     """The file's timeline from ``since`` included to ``until`` excluded, in microseconds, oldest
     first."""
-    rows = connection.execute(_SELECT_OBSERVATIONS_BETWEEN, (file.file_id, since, until)).fetchall()
+    rows = connection.execute(SELECT_OBSERVATIONS_BETWEEN, (file.file_id, since, until)).fetchall()
     return tuple(map(observation_from_row, rows))

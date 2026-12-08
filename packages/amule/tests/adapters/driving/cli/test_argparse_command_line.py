@@ -115,7 +115,9 @@ def test_every_subcommand_logs_at_info_with_its_logger_name(command: str) -> Non
 
     [handler] = root_logger.handlers
     assert handler.formatter is not None
-    assert handler.formatter._fmt == "%(asctime)s %(levelname)s %(name)s %(message)s"
+    record = logging.makeLogRecord({"name": "p2pwatch.node", "levelname": "INFO", "msg": "ready"})
+    formatted = f"{handler.formatter.formatTime(record)} INFO p2pwatch.node ready"
+    assert handler.formatter.format(record) == formatted
     assert root_logger.level == logging.INFO
 
 

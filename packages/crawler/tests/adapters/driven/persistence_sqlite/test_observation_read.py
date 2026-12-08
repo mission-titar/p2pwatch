@@ -130,8 +130,8 @@ def test_observations_between_are_the_timeline_oldest_first(connection: sqlite3.
     [
         observation_read.SELECT_LATEST_OBSERVATION,
         observation_read.SELECT_LATEST_OBSERVATIONS,
-        observation_read._SELECT_OBSERVATIONS_BETWEEN,
-        observation_read._SELECT_BEST_OBSERVATION,
+        observation_read.SELECT_OBSERVATIONS_BETWEEN,
+        observation_read.SELECT_BEST_OBSERVATION,
     ],
     ids=["latest of one file", "latest of every file", "timeline", "best observation"],
 )
@@ -156,7 +156,7 @@ def test_the_timeline_seeks_its_interval_by_primary_key(connection: sqlite3.Conn
         str(step["detail"])
         for step in rows(
             connection,
-            sql="EXPLAIN QUERY PLAN " + observation_read._SELECT_OBSERVATIONS_BETWEEN,
+            sql="EXPLAIN QUERY PLAN " + observation_read.SELECT_OBSERVATIONS_BETWEEN,
             parameters=(_A, 0, 1),
         )
     ]
