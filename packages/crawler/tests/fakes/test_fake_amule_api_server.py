@@ -69,7 +69,7 @@ async def test_a_request_its_client_abandoned_before_its_body_is_dropped() -> No
     }
 
     with FakeAmuleApiServer(api) as server:
-        await server._serve_http(logout, received.get, sent.put)
+        await server.serve_http(logout, received.get, sent.put)
 
     assert (api.requests, server.failures, sent.qsize()) == ([], [], 0)
 

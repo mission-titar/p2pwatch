@@ -12,4 +12,4 @@ class FakeWallClock(WallClock):
         self._fake_time = fake_time
 
     def now(self) -> datetime:
-        return self._fake_time._wall_now
+        return self._fake_time.wall_now

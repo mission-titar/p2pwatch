@@ -16,7 +16,7 @@ class FakeMonotonicClock(MonotonicClock):
         self._fake_time = fake_time
 
     def now(self) -> MonotonicInstant:
-        return self._fake_time._monotonic_now
+        return self._fake_time.monotonic_now
 
     async def sleep(self, duration: timedelta) -> None:
         self._fake_time.sleeps.append(duration)

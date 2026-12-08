@@ -46,7 +46,7 @@ def error(status: int, *, code: str, message: str = "nope", **headers: str) -> h
     )
 
 
-class RouteOverride(Protocol):
+class Route(Protocol):
     def __call__(self, request: httpx.Request, /) -> httpx.Response: ...
 
 
@@ -96,7 +96,21 @@ class FakeAmuleApi:
         self.logouts = 0
         self.added_links: list[str] = []
         # Per-route overrides: a callable wins over the default behaviour, once per call.
-        self.overrides: dict[tuple[str, str], RouteOverride] = {}
+        self.overrides: dict[tuple[str, str], Route] = {}
+        self._routes: dict[tuple[str, str], Route] = {
+            ("POST", "/api/v1/auth/login"): self._login,
+            ("POST", "/api/v1/auth/logout"): self._logout,
+            ("POST", "/api/v1/search"): self._start_search,
+            ("GET", "/api/v1/search/{id}/results"): self._search_results,
+            ("POST", "/api/v1/search/{id}/more"): self._more_search,
+            ("GET", "/api/v1/status"): self._get_status,
+            ("GET", "/api/v1/version"): self._get_version,
+            ("POST", "/api/v1/downloads"): self._add_links,
+            ("GET", "/api/v1/downloads"): self._get_downloads,
+            ("GET", "/api/v1/shared"): self._get_shared,
+            ("GET", "/api/v1/downloads/{hash}/clients"): self._get_clients,
+            ("GET", "/api/v1/clients/{ecid}"): self._get_client,
+        }
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -108,14 +122,19 @@ class FakeAmuleApi:
         override = self.overrides.get(route)
         if override is not None:
             return override(request)
+        return self.default_answer(request)
+
+    def default_answer(self, request: httpx.Request) -> httpx.Response:
+        """The answer of ``request``'s route, its override aside, unrecorded."""
+        route = (request.method, request.url.path)
         path = _SEARCH_ROUTE.sub("/api/v1/search/{id}/", route[1])
         path = _CLIENTS_ROUTE.sub("/api/v1/downloads/{hash}/clients", path)
-        handler = _ROUTES[(request.method, _CLIENT_ROUTE.sub("/api/v1/clients/{ecid}", path))]
+        handler = self._routes[(request.method, _CLIENT_ROUTE.sub("/api/v1/clients/{ecid}", path))]
         unauthenticated = route[1] in ("/api/v1/auth/login", "/api/v1/health")
         assert unauthenticated or request.headers.get("Authorization") == f"Bearer {TOKEN}", (
             f"{route}: missing or stale bearer token"
         )
-        return handler(self, request=request)
+        return handler(request)
 
     # --- routes ---------------------------------------------------------------------------
 
@@ -219,23 +238,3 @@ def _page(
         window = [row for row in rows if str(row.get(identity, "")) > after]
     limit = int(params.get("limit", DEFAULT_LIMIT))
     return window[:limit]
-
-
-class RouteHandler(Protocol):
-    def __call__(self, api: FakeAmuleApi, /, *, request: httpx.Request) -> httpx.Response: ...
-
-
-_ROUTES: dict[tuple[str, str], RouteHandler] = {
-    ("POST", "/api/v1/auth/login"): FakeAmuleApi._login,
-    ("POST", "/api/v1/auth/logout"): FakeAmuleApi._logout,
-    ("POST", "/api/v1/search"): FakeAmuleApi._start_search,
-    ("GET", "/api/v1/search/{id}/results"): FakeAmuleApi._search_results,
-    ("POST", "/api/v1/search/{id}/more"): FakeAmuleApi._more_search,
-    ("GET", "/api/v1/status"): FakeAmuleApi._get_status,
-    ("GET", "/api/v1/version"): FakeAmuleApi._get_version,
-    ("POST", "/api/v1/downloads"): FakeAmuleApi._add_links,
-    ("GET", "/api/v1/downloads"): FakeAmuleApi._get_downloads,
-    ("GET", "/api/v1/shared"): FakeAmuleApi._get_shared,
-    ("GET", "/api/v1/downloads/{hash}/clients"): FakeAmuleApi._get_clients,
-    ("GET", "/api/v1/clients/{ecid}"): FakeAmuleApi._get_client,
-}

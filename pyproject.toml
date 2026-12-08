@@ -39,7 +39,8 @@ src = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "TID251", "PLR0917"]
+# SLF001: no object reads another class's private member; its owner hands it what it needs.
+select = ["E", "F", "I", "UP", "B", "SIM", "TID251", "PLR0917", "SLF001"]
 
 # A value past the first is named at the call, so two of one type cannot swap unseen.
 [tool.ruff.lint.pylint]

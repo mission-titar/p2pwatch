@@ -319,7 +319,7 @@ async def test_a_kad_word_held_elsewhere_is_retried_each_poll_until_it_frees() -
     api = _api(search_seconds={"keroro": 30})
     refusals = [error(400, code="amuled_rejected", message=_ALREADY_SEARCHING)] * 2
     api.overrides[("POST", "/api/v1/search")] = lambda request: (
-        refusals.pop(0) if refusals else api._start_search(request)
+        refusals.pop(0) if refusals else api.default_answer(request)
     )
 
     async with _connected(api) as client:
