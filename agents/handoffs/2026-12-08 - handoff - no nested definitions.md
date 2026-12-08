@@ -1,0 +1,217 @@
+# Handoff: no function or class defined inside another (tier Spec)
+
+Drafted by block 60's teammate from the block reports (#911, #912, #914, #915, #916, the collapsed "Block report" of
+each pull request body), its own and the lead's notes; to be corrected by the closing block (80) with the holistic
+review. Spec: `agents/specs/2026-12-08-no-nested-definitions.md`, decisions D1 to D6, shipping `BACKLOG.md`'s "No nested
+function" (Technical improvements), entered by `agents/specs/2026-12-07-composition-composers-and-connection-scopes.md`
+section 6. It replaces that entry's `functools.partial` as a nested function's replacement (D4). The lot's base is
+`main` at `74b4b35c`.
+
+## Current state
+
+- **No function or class is defined inside a function, and no class inside a class** (blocks 10 to 60). The block 70
+  rule's pattern, run inline (`kind: function_definition` or `class_definition` inside a `function_definition`, and a
+  `class_definition` inside a `class_definition`, `stopBy: end`), prints 141 matches in 47 files at `74b4b35c` and 0 at
+  block 60's tip; an `ast` walk of every tracked Python file outside `agents/reference/` agrees (0). The dated scripts
+  under `agents/reference/` keep 2, outside the rule's globs.
+- **The webui's pages are the async methods of `WebuiPages`** (D2, block 10), built by constructor injection with the
+  webui's dependencies; `build_app` keeps its signature, builds the templates and the pages, then routes each path to a
+  bound method in the same order. The nav's context processor is the callable dataclass `_NavContext`; the interval
+  selector's link builder a module function.
+- **Every callback written with `def` is a callable dataclass, a method or a module function** (D3, blocks 10 to 40,
+  60): a `@dataclass(frozen=True, kw_only=True)` carrying what it reads, its `__call__` checked against the Protocol or
+  library signature its receiver expects; a value it reassigns (a flag, a count) an attribute of a non-frozen one,
+  never a one-element list. Production (block 20): `_KeyRefusal`, `_Beat`, `_MigrationsProgress`, `_ReclaimProgress`,
+  `_CopyProgress`, `_ComparisonProgress`, `_QueryBudget`, `_Recorded`, `_TickingUntilEnded`, `_PlaceholderReplacer`;
+  module functions `_fired`, `_fold_stored`, `_dump_traceback_to_stderr_later`.
+- **No `functools.partial` is left** (D4, blocks 20 and 30): 10 calls at the base, 0 at block 60's tip
+  (`git grep -n "partial(" -- 'packages/*.py'` prints only a test named `..._is_partial`). The ban itself is block 70's.
+- **The four fake HTTP servers' handlers are module-level classes** (block 40): a `ThreadingHTTPServer` subclass
+  holding the fake, a handler reading it from `self.server`, annotated with that subclass. `test_fake_files.py` leaves
+  out a class whose name starts with `_`, a double being what other test modules import.
+- **33 tests of a timing on the virtual loop are the coroutine they ran** (D6, block 50): marked `virtual_time` and
+  `asyncio`, run on a `VirtualLoop` by the `pytest_asyncio_loop_factories` hook, which lives in
+  `tests/support/virtual_time.py` (a plugin through the conftest's `pytest_plugins`); they read their loop with
+  `running_virtual_loop()`, which raises in a test without the mark. A marked test requesting the `virtual_loop`
+  fixture stops the run at its collection. The floor `pytest-asyncio>=1.4`.
+- **The tests' other coroutines are module coroutine functions taking their values as parameters** (D6, block 60): the
+  20 run in a child process, by `asyncio.run`, as a task, gathered by a helper or through the keyword search's
+  harness. The login scenario's
+  crawl is the callable dataclass `_Crawling`, since `_run` takes a callable with no argument; the wiring test's stalled
+  logout the callable dataclass `_StalledLogout`.
+- **The gate does not yet refuse a nested definition or a partial**: block 70 (below).
+
+## Accepted limits
+
+The spec's section 6 (the operator's choices, 2026-12-08):
+
+- A `# ast-grep-ignore: no-nested-definition` comment silences the rule on its line, as for any ast-grep rule; the diff
+  shows it.
+- Two ways run a test on the virtual loop: the 33 coroutine tests (D6), and the tests whose harness builds its objects
+  on the loop, then steps it with `run_until_complete` (`test_keyword_search.py`'s `_Searches` among them, its one
+  coroutine moved to module level by block 60 and still run through the harness). Converting the harnesses is debt in
+  `BACKLOG.md`.
+- A lambda reads values of the code around it as a nested function does: 182 lambdas stay (D1), 68 of them reading an
+  enclosing value.
+
+## What was built, block by block
+
+| # | PR | Branch | Block | Lines, files (estimated) |
+|---|---|---|---|---|
+| 10 | #911 | `refactor/webui-pages-methods` | the webui's pages as methods of one object; the spec and the harness tests' backlog entry | 187, 4 (200, 4) |
+| 20 | #912 | `refactor/production-callbacks-as-objects` | the production code's callbacks as objects, its partial gone | 317, 11 (300, 10) |
+| 30 | #914 | `refactor/test-callbacks-as-objects` | the tests' callbacks and partials as objects; past both bounds, approved on its row | 953, 28 (950, 28) |
+| 40 | #915 | `refactor/fake-server-handlers` | the fake HTTP servers' handlers at module level | 247, 5 (240, 4) |
+| 50 | #916 | `test/virtual-time-coroutine-tests` | 33 tests as coroutines on the virtual loop | 440, 6 (360, 5) |
+| 60 | (block 60's) | `refactor/test-coroutines-at-module-level` | the tests' other coroutines at module level; this draft | 333, 8 (300, 8) |
+| 70 | | `chore/no-nested-definition-rule` | the rule, the ban on `functools.partial`, the backlog entry deleted | (55, 4) |
+| 80 | | `docs/no-nested-definitions-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | (40, 3) |
+
+- **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
+  spec's section 5. The lot at block 60's tip: 60 files, +1 833 / -1 149 outside `agents/`
+  (`git diff --shortstat main...HEAD -- . ':!agents'`, 2026-12-08).
+- **Nested definitions left at each block's tip** (the inline rule, or an `ast` walk standing in for it): 141 in 47
+  files at the base; 125 in 46 (10); 112 in 37, none in `src` (20); 59 (30); 44 (40); 21 in 8 files (50); 0 (60).
+- **Departures, per block** (each as its report states it):
+  - **10**: the `ContextProcessor` Protocol deleted, its one reader `_make_nav_context`'s return type, vulture refusing
+    it unread ("unused class 'ContextProcessor' (60% confidence)"); Starlette's `context_processors` type now checks
+    `_NavContext.__call__` (appendix A, block 10, says "still a `ContextProcessor`": to mark). The callable dataclass
+    named `_NavContext`, after the function it replaces. `app.py`'s module docstring and `_catalog_entry_displays`'
+    docstring named the closures, updated too.
+  - **20**: `_Beat` holds the loop, the beat's period and the timer's bound method `_push_back` (the beat's body, moved
+    to a method of `FaulthandlerExitTimer`), not the timer, which would have it call another object's private method;
+    a `_PushBack` callback Protocol; the handle a `field(init=False)` set by the first call (appendix A, block 20, says
+    "with the loop and the timer": to mark). `tach.toml`: `threading_ticker` depends on `p2pwatch.domain`, for
+    `MonotonicInstant` (the 11th file).
+  - **30**: four more callbacks kept a counter or a flag in a container beyond the two the spec names (`once`,
+    `stale_twice` in `test_amule_api_client.py`, two progress handlers in `test_sqlite_pre_migration_copier.py`), each
+    an attribute of a non-frozen dataclass; two assertions read `stale.count` and `tick.ticked`, the counts unchanged.
+    `partial(int)` became `_ReleaseWatchedFunction`, a plain class with no field whose `__call__` is `...`: it carries
+    no value, and no statement calls it. Choices within the spec: three identical `refuse` one module function;
+    `refusing()` keeps its signature; `_StopAfterTheLastRound` takes `between_rounds` when built.
+  - **40**: `test_fake_files.py`'s `_doubles_by_file` leaves out a class whose name starts with `_` (the servers and
+    handlers counted as doubles otherwise; a fifth file). The operator approved it (2026-12-08). The handlers read the
+    fake's private members (`_released`, `_login`, `_preferences`) as the nested classes did, within the same module.
+  - **50**: the hook lives in `tests/support/virtual_time.py`, not `tests/conftest.py` (appendix A, block 50: to mark):
+    in the conftest it imported `VirtualLoop` before `pytest_plugins` registered the module, and pytest warned
+    `PytestAssertRewriteWarning`; the conftest gains `"pytester"`. Three new tests in
+    `tests/support/test_virtual_time.py` (crawler ids 3229 to 3232; section 4 and appendix B's "same test ids": to
+    mark).
+    `test_an_exit_after_a_delay_sets_the_timer_to_it`, a sync test running no coroutine, still requests `virtual_loop`
+    (appendix B's "request no `virtual_loop`" holds for the 33: to mark). Two assertion texts lose a one-element list
+    (`failed_at == _BUDGET`, `set(stored_while_waiting)`). `_api()` reads `running_virtual_loop()` itself.
+  - **60**: three assertion lines follow a renamed coroutine (`" in _holding_once_requested\n"`,
+    `" in _holding_once_signalled\n"`, `" in _freezing_the_loop\n"`), where appendix A, block 60, counts "two
+    assertions" and calls it "the one assertion text the lot changes", which blocks 30 and 50 also change (to mark).
+    The search pacing's `_searching_for_an_hour` reads the running loop with `asyncio.get_running_loop()` rather than
+    taking it as a parameter, the same loop `_search_for` read. Names: `_holding_once_requested`,
+    `_holding_once_signalled`, `_Crawling`, `_raising_under_a_hanging_close`,
+    `_holding_a_thread_of_asyncio_s_executor`, `_holding_a_thread_of_another_pool`, `_hanging_two_closes`,
+    `_hanging_the_body_and_its_close`, `_hanging_one_close_of_three`, `_ending_in_time` (shutdown bound);
+    `_freezing_the_loop`, `_turning_the_loop`, `_freezing_the_loop_once_disarmed` (exit timer); `_signal_twice`,
+    `_signal_twice_the_second_inside_a_statement` (POSIX process); `_searching_for_an_hour`,
+    `_ticking_for_a_hundred_searches`, `_request_the_shutdown`, `_serve_then_stop`, `_stop_during_the_logout` and
+    `_StalledLogout`.
+  - **70**: (block 70 fills its row.)
+
+## The holistic review's findings, and their exits
+
+(Block 80.)
+
+## The tests watched failing
+
+| Block | Red steps, against | Notes |
+|---|---|---|
+| 10 | none, no new behaviour | the 245 webui tests green; a probe listing the 15 routes of `main`'s `app.py` and the branch's: same paths, methods and order, the route names alone changing (`handle_health` to `health`), which nothing reads |
+| 20 | none, no new behaviour | the ten modules' 1 487 tests green with `-W error` |
+| 30 | none, no new behaviour | `test_compose_smoke.py` (its 7 partials) run in Docker, `-m compose_integration`: 21 passed in 328 s |
+| 40 | none, no new behaviour | |
+| 50 | the hook handing every test asyncio's loop (`E assert False` / `isinstance(<_UnixSelectorEventLoop ...>, VirtualLoop)`); `running_virtual_loop()` unchecked (`E Failed: DID NOT RAISE RuntimeError`); a marked test requesting `virtual_loop` (pytester, `assert {'passed': 2,...rors': 0, ...} == {'passed': 0,...rors': 1, ...}`) | each against a stub |
+| 60 | none, no new behaviour | the three renamed stack assertions pass only if the child's dump prints the new name |
+| 70 | (block 70) | |
+
+## Section 4's rows, where each is held
+
+| Row | Held by |
+|---|---|
+| A contributor defines a function or a class inside a function, or a class inside a class | (block 70: the rule and its test) |
+| A contributor calls `functools.partial` | (block 70: `banned-api`) |
+| A contributor passes a lambda | (block 70: the rule's valid case) |
+| A reader looks for what a callback written with `def` or `class` reads | the inline rule's count, 0 at block 60's tip (2026-12-08) |
+| A reader opens a webui page | `WebuiPages` (block 10) |
+| A reader opens a test of a timing on the virtual loop that only awaits | the 33 `virtual_time` marks, an `ast` count over the two files (block 50); `run_until_complete` in neither |
+
+## What must not change
+
+| Check | Result |
+|---|---|
+| Each package collects the same test ids, the integration markers included (`-m ''`) | crawler 3229 at the base, 3229 at each of blocks 10 to 40's tips, 3232 at 50's and 60's, the 3 new ids of `tests/support/test_virtual_time.py` the only difference; amule 235 (30, 40), amule_bump 82 (40), each `diff` empty |
+| Each test file keeps its number of assertions | appendix B's `ast` count at `74b4b35c` and at block 60's tip, read through `git show`: identical for all 622 files, `tests/support/test_virtual_time.py` new with 2 (2026-12-08) |
+| Every webui route, page and header | block 10's route probe; the webui's tests unchanged |
+| The config's refusals, the progress lines, the console's budget, the watchdog's beats | blocks 10 and 20 change no test's code but `test_app.py`'s docstring (`git diff -U0 <parent>...HEAD -- 'packages/*/tests/*'`) |
+
+## The lot's counts
+
+- **Fix-backs**: none so far. **Cascaded rebases**: none so far. **Runs re-triggered**: none so far.
+- **Runs**, one `pull_request` run per pull request, each green at its first try, `build-and-verify` on amd64 and arm64
+  included (`gh run list --branch <head>`, 2026-12-08): #911 `48098944126`, #912 `48101000085`, #914 `48105500962`,
+  #915 `48107553914`; #916 `48110605070` in progress when this was drafted.
+- No body called unreadable so far.
+
+## Pitfalls learned
+
+- **Appendix B's pathspec `'packages/*/tests'` matches nothing** (10): `git diff -- 'packages/*/tests'` prints nothing
+  whatever the tests' diff; `'packages/*/tests/*'` does (to mark in the spec).
+- **vulture refuses a Protocol left unread** (10): a callback Protocol whose only reader was the replaced function's
+  return type goes with it.
+- **A frozen dataclass holding a dict is unhashable** (20): `_KeyRefusal`, which nothing hashes.
+- **`lru_cache` over a callable dataclass copies its fields onto the memo** (20), through `update_wrapper`; nothing
+  reads them.
+- **`tests/contracts`, `tests/support` and `tests/fakes` are inside the coverage measure** (30): a callback moved there
+  must have every line run.
+- **`@asynccontextmanager` on `__call__` makes a callable object a Starlette lifespan** (30): a bare async generator
+  takes Starlette's deprecated path.
+- **A module-level class of `tests/fakes` counts as a double** for `test_fake_files.py` unless private (40).
+- **Python 3.13 evaluates annotations at definition** (40): a server class annotated with its fake sits after it,
+  so that no annotation needs quoting; block 60's module coroutines sit after the private classes they annotate with
+  (`_Searches`, `_Threads`).
+- **pytest-asyncio's loop factories hook, once implemented, is called for every asyncio test** (50): `None` is a
+  `UsageError`, so an unmarked test gets `{"default": asyncio.new_event_loop}`; a single factory adds nothing to the
+  ids. It receives `metafunc.definition`, hence `item: pytest.Function`; it sees async tests only.
+- **A conftest importing one of its own `pytest_plugins` before registering it** (50) makes pytest warn
+  `PytestAssertRewriteWarning: Module already imported so cannot be rewritten`.
+- **A pytester run of the hook** (50) loads it with `-p tests.support.virtual_time` and declares the marker in its own
+  ini, else `pytest_settings`' unknown-mark error fails the collection too.
+- **A child's stack dump prints a coroutine by its name** (60): moved to module level, a private coroutine's name
+  carries its underscore, and the assertion reading it follows.
+- **A teammate idle "waiting for the Docker run" was not woken when it ended** (30): the common brief now asks a
+  long command in the foreground, or its exit line awaited in the foreground.
+
+## Not validated
+
+- **The Docker integration suites**: block 30 ran `test_compose_smoke.py` locally (21 passed). Block 40 touched no
+  module an integration suite imports; block 50's hook runs for every asyncio test, the async integration tests of
+  `test_amuled_api.py`, `test_amuled_download.py` and `test_crawler_loop.py` included; block 60's files carry no
+  integration marker and no integration suite imports them. None ran locally from block 40 on; continuous integration
+  runs them on each pull request.
+- **A node running the lot**: the deployed node stays stopped until v5; no behaviour changes.
+
+## `BACKLOG.md`
+
+Block 10 added the Debt entry "The tests stepping the virtual loop through a harness become coroutines". Block 70
+deletes "No nested function". Block 80 reconciles the rest; the spec's other adjacent items keep their text.
+
+## For the closing block
+
+- **The spec's marks**, from the departures above: appendix A block 10's `ContextProcessor`; appendix B's pathspec;
+  appendix A block 20's `_Beat`; section 4 and appendix B's "same test ids" (block 50's 3 new tests); appendix B's
+  "request no `virtual_loop`" (the 33); appendix A block 50's hook in `tests/conftest.py`; appendix A block 60's "two
+  assertions" and "the one assertion text the lot changes".
+- **The crawler's `virtual_time` marker** (`packages/crawler/pyproject.toml`) points at `tests/conftest.py`, which only
+  registers the plugin; the hook and `running_virtual_loop()` live in `tests/support/virtual_time.py`.
+
+## Next step
+
+Block 70, the rule and the ban; then the closing block (80) with the holistic review. The operator reads the stack and
+merges it with `gh stack merge --rebase`, the lead first rebasing it onto `main` if it moved. The lot changes what the
+image ships without changing its behaviour; a release is the operator's decision, v5 planned after lots 5 to 7.
