@@ -211,35 +211,35 @@ def _real_watchdog(timeout: timedelta) -> FaulthandlerExitTimer:
     )
 
 
+async def _freezing_the_loop() -> None:
+    with _real_watchdog(_TIMEOUT).exit_if_the_loop_freezes():
+        threading.Event().wait(10 * _TIMEOUT.total_seconds())
+
+
 def freeze_the_loop() -> None:
     """Arms the watchdog, then holds the loop for 10 timeouts on an event never set."""
+    asyncio.run(_freezing_the_loop())
 
-    async def frozen() -> None:
-        with _real_watchdog(_TIMEOUT).exit_if_the_loop_freezes():
-            threading.Event().wait(10 * _TIMEOUT.total_seconds())
 
-    asyncio.run(frozen())
+async def _turning_the_loop() -> None:
+    with _real_watchdog(_TURNING_TIMEOUT).exit_if_the_loop_freezes():
+        await AsyncioMonotonicClock().sleep(2 * _TURNING_TIMEOUT)
 
 
 def turn_the_loop_past_the_timeout() -> None:
     """Arms the watchdog, then sleeps on the loop for 2 timeouts."""
+    asyncio.run(_turning_the_loop())
 
-    async def turning() -> None:
-        with _real_watchdog(_TURNING_TIMEOUT).exit_if_the_loop_freezes():
-            await AsyncioMonotonicClock().sleep(2 * _TURNING_TIMEOUT)
 
-    asyncio.run(turning())
+async def _freezing_the_loop_once_disarmed() -> None:
+    with _real_watchdog(_TIMEOUT).exit_if_the_loop_freezes():
+        pass
+    threading.Event().wait(2 * _TIMEOUT.total_seconds())
 
 
 def freeze_the_loop_once_disarmed() -> None:
     """Arms then disarms the watchdog, then holds the loop for 2 timeouts."""
-
-    async def disarmed() -> None:
-        with _real_watchdog(_TIMEOUT).exit_if_the_loop_freezes():
-            pass
-        threading.Event().wait(2 * _TIMEOUT.total_seconds())
-
-    asyncio.run(disarmed())
+    asyncio.run(_freezing_the_loop_once_disarmed())
 
 
 def test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack() -> None:
@@ -250,7 +250,7 @@ def test_a_frozen_loop_exits_1_past_the_timeout_with_every_thread_s_stack() -> N
         r"Timeout \(0:00:00\.500000\)!\nThread 0x[0-9a-f]+ \(most recent call first\):\n",
         child.stderr,
     ), child.stderr
-    assert " in frozen\n" in child.stderr
+    assert " in _freezing_the_loop\n" in child.stderr
 
 
 def test_a_loop_turning_past_the_timeout_runs_on() -> None:

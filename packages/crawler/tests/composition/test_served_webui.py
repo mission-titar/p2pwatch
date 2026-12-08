@@ -141,13 +141,14 @@ async def test_a_webui_on_a_port_held_elsewhere_is_served_then_relaunched_withou
     assert _webui_threads() == []
 
 
+async def _serve_then_stop(threads: _Threads) -> None:
+    async with serve_webui(threads.build):
+        pass
+
+
 @pytest.mark.asyncio
 async def test_a_start_cut_while_its_thread_binds_stops_that_thread(threads: _Threads) -> None:
-    async def serve() -> None:
-        async with serve_webui(threads.build):
-            pass
-
-    serving = asyncio.create_task(serve())
+    serving = asyncio.create_task(_serve_then_stop(threads))
     await asyncio.sleep(0)  # noqa: TID251  # the thread starts, the start waits for its bind
 
     serving.cancel()

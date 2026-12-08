@@ -103,20 +103,27 @@ def _polled_until(api: FakeAmuleApi, *, search_id: int) -> float:
     )
 
 
+async def _searching_for_an_hour(
+    client: AmuleApiClient, *, keyword: Keyword, channel: Channel
+) -> None:
+    """Searches ``keyword`` on ``channel`` again as soon as it returns, for an hour."""
+    loop = asyncio.get_running_loop()
+    while loop.time() < _HOUR:
+        await client.search(keyword, channel=channel, budget_seconds=_BUDGET)
+        await asyncio.sleep(0)  # noqa: TID251
+
+
 async def _search_for(
     api: FakeAmuleApi, *, keywords: list[Keyword], channels: list[Channel]
 ) -> None:
     """One task per (channel, keyword), each searching again as soon as it returns, for an hour."""
-    loop = asyncio.get_running_loop()
     async with _connected(api) as client:
-
-        async def task(keyword: Keyword, *, channel: Channel) -> None:
-            while loop.time() < _HOUR:
-                await client.search(keyword, channel=channel, budget_seconds=_BUDGET)
-                await asyncio.sleep(0)  # noqa: TID251
-
         await asyncio.gather(
-            *(task(keyword, channel=channel) for keyword in keywords for channel in channels)
+            *(
+                _searching_for_an_hour(client, keyword=keyword, channel=channel)
+                for keyword in keywords
+                for channel in channels
+            )
         )
 
 

@@ -528,20 +528,23 @@ def test_the_backoff_is_saved_at_each_change(searches: _Searches) -> None:
     assert searches.state.read_backoff_states() == {}
 
 
+async def _ticking_for_a_hundred_searches(
+    searches: _Searches, *, client: FakeNeverSuspendingSearchClient
+) -> None:
+    searching = asyncio.ensure_future(searches.searching(client, keywords=["keroro"]))
+    while not searching.done():
+        client.ticks += 1
+        if client.calls >= 100:
+            searching.cancel()
+        await asyncio.sleep(0)  # noqa: TID251
+    with suppress(asyncio.CancelledError):
+        await searching
+
+
 def test_a_search_that_never_suspends_does_not_starve_the_loop(searches: _Searches) -> None:
     client = FakeNeverSuspendingSearchClient()
 
-    async def main() -> None:
-        searching = asyncio.ensure_future(searches.searching(client, keywords=["keroro"]))
-        while not searching.done():
-            client.ticks += 1
-            if client.calls >= 100:
-                searching.cancel()
-            await asyncio.sleep(0)  # noqa: TID251
-        with suppress(asyncio.CancelledError):
-            await searching
-
-    searches.loop.run_until_complete(main())
+    searches.loop.run_until_complete(_ticking_for_a_hundred_searches(searches, client=client))
     assert client.calls >= 100
 
 
