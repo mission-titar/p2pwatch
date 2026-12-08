@@ -288,7 +288,7 @@ class IntervalSelectorDisplay:
 @dataclass(kw_only=True, frozen=True)
 class FilterBarDisplay:
     """The /files filter bar: the search form + the tier facet. Passed as a 0-or-1-element tuple
-    so ``handle_target`` can reuse ``files.html`` with an empty bar (like ``summaries``)."""
+    so ``WebuiPages.target`` can reuse ``files.html`` with an empty bar (like ``summaries``)."""
 
     searchbar: SearchBarDisplay
     facets: tuple[TierFacetDisplay, ...]

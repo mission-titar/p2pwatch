@@ -1744,7 +1744,7 @@ async def test_files_nonobvious_columns_have_header_tooltips() -> None:
 
 @pytest.mark.asyncio
 async def test_target_page_resolves_title_via_segment_mapping() -> None:
-    """/targets/{id} shares _catalog_entry_displays with /files: confirm handle_target ALSO
+    """/targets/{id} shares _catalog_entry_displays with /files: confirm WebuiPages.target ALSO
     threads the segment_by_id mapping (both call sites, per the brief)."""
     text, _ = await _files_page(
         "/targets/062A", file_listing=_one_file(_decision(TargetId("062A"), tier="download"))

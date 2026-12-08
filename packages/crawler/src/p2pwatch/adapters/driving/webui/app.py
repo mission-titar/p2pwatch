@@ -1,17 +1,18 @@
 """Starlette application factory (webui spec, Task 11).
 
-``build_app`` receives the pages' driving ports and registers every route. The handlers are
-closures capturing the dependencies: no ``app.state``.
+``build_app`` builds ``WebuiPages`` over the pages' driving ports and routes each path to one of
+its methods: no ``app.state``.
 """
 
 import csv
 import io
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol, assert_never
+from typing import Any, assert_never
 from urllib.parse import parse_qs, urlencode
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
@@ -124,12 +125,9 @@ _NAV_DESTINATIONS: tuple[tuple[str, str], ...] = (
 )
 
 
-class ContextProcessor(Protocol):
-    def __call__(self, request: Request, /) -> dict[str, Any]: ...
-
-
-def _make_nav_context(amule_url: str) -> ContextProcessor:
-    """Build the context processor that gives EVERY TemplateResponse its ``nav_items`` (no
+@dataclass(frozen=True, kw_only=True)
+class _NavContext:
+    """The context processor that gives EVERY TemplateResponse its ``nav_items`` (no
     handler has to pass them). The entry whose path matches the request exactly loses its link,
     which base.html then renders as the bold current page: that is what replaces the per-page
     ``<h1>``.
@@ -141,7 +139,9 @@ def _make_nav_context(amule_url: str) -> ContextProcessor:
     is operator-configured: p2pwatch cannot know how it is reachable from the browser.
     """
 
-    def nav_context(request: Request) -> dict[str, Any]:
+    amule_url: str
+
+    def __call__(self, request: Request, /) -> dict[str, Any]:
         current = request.url.path
         return {
             "nav_items": (
@@ -149,11 +149,9 @@ def _make_nav_context(amule_url: str) -> ContextProcessor:
                     NavItemDisplay(label=label, link=() if path == current else (path,))
                     for path, label in _NAV_DESTINATIONS
                 ),
-                NavItemDisplay(label="aMule", link=(amule_url,)),
+                NavItemDisplay(label="aMule", link=(self.amule_url,)),
             )
         }
-
-    return nav_context
 
 
 def _resolve_target_display(
@@ -185,7 +183,7 @@ def _catalog_entry_displays(
     """Convert catalog entries into ``CatalogEntryDisplay`` view-models: one row per file, the
     file's (usually two) segment decisions surfaced as one ``DecisionCellDisplay`` each in
     ``decisions_display`` while ``tier_display`` still aggregates (shared tier, or per-target
-    joined with ``" · "``). Shared by ``handle_files`` and ``handle_target``."""
+    joined with ``" · "``). Shared by ``WebuiPages.files`` and ``WebuiPages.target``."""
     rows = []
     for catalog_entry in catalog_entries:
         if catalog_entry.decisions:
@@ -283,16 +281,17 @@ def _page_param(page: int) -> dict[str, str]:
     return {"page": str(page)} if page > 1 else {}
 
 
+def _interval_url(shown: Interval, *, path: str, kept_params: dict[str, str]) -> str:
+    """The page at ``path`` showing ``shown``, its other params ``kept_params``."""
+    ends = {"from": utc_timestamp(shown.since), "to": utc_timestamp(shown.until)}
+    return f"{path}?{urlencode({**kept_params, **ends})}"
+
+
 def _interval_selector(
     interval: Interval, *, now: datetime, path: str, kept_params: dict[str, str]
 ) -> IntervalSelectorDisplay:
     """The selector of the page at ``path``, whose other params are ``kept_params`` (D6): the
     presets end ``now``, and Next is offered until the interval reaches it."""
-
-    def url(shown: Interval) -> str:
-        ends = {"from": utc_timestamp(shown.since), "to": utc_timestamp(shown.until)}
-        return f"{path}?{urlencode({**kept_params, **ends})}"
-
     return IntervalSelectorDisplay(
         hidden=tuple(
             HiddenInputDisplay(name=name, value=value) for name, value in kept_params.items()
@@ -300,13 +299,20 @@ def _interval_selector(
         shown=f"{utc_timestamp(interval.since)} to {utc_timestamp(interval.until)}",
         notices=(_CLAMPED_NOTICE,) if interval.clamped else (),
         presets=tuple(
-            IntervalLinkDisplay(label=label, url=url(interval_ending(now, span=span)))
+            IntervalLinkDisplay(
+                label=label,
+                url=_interval_url(
+                    interval_ending(now, span=span), path=path, kept_params=kept_params
+                ),
+            )
             for label, span in _INTERVAL_PRESETS
         ),
         from_value=input_timestamp(interval.since),
         to_value=input_timestamp(interval.until),
-        previous_url=url(interval.shifted(-1)),
-        next_urls=() if interval.until >= now else (url(interval.shifted(1)),),
+        previous_url=_interval_url(interval.shifted(-1), path=path, kept_params=kept_params),
+        next_urls=()
+        if interval.until >= now
+        else (_interval_url(interval.shifted(1), path=path, kept_params=kept_params),),
     )
 
 
@@ -752,65 +758,47 @@ def _to_query_answer_display(query_answer: QueryAnswer, *, row_cap: int) -> Quer
     )
 
 
-def build_app(
-    *,
-    target_segments: tuple[TargetSegment, ...],
-    templates_directory: Path,
-    static_directory: Path,
-    shutdown_requester: ShutdownRequester,
-    reads: WebuiReads,
-    console_query_runner: ConsoleQueryRunner,
-    node_metric_lister: NodeMetricLister,
-    health_describer: HealthDescriber,
-    amule_url: str,
-) -> Starlette:
-    """Build and return the wired Starlette application.
+class WebuiPages:
+    """The webui's pages, one method each: ``/files`` is ``files``, reading the file lister of
+    ``reads``."""
 
-    ``target_segments`` arrive ALREADY PARSED from the caller, for their titles.
+    def __init__(
+        self,
+        *,
+        templates: Jinja2Templates,
+        segment_by_id: Mapping[TargetId, TargetSegment],
+        reads: WebuiReads,
+        console_query_runner: ConsoleQueryRunner,
+        node_metric_lister: NodeMetricLister,
+        health_describer: HealthDescriber,
+        shutdown_requester: ShutdownRequester,
+    ) -> None:
+        self._templates = templates
+        self._segment_by_id = segment_by_id
+        self._reads = reads
+        self._console_query_runner = console_query_runner
+        self._node_metric_lister = node_metric_lister
+        self._health_describer = health_describer
+        self._shutdown_requester = shutdown_requester
 
-    A POST to ``/controls/restart`` calls its use case, which returns at once; the webui
-    itself holds no write connection (spec §4/§10). ``reads`` serve the pages reading a
-    database, ``console_query_runner`` the console, ``node_metric_lister`` /metrics,
-    ``health_describer`` /health.
-
-    ``amule_url`` is the base the nav's aMule entry points at (design §9); the caller reads it
-    from ``webui.amule_url``."""
-
-    # No type checker reads templates: a name missing from the context raises, never prints "".
-    templates = Jinja2Templates(
-        env=Environment(
-            loader=FileSystemLoader(templates_directory),
-            autoescape=select_autoescape(),
-            undefined=StrictUndefined,
-        ),
-        context_processors=[_make_nav_context(amule_url)],
-    )
-
-    # Full segment by target_id (Task 3: seasonal locator + title resolution on /files)
-    _segment_by_id = {seg.target_id: seg for seg in target_segments}
-
-    # ------------------------------------------------------------------
-    # Handlers
-    # ------------------------------------------------------------------
-
-    async def handle_health(request: Request) -> JSONResponse:
+    async def health(self, request: Request) -> JSONResponse:
         # MicroProfile Health's body: a check per alert open, named by its first line, each DOWN.
         checks = [
             {"name": _open_alert_display(open_alert).message, "status": "DOWN"}
-            for open_alert in health_describer.describe_health().open_alerts
+            for open_alert in self._health_describer.describe_health().open_alerts
         ]
         return JSONResponse(
             {"status": "DOWN" if checks else "UP", "checks": checks},
             status_code=503 if checks else 200,
         )
 
-    async def handle_dashboard(request: Request) -> Response:
-        summary = reads.crawl_summarizer.summarize_crawl()
+    async def dashboard(self, request: Request) -> Response:
+        summary = self._reads.crawl_summarizer.summarize_crawl()
 
         coverage_rows = [
             TargetCoverageDisplay(
                 target_id=coverage.target_id,
-                title=_segment_by_id[coverage.target_id].title,
+                title=self._segment_by_id[coverage.target_id].title,
                 status=str(coverage.status),
                 best_tier_display=str(coverage.best_tier)
                 if coverage.best_tier is not None
@@ -822,7 +810,7 @@ def build_app(
 
         done = request.query_params.get("done")
         message = _CONTROL_MESSAGES.get(done) if done is not None else None
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "dashboard.html",
             {
@@ -834,7 +822,7 @@ def build_app(
             },
         )
 
-    async def handle_files(request: Request) -> Response:
+    async def files(self, request: Request) -> Response:
         # Filters: ``param.strip() or None`` (webui-security#0). A select with an empty option
         # sent ``?target_id=`` (empty string) that matched 0 results with no message.
         target_id_param = _normalize_target_id(request.query_params.get("target_id"))
@@ -846,7 +834,7 @@ def build_app(
         direction_param = _normalize_direction(request.query_params.get("direction"))
         page = _page_number(request.query_params.get("page"))
 
-        file_listing = reads.file_lister.list_files(
+        file_listing = self._reads.file_lister.list_files(
             target_id=target_id_param,
             tier=tier_param,
             search_text=search_text,
@@ -857,7 +845,7 @@ def build_app(
         )
 
         display_rows = _catalog_entry_displays(
-            file_listing.catalog_entries, segment_by_id=_segment_by_id
+            file_listing.catalog_entries, segment_by_id=self._segment_by_id
         )
         # Active, non-default params (page excluded). Every URL derives from these two ordered
         # dicts, so param order is deterministic. ``filter_params`` is what a re-sort keeps;
@@ -915,7 +903,7 @@ def build_app(
             base_path="/files",
             kept_params={**filter_params, **sort_params},
         )
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "files.html",
             {
@@ -928,13 +916,13 @@ def build_app(
             },
         )
 
-    async def handle_sources(request: Request) -> Response:
+    async def sources(self, request: Request) -> Response:
         search_text = _normalize_param(request.query_params.get("search"))
         page = _page_number(request.query_params.get("page"))
-        source_listing = reads.source_lister.list_sources(search_text=search_text, page=page)
+        source_listing = self._reads.source_lister.list_sources(search_text=search_text, page=page)
         count = source_listing.source_count
         kept_params = {} if search_text is None else {"search": search_text}
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "sources.html",
             {
@@ -954,12 +942,12 @@ def build_app(
             },
         )
 
-    async def handle_source(request: Request) -> Response:
+    async def source(self, request: Request) -> Response:
         source_id_hex: str = request.path_params["source_id_hex"]
         page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
-            reads.source_describer.describe_source(
+            self._reads.source_describer.describe_source(
                 SourceId(bytes.fromhex(source_id_hex)),
                 page=page,
                 requested_since=requested_since,
@@ -969,10 +957,10 @@ def build_app(
             else None
         )
         if description is None:
-            return templates.TemplateResponse(request, "404.html", {}, status_code=404)
+            return self._templates.TemplateResponse(request, "404.html", {}, status_code=404)
         source_history, path = description.source_history, f"/sources/{source_id_hex}"
         best_filename_by_file = source_history.best_filename_by_file
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "source_history.html",
             {
@@ -1002,14 +990,14 @@ def build_app(
             },
         )
 
-    async def handle_source_name(request: Request) -> Response:
+    async def source_name(self, request: Request) -> Response:
         source_name = request.query_params.get("source_name")
         page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
             None
             if source_name is None
-            else reads.source_name_describer.describe_source_name(
+            else self._reads.source_name_describer.describe_source_name(
                 source_name,
                 page=page,
                 requested_since=requested_since,
@@ -1017,12 +1005,12 @@ def build_app(
             )
         )
         if description is None:
-            return templates.TemplateResponse(request, "404.html", {}, status_code=404)
+            return self._templates.TemplateResponse(request, "404.html", {}, status_code=404)
         source_name_history = description.source_name_history
         best_filename_by_file = source_name_history.best_filename_by_file
         path = "/sources/name"
         source_name_params = {"source_name": source_name_history.source_name}
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "source_name.html",
             {
@@ -1049,12 +1037,12 @@ def build_app(
             },
         )
 
-    async def handle_file(request: Request) -> Response:
+    async def file(self, request: Request) -> Response:
         file_id_hex: str = request.path_params["file_id_hex"]
 
         requested_since, requested_until = _requested_ends(request)
         description = (
-            reads.file_describer.describe_file(
+            self._reads.file_describer.describe_file(
                 FileId(bytes.fromhex(file_id_hex)),
                 requested_since=requested_since,
                 requested_until=requested_until,
@@ -1064,7 +1052,7 @@ def build_app(
         )
 
         if description is None:
-            return templates.TemplateResponse(request, "404.html", {}, status_code=404)
+            return self._templates.TemplateResponse(request, "404.html", {}, status_code=404)
         file_history, explanation = description.file_history, description.explanation
 
         latest = file_history.latest_observation.reported_file
@@ -1123,7 +1111,7 @@ def build_app(
             explanation_notes=explanation_notes,
         )
 
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "file_history.html",
             {
@@ -1137,9 +1125,9 @@ def build_app(
             },
         )
 
-    async def handle_target(request: Request) -> Response:
+    async def target(self, request: Request) -> Response:
         target_id = TargetId(request.path_params["target_id"])
-        file_listing = reads.file_lister.list_files(
+        file_listing = self._reads.file_lister.list_files(
             target_id=target_id,
             tier=None,
             search_text=None,
@@ -1150,14 +1138,14 @@ def build_app(
         )
 
         display_rows = _catalog_entry_displays(
-            file_listing.catalog_entries, segment_by_id=_segment_by_id
+            file_listing.catalog_entries, segment_by_id=self._segment_by_id
         )
         # No pagination here (target view: we expect few). Empty nav.
         nav = PageNavDisplay(page=1, prev_urls=(), next_urls=())
         # files.html is shared with /files, whose matched/all summary line and filter bar are
         # meaningless on a target-scoped page: pass empty tuples so they render nothing. This
         # page is NOT a nav destination, though, so unlike /files it does carry a heading.
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "files.html",
             {
@@ -1170,10 +1158,10 @@ def build_app(
             },
         )
 
-    async def handle_node(request: Request) -> Response:
-        node_description = reads.node_describer.describe_node()
+    async def node(self, request: Request) -> Response:
+        node_description = self._reads.node_describer.describe_node()
         node_state = node_description.node_state
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "node.html",
             {
@@ -1191,8 +1179,8 @@ def build_app(
     # NO CSRF token: consistent with the no-auth, network-trust-boundary posture (spec §12).
     # ------------------------------------------------------------------
 
-    async def handle_restart(request: Request) -> Response:
-        shutdown_requester.request_shutdown()
+    async def restart(self, request: Request) -> Response:
+        self._shutdown_requester.request_shutdown()
         return RedirectResponse("/?done=restarted", status_code=303)
 
     # ------------------------------------------------------------------
@@ -1202,8 +1190,8 @@ def build_app(
     # NO CSRF token: consistent with the no-auth, network-trust-boundary posture (spec §12).
     # ------------------------------------------------------------------
 
-    async def handle_console(request: Request) -> Response:
-        return templates.TemplateResponse(
+    async def console(self, request: Request) -> Response:
+        return self._templates.TemplateResponse(
             request,
             "console.html",
             {
@@ -1214,12 +1202,12 @@ def build_app(
             },
         )
 
-    async def handle_console_run(request: Request) -> Response:
+    async def console_run(self, request: Request) -> Response:
         sql, db_key = await _read_console_form(request)
         db_options = _console_db_options(db_key)
         database = _console_database(db_key)
         if database is None:
-            return templates.TemplateResponse(
+            return self._templates.TemplateResponse(
                 request,
                 "console.html",
                 {
@@ -1230,11 +1218,11 @@ def build_app(
                 },
             )
         console_query_run = await run_in_threadpool(
-            console_query_runner.run_console_query, database, sql=sql
+            self._console_query_runner.run_console_query, database, sql=sql
         )
         query_answer = console_query_run.query_answer
         if isinstance(query_answer, QueryFailure):
-            return templates.TemplateResponse(
+            return self._templates.TemplateResponse(
                 request,
                 "console.html",
                 {
@@ -1244,7 +1232,7 @@ def build_app(
                     "errors": (query_answer.message,),
                 },
             )
-        return templates.TemplateResponse(
+        return self._templates.TemplateResponse(
             request,
             "console.html",
             {
@@ -1257,13 +1245,13 @@ def build_app(
             },
         )
 
-    async def handle_console_csv(request: Request) -> Response:
+    async def console_csv(self, request: Request) -> Response:
         sql, db_key = await _read_console_form(request)
         database = _console_database(db_key)
         if database is None:
             return Response(_CONSOLE_UNKNOWN_DB, status_code=400, media_type="text/plain")
         console_query_run = await run_in_threadpool(
-            console_query_runner.run_console_query, database, sql=sql
+            self._console_query_runner.run_console_query, database, sql=sql
         )
         query_answer = console_query_run.query_answer
         if isinstance(query_answer, QueryFailure):
@@ -1278,31 +1266,73 @@ def build_app(
             headers={"Content-Disposition": 'attachment; filename="query.csv"'},
         )
 
-    async def handle_metrics(request: Request) -> Response:
-        node_metric_listing = node_metric_lister.list_node_metrics()
+    async def metrics(self, request: Request) -> Response:
+        node_metric_listing = self._node_metric_lister.list_node_metrics()
         return Response(prometheus_text(node_metric_listing), media_type=PROMETHEUS_TEXT_MEDIA_TYPE)
 
-    # ------------------------------------------------------------------
-    # Application
-    # ------------------------------------------------------------------
+
+def build_app(
+    *,
+    target_segments: tuple[TargetSegment, ...],
+    templates_directory: Path,
+    static_directory: Path,
+    shutdown_requester: ShutdownRequester,
+    reads: WebuiReads,
+    console_query_runner: ConsoleQueryRunner,
+    node_metric_lister: NodeMetricLister,
+    health_describer: HealthDescriber,
+    amule_url: str,
+) -> Starlette:
+    """Build and return the wired Starlette application.
+
+    ``target_segments`` arrive ALREADY PARSED from the caller, for their titles.
+
+    A POST to ``/controls/restart`` calls its use case, which returns at once; the webui
+    itself holds no write connection (spec §4/§10). ``reads`` serve the pages reading a
+    database, ``console_query_runner`` the console, ``node_metric_lister`` /metrics,
+    ``health_describer`` /health.
+
+    ``amule_url`` is the base the nav's aMule entry points at (design §9); the caller reads it
+    from ``webui.amule_url``."""
+
+    # No type checker reads templates: a name missing from the context raises, never prints "".
+    templates = Jinja2Templates(
+        env=Environment(
+            loader=FileSystemLoader(templates_directory),
+            autoescape=select_autoescape(),
+            undefined=StrictUndefined,
+        ),
+        context_processors=[_NavContext(amule_url=amule_url)],
+    )
+
+    pages = WebuiPages(
+        templates=templates,
+        # Full segment by target_id (Task 3: seasonal locator + title resolution on /files)
+        segment_by_id={seg.target_id: seg for seg in target_segments},
+        reads=reads,
+        console_query_runner=console_query_runner,
+        node_metric_lister=node_metric_lister,
+        health_describer=health_describer,
+        shutdown_requester=shutdown_requester,
+    )
 
     return Starlette(
         routes=[
-            Route("/health", handle_health),
-            Route("/metrics", handle_metrics),
-            Route("/", handle_dashboard),
-            Route("/files", handle_files),
-            Route("/files/{file_id_hex}", handle_file),
-            Route("/sources", handle_sources),
+            Route("/health", pages.health),
+            Route("/metrics", pages.metrics),
+            Route("/", pages.dashboard),
+            Route("/files", pages.files),
+            Route("/files/{file_id_hex}", pages.file),
+            Route("/sources", pages.sources),
             # Before ``/sources/{source_id_hex}``, which would otherwise take ``name`` (D13).
-            Route("/sources/name", handle_source_name),
-            Route("/sources/{source_id_hex}", handle_source),
-            Route("/targets/{target_id}", handle_target),
-            Route("/node", handle_node),
-            Route("/controls/restart", handle_restart, methods=["POST"]),
-            Route("/console", handle_console),
-            Route("/console", handle_console_run, methods=["POST"]),
-            Route("/console.csv", handle_console_csv, methods=["POST"]),
+            Route("/sources/name", pages.source_name),
+            Route("/sources/{source_id_hex}", pages.source),
+            Route("/targets/{target_id}", pages.target),
+            Route("/node", pages.node),
+            Route("/controls/restart", pages.restart, methods=["POST"]),
+            Route("/console", pages.console),
+            Route("/console", pages.console_run, methods=["POST"]),
+            Route("/console.csv", pages.console_csv, methods=["POST"]),
             Mount("/static", StaticFiles(directory=static_directory)),
         ],
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=_add_security_headers)],
