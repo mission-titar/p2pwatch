@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=9.2.0", "pytest-cov>=5", "pytest-asyncio>=1.2", "sqlfluff>=4.5.0"]
+dev = ["pytest>=9.2.0", "pytest-cov>=5", "pytest-asyncio>=1.4", "sqlfluff>=4.5.0"]
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
@@ -55,6 +55,7 @@ markers = [
     "orchestration_integration: real crawl loop against a real amuled provided by the caller (P2PWATCH_TEST_API_HOST, see docs/contributing/testing.md); deselected by default, dedicated run: cd packages/crawler && uv run pytest -m orchestration_integration --no-cov",
     "download_integration: start plus downloads read against a real amuled provided by the caller (P2PWATCH_TEST_API_HOST, see docs/contributing/testing.md); deselected by default, dedicated run: cd packages/crawler && uv run pytest -m download_integration --no-cov",
     "compose_integration: e2e smoke of the assembled docker compose stack (no VPN), Docker and compose required; deselected by default, dedicated run: cd packages/crawler && uv run pytest -m compose_integration --no-cov",
+    "virtual_time: runs the test on a VirtualLoop, which it reads with running_virtual_loop() (tests/conftest.py)",
 ]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
@@ -135,6 +136,7 @@ exclude_also = ["if TYPE_CHECKING:"]
 "tests/support/domain/test_observation.py" = "a helper of tests/support"
 "tests/support/domain/test_source.py" = "a helper of tests/support"
 "tests/support/test_draws.py" = "a helper of tests/support"
+"tests/support/test_virtual_time.py" = "a helper of tests/support and its pytest hook"
 "tests/test_contract_subclasses.py" = "every package's contracts: each implementation of a contracted port runs its contract"
 "tests/test_fake_files.py" = "every package's tests/fakes: one double per file, in the ring of what it replaces"
 "tests/test_port_files.py" = "every hexagon's port files: one port per file"

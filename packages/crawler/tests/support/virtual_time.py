@@ -3,8 +3,9 @@ instead of sleeping, so concurrent tasks share one simulated time."""
 
 import asyncio
 import selectors
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
+from typing import Protocol
 
 import pytest
 
@@ -44,3 +45,30 @@ def virtual_loop() -> Iterator[VirtualLoop]:
     loop = VirtualLoop()
     yield loop
     loop.close()
+
+
+class _LoopFactory(Protocol):
+    def __call__(self) -> asyncio.AbstractEventLoop: ...
+
+
+def pytest_asyncio_loop_factories(item: pytest.Function) -> Mapping[str, _LoopFactory]:
+    """A test marked ``virtual_time`` runs on a ``VirtualLoop``, any other on asyncio's own; the
+    ``virtual_loop`` fixture would build a second loop, which the test's code would not run on."""
+    if item.get_closest_marker("virtual_time") is None:
+        return {"default": asyncio.new_event_loop}
+    if "virtual_loop" in item.fixturenames:
+        pytest.fail(
+            f"{item.nodeid} requests virtual_loop: a test marked virtual_time reads its loop with "
+            "running_virtual_loop()",
+            pytrace=False,
+        )
+    return {"virtual": VirtualLoop}
+
+
+def running_virtual_loop() -> VirtualLoop:
+    """The test's running loop, virtual once the test is marked ``virtual_time``."""
+    loop = asyncio.get_running_loop()
+    if not isinstance(loop, VirtualLoop):
+        msg = "the test runs on asyncio's own loop: mark it virtual_time"
+        raise RuntimeError(msg)
+    return loop
