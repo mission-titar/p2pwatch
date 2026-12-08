@@ -1,0 +1,39 @@
+id: no-nested-definition
+valid:
+  - |
+    def report(path: Path) -> None:
+        print(path)
+  - |
+    class Beat:
+        def __call__(self) -> None: ...
+  - |
+    class Beat:
+        @property
+        def period(self) -> float: ...
+  - |
+    def sorted_by_name(sources: list[Source]) -> list[Source]:
+        return sorted(sources, key=lambda source: source.name)
+invalid:
+  - |
+    def build_app() -> Starlette:
+        def health(request: Request) -> Response: ...
+  - |
+    def test_pacing() -> None:
+        async def search() -> None: ...
+  - |
+    async def test_pacing() -> None:
+        def search() -> None: ...
+  - |
+    class Timer:
+        def arm(self) -> None:
+            def beat() -> None: ...
+  - |
+    def build_app() -> Starlette:
+        @asynccontextmanager
+        async def lifespan(app: Starlette) -> AsyncIterator[None]: ...
+  - |
+    def serve(fake: FakeServer) -> None:
+        class Handler(BaseHTTPRequestHandler): ...
+  - |
+    class FakeServer:
+        class Handler(BaseHTTPRequestHandler): ...
