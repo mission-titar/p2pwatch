@@ -28,7 +28,9 @@ nested definition and a `functools.partial`.
   Block 10.
 - **D3. A callback that reads values of the code handing it over becomes a callable object carrying them; one that
   reads only its object's state, a method; one that reads nothing, a module function.** *The type checker then checks
-  the callback's signature against the one its receiver expects.* Blocks 10 to 40, 60.
+  the callback's signature against the one its receiver expects.* Blocks 10 to 40, 60. (Corrected: and no object
+  reads another class's private member, the operator's rule of 2026-12-08: what one needs, its owner hands it, as the
+  exit timer hands its beat a bound method and each fake its HTTP server what the handlers read. Blocks 20, 40, 80.)
 - **D4. `functools.partial` is banned.** *Neither mypy nor pyrefly sees a partial missing an argument, so a callback
   built by one is checked only when a test calls it.* Blocks 20, 30, 70.
 - **D5. The `Ticker` port keeps its callback.** *The thread running a long SQLite operation is blocked in it and cannot
@@ -194,7 +196,9 @@ from the files each row touches at `74b4b35c`.
   context, given to `AfterValidator`.
 - `faulthandler_exit_timer.py`: `beat` becomes a callable dataclass, not frozen, built at each entry of
   `exit_if_the_loop_freezes` with the loop and the timer, rescheduling itself through `loop.call_later` and keeping
-  the next beat's handle, which the context manager cancels at its exit.
+  the next beat's handle, which the context manager cancels at its exit. (Corrected: `_Beat` holds the loop, the
+  beat's period and `push_back`, the timer's bound method `_push_back` typed by a `_PushBack` Protocol, not the
+  timer, whose private method it would then call (D3); the handle is a `field(init=False)` its first call sets.)
 - `persistence_sqlite/sqlite_database_connector.py`, both `report_running`, and `sqlite_pre_migration_copier.py`,
   `report_written` and `report_elapsed`: callable dataclasses, the `Ticker`'s `Tick` (D5).
 - `persistence_sqlite/sqlite_sql_executor.py`: `_progress` becomes a callable dataclass, not frozen, holding the clock,
@@ -228,7 +232,9 @@ from the files each row touches at `74b4b35c`.
 ### Block 40, the fake HTTP servers
 
 - `FakeAmuleApiServer`, `FakeGluetunControlServer`, `FakeGithubServer`, `FakeHealthEndpointServer`: a module-level
-  `ThreadingHTTPServer` subclass holding the fake, `__init__(self, server_address, *, fake)`, and a module-level
+  `ThreadingHTTPServer` subclass holding the fake, `__init__(self, server_address, *, fake)` (Corrected: and what the
+  handler reads of the fake's private members, handed by the fake, block 80: `released`, and amuleapi's `login` and
+  `preferences` routes; D3), and a module-level
   handler class reading it from `self.server`, which it annotates with that subclass: the standard library's idiom,
   with no factory and no new `# noqa`. (Corrected: and `tests/test_fake_files.py`, whose inventory of doubles now
   leaves out a class whose name starts with `_`, the servers and handlers counting as doubles otherwise: the
