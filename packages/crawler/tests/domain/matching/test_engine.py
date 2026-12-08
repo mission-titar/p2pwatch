@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from p2pwatch.adapters.driven.config.matcher_config_schema import matcher_config_from_document
-from p2pwatch.domain.matching.config import MatcherConfig
+from p2pwatch.domain.matching.config import MatcherConfig, RegexDefinition
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import (
     Explanation,
@@ -14,6 +14,7 @@ from p2pwatch.domain.matching.engine import (
     _first_matching_rule,
 )
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.matching.interpolation import InterpolationError
 from p2pwatch.domain.matching.models import FileCandidate, TargetSegment
 from p2pwatch.domain.matching.resolver import MatcherResolver, ResolvedTarget
 
@@ -269,13 +270,12 @@ def test_evaluate_accepts_filename_at_or_below_max_length() -> None:
 
 
 def test_engine_resolves_each_target_once_at_construction() -> None:
-    # Pre-resolution happens at construction: evaluate_file does not rebuild a tree.
-    config = matcher_config_from_document(_CANONICAL_RAW, file_path=_MATCHER_FILE)
-    engine = MatchingEngine(
-        config, targets=(_TARGET_62A, _TARGET_62B), max_filename_length=_MAX_FILENAME_LENGTH
-    )
-    assert engine.target(_TARGET_62A.target_id) is _TARGET_62A
-    assert engine.target(_TARGET_62B.target_id) is _TARGET_62B
+    # A pattern no target fills, which validation would refuse, fails each target's resolution.
+    config = MatcherConfig(tokens={"unfilled": RegexDefinition(pattern="{bogus}")})
+    with pytest.raises(InterpolationError, match="bogus"):
+        MatchingEngine(config, targets=(_TARGET_62A,), max_filename_length=_MAX_FILENAME_LENGTH)
+    engine = MatchingEngine(config, targets=(), max_filename_length=_MAX_FILENAME_LENGTH)
+    assert engine.target(_TARGET_62A.target_id) is None
 
 
 def test_evaluate_explanation_lists_coverage_value_even_below_threshold() -> None:
