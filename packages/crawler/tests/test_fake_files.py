@@ -57,7 +57,10 @@ def _doubles_by_file() -> dict[Path, list[ClassDefinition]]:
         file: [
             definition
             for definition in class_definitions(file)
-            if not _is_record(definition) and not _is_callback_protocol(class_def(definition))
+            # A class private to its file, such as a fake's HTTP server, is part of its double.
+            if not definition.name.startswith("_")
+            and not _is_record(definition)
+            and not _is_callback_protocol(class_def(definition))
         ]
         for file in fakes_files
     }

@@ -14,25 +14,7 @@ class FakeHealthEndpointServer:
         self.is_holding = False
         self.request_lines: list[str] = []
         self._released = Event()
-        fake_server = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                fake_server.request_lines.append(self.requestline)
-                if fake_server.is_holding:
-                    fake_server._released.wait()
-                    return
-                if fake_server.raw_reply is not None:
-                    self.wfile.write(fake_server.raw_reply)
-                    return
-                self.send_response(fake_server.status)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-
-            def log_message(self, format: str, *args: Any) -> None:
-                """Silent: the requests are recorded instead."""
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = _HealthEndpointHttpServer(("127.0.0.1", 0), fake=self)
         self.port: int = self._server.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}/health"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -48,3 +30,33 @@ class FakeHealthEndpointServer:
         self._server.shutdown()
         self._thread.join()
         self._server.server_close()
+
+
+class _HealthEndpointHttpServer(ThreadingHTTPServer):
+    """Serves ``fake``, which each of its requests reads."""
+
+    def __init__(self, server_address: tuple[str, int], *, fake: FakeHealthEndpointServer) -> None:
+        super().__init__(server_address, _HealthEndpointRequestHandler)
+        self.fake = fake
+
+
+class _HealthEndpointRequestHandler(BaseHTTPRequestHandler):
+    """Answers each GET from its server's fake."""
+
+    server: _HealthEndpointHttpServer
+
+    def do_GET(self) -> None:
+        fake = self.server.fake
+        fake.request_lines.append(self.requestline)
+        if fake.is_holding:
+            fake._released.wait()
+            return
+        if fake.raw_reply is not None:
+            self.wfile.write(fake.raw_reply)
+            return
+        self.send_response(fake.status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Silent: the requests are recorded instead."""

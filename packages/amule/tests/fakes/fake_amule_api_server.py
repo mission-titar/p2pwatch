@@ -40,44 +40,7 @@ class FakeAmuleApiServer:
         self.is_holding = False
         self.requests: list[ApiRequest] = []
         self._released = Event()
-        fake_server = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                if self.path == "/api/v1/preferences":
-                    self._answer(fake_server._preferences)
-                    return
-                self._answer(lambda request: (fake_server.health_status, fake_server.health_body))
-
-            def do_POST(self) -> None:
-                self._answer(fake_server._login)
-
-            def do_PATCH(self) -> None:
-                self._answer(fake_server._preferences)
-
-            def _answer(self, route: Route) -> None:
-                request = ApiRequest(
-                    line=self.requestline,
-                    authorization=self.headers.get("Authorization"),
-                    body=self.rfile.read(int(self.headers.get("Content-Length", 0))),
-                )
-                fake_server.requests.append(request)
-                if fake_server.is_holding:
-                    fake_server._released.wait()
-                    return
-                if fake_server.raw_reply is not None:
-                    self.wfile.write(fake_server.raw_reply)
-                    return
-                status, body = route(request)
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, format: str, *args: Any) -> None:
-                """Silent: the requests are recorded instead."""
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = _AmuleApiHttpServer(("127.0.0.1", 0), fake=self)
         host, bound_port = self._server.server_address[:2]
         self.api_url = f"http://{host!s}:{bound_port}"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -109,3 +72,53 @@ class FakeAmuleApiServer:
         self._server.shutdown()
         self._thread.join()
         self._server.server_close()
+
+
+class _AmuleApiHttpServer(ThreadingHTTPServer):
+    """Serves ``fake``, which each of its requests reads."""
+
+    def __init__(self, server_address: tuple[str, int], *, fake: FakeAmuleApiServer) -> None:
+        super().__init__(server_address, _AmuleApiRequestHandler)
+        self.fake = fake
+
+
+class _AmuleApiRequestHandler(BaseHTTPRequestHandler):
+    """Answers each request from its server's fake."""
+
+    server: _AmuleApiHttpServer
+
+    def do_GET(self) -> None:
+        fake = self.server.fake
+        if self.path == "/api/v1/preferences":
+            self._answer(fake._preferences)
+            return
+        self._answer(lambda request: (fake.health_status, fake.health_body))
+
+    def do_POST(self) -> None:
+        self._answer(self.server.fake._login)
+
+    def do_PATCH(self) -> None:
+        self._answer(self.server.fake._preferences)
+
+    def _answer(self, route: Route) -> None:
+        fake = self.server.fake
+        request = ApiRequest(
+            line=self.requestline,
+            authorization=self.headers.get("Authorization"),
+            body=self.rfile.read(int(self.headers.get("Content-Length", 0))),
+        )
+        fake.requests.append(request)
+        if fake.is_holding:
+            fake._released.wait()
+            return
+        if fake.raw_reply is not None:
+            self.wfile.write(fake.raw_reply)
+            return
+        status, body = route(request)
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Silent: the requests are recorded instead."""
