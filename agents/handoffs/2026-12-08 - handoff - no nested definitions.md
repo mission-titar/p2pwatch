@@ -23,6 +23,7 @@ decisions D1 to D6, shipping `BACKLOG.md`'s "No nested function" (Technical impr
   Protocol or library signature its receiver expects; a value it reassigns (a flag, a count) an attribute of a
   non-frozen one, never a one-element list, block 80 converting the last two (F2). One plain class with no field,
   `_ReleaseWatchedFunction`, `partial(int)`'s replacement, whose identity is what `weakref.finalize` watches (F13).
+  No object reads another class's private member, the operator's rule (F1): its owner hands it what it needs.
   Production (block 20): `_KeyRefusal`, `_Beat`, `_MigrationsProgress`, `_ReclaimProgress`,
   `_CopyProgress`, `_ComparisonProgress`, `_QueryBudget`, `_Recorded`, `_TickingUntilEnded`, `_PlaceholderReplacer`;
   module functions `_fired`, `_fold_stored`, `_dump_traceback_to_stderr_later`.
@@ -31,8 +32,10 @@ decisions D1 to D6, shipping `BACKLOG.md`'s "No nested function" (Technical impr
   `functools.partial` and `functools.partialmethod` (block 70), "Write a callable object carrying its values: no type
   checker sees a partial missing an argument."
 - **The four fake HTTP servers' handlers are module-level classes** (block 40): a `ThreadingHTTPServer` subclass
-  holding the fake, a handler reading it from `self.server`, annotated with that subclass. `test_fake_files.py` leaves
-  out a class whose name starts with `_`, a double being what other test modules import.
+  holding the fake, a handler reading it from `self.server`, annotated with that subclass; the fake hands its server
+  what the handlers read of its private members, `released` and amuleapi's `login` and `preferences` routes (block
+  80). `test_fake_files.py` leaves out a class whose name starts with `_`, a double being what other test modules
+  import.
 - **33 tests of a timing on the virtual loop are the coroutine they ran** (D6, block 50): marked `virtual_time` and
   `asyncio`, run on a `VirtualLoop` by the `pytest_asyncio_loop_factories` hook, which lives in
   `tests/support/virtual_time.py` (a plugin through the conftest's `pytest_plugins`); they read their loop with
@@ -95,7 +98,8 @@ The spec's section 6 (the operator's choices, 2026-12-08):
     `refusing()` keeps its signature; `_StopAfterTheLastRound` takes `between_rounds` when built.
   - **40**: `test_fake_files.py`'s `_doubles_by_file` leaves out a class whose name starts with `_` (the servers and
     handlers counted as doubles otherwise; a fifth file). The operator approved it (2026-12-08). The handlers read the
-    fake's private members (`_released`, `_login`, `_preferences`) as the nested classes did, within the same module.
+    fake's private members (`_released`, `_login`, `_preferences`) as the nested classes did, within the same module,
+    until block 80 (F1).
   - **50**: the hook lives in `tests/support/virtual_time.py`, not `tests/conftest.py` (appendix A, block 50: to mark):
     in the conftest it imported `VirtualLoop` before `pytest_plugins` registered the module, and pytest warned
     `PytestAssertRewriteWarning`; the conftest gains `"pytester"`. Three new tests in
@@ -123,7 +127,8 @@ The spec's section 6 (the operator's choices, 2026-12-08):
     `0 < written_bytes` keeps the check the unpacking made, with no new assertion. `test_posix_process.py`'s coroutine
     takes D3's form, as `_Crawling` did, so no exemption is needed. `_signal_twice`'s `steps` stays a list: the steps
     the coroutine reached, a collection it adds to. The rule's message adds "marked virtual_time if it ran on the
-    virtual loop" (F4).
+    virtual loop" (F4). Each fake HTTP server's `__init__` takes `released`, amuleapi's also `login` and
+    `preferences` typed by the file's `Route` Protocol, the fake handing its own (F1).
 
 ## The holistic review's findings, and their exits
 
@@ -132,14 +137,14 @@ at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
 
 | # | Finding | Exit |
 |---|---|---|
-| F1 | Blocks 20 and 40 contradict each other on reading another class's private member: `_Beat` takes the timer's bound `_push_back` through a `_PushBack` Protocol, while block 40's handlers read their fake's `_released`, `_login`, `_preferences` | waiting on the operator's choice between the review's two ways |
+| F1 | Blocks 20 and 40 contradict each other on reading another class's private member: `_Beat` takes the timer's bound `_push_back` through a `_PushBack` Protocol, while block 40's handlers read their fake's `_released`, `_login`, `_preferences` | fixed by the operator's choice, "never access another class's private member" (2026-12-08): block 20's rule kept, each fake hands its server `released`, amuleapi's also its `login` and `preferences` routes; D3's mark states the rule |
 | F2 | Two one-element lists left against D3: `_TickOncePartlyWritten.written`, `test_posix_process.py`'s `counts` | fixed: `_TickOncePartlyWritten` not frozen, `written_bytes: int = 0`; the coroutine the non-frozen `_SignalTwiceTheSecondInsideAStatement`, `count: int \| None = None`, its `__call__` the coroutine, which ends by `SystemExit` and so cannot return the count |
 | F3 | The draft's "For the closing block" list missed F13 to F17 | fixed: every mark made, the list giving way to this table |
 | F4 | Nothing told a contributor refused a nested coroutine to mark the test `virtual_time`; the `virtual_loop` fixture's docstring still offered `run_until_complete` | fixed: the fixture's docstring names it a harness's loop and points a coroutine test at the mark and `running_virtual_loop()`; the rule's message names the mark |
 | F5 | The `virtual_time` marker's description pointed at `tests/conftest.py` | fixed: `tests/support/virtual_time.py` |
 | F6 | Spec: `_NavContext` "still a `ContextProcessor`", the Protocol deleted | fixed: spec mark, appendix A block 10 |
 | F7 | Spec: appendix B's pathspec `'packages/*/tests'` matches nothing | fixed: spec mark, `'packages/*/tests/*'` |
-| F8 | Spec: `_Beat` holds "the loop and the timer" | spec mark, worded by F1's outcome |
+| F8 | Spec: `_Beat` holds "the loop and the timer" | fixed: spec mark, appendix A block 20, the timer's private method never called from `_Beat` |
 | F9 | Spec: the hook "in `tests/conftest.py`" | fixed: spec mark, appendix A block 50 |
 | F10 | Spec: "the same test ids", "each test file keeps its number of assertions" | fixed: spec marks, section 4 and appendix B (3229 to 3232, a 623rd file) |
 | F11 | Spec: the two files "request no `virtual_loop`" | fixed: spec mark, appendix B, the 33 request none, one sync test does |
@@ -163,7 +168,7 @@ at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
 | 50 | the hook handing every test asyncio's loop (`E assert False` / `isinstance(<_UnixSelectorEventLoop ...>, VirtualLoop)`); `running_virtual_loop()` unchecked (`E Failed: DID NOT RAISE RuntimeError`); a marked test requesting `virtual_loop` (pytester, `assert {'passed': 2,...rors': 0, ...} == {'passed': 0,...rors': 1, ...}`) | each against a stub |
 | 60 | none, no new behaviour | the three renamed stack assertions pass only if the child's dump prints the new name |
 | 70 | `ast-grep/tests/no-nested-definition-test.yml` before the rule: `Error: 1 test case(s) matched no rule.`, not an assertion; then against a stub rule matching nothing, `FAIL no-nested-definition  ....MMMMMMM`; each arm's need, a rule refusing anything inside a class (`.NN........`, the two methods) and one without the class-in-class arm (`..........M`) | the rule then `PASS no-nested-definition  ...........`; `ruff check` on a scratch file importing and calling `functools.partial` and naming `partialmethod`: `All checks passed!` before the ban, 3 `TID251` after; `ast-grep scan` on a scratch nested `def`: `error[no-nested-definition]`, exit 1 |
-| 80 | none, no new behaviour | the 68 tests of the two files and of `tests/support` green |
+| 80 | none, no new behaviour | the 68 tests of the two files and of `tests/support` green; with the fakes' servers, amule's 235, amule_bump's 82 and the crawler's fakes and command line 136 |
 
 ## Section 4's rows, where each is held
 
