@@ -17,6 +17,8 @@ An agent adds an entry only after the operator has agreed to it.
 - **No wait left unarmed in a session**: an agent waiting on a background task is woken by a mechanism (a hook, a watchdog of the lead), not by an instruction, which did not prevent it: lot 4c's block 120 waited 7 hours with nothing running. Pitfalls of `agents/handoffs/2026-11-28 - handoff - v5 lot 4c what the operator sees.md`.
 - **An inventory of the coined terms**: each term the project coined, kept where it is needed, removed elsewhere and
   kept from coming back, since they make the project harder to follow. Section 6 of `agents/specs/2026-12-07-composition-composers-and-connection-scopes.md`.
+- **The tests stepping the virtual loop through a harness become coroutines**, which pytest-asyncio runs on the virtual
+  loop, so that a test reads top to bottom and one way runs a test there. Section 6 of `agents/specs/2026-12-08-no-nested-definitions.md`.
 
 ## Must be done before the next release
 
