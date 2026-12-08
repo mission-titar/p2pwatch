@@ -16,7 +16,7 @@ refuse any nested definition.
 ## 2. What the operator will see
 
 Nothing: the same crawl, webui, config refusals, log lines and exit codes. A contributor sees the gate refuse a
-nested definition and a `functools.partial`.
+nested definition and a `functools.partial`. (Corrected: and a read of another class's private member, block 80.)
 
 ## 3. Decisions
 
@@ -30,7 +30,9 @@ nested definition and a `functools.partial`.
   reads only its object's state, a method; one that reads nothing, a module function.** *The type checker then checks
   the callback's signature against the one its receiver expects.* Blocks 10 to 40, 60. (Corrected: and no object
   reads another class's private member, the operator's rule of 2026-12-08: what one needs, its owner hands it, as the
-  exit timer hands its beat a bound method and each fake its HTTP server what the handlers read. Blocks 20, 40, 80.)
+  exit timer hands its beat a bound method and each fake its HTTP server what the handlers read. Blocks 20, 40, 80.
+  ruff's `SLF001` refuses one in the gate, the operator's decision of 2026-12-08: block 80 gives the 25 older reads of
+  the tests a public read, and a `# noqa: SLF001` with its reason where typeshed names a private class alone.)
 - **D4. `functools.partial` is banned.** *Neither mypy nor pyrefly sees a partial missing an argument, so a callback
   built by one is checked only when a test calls it.* Blocks 20, 30, 70.
 - **D5. The `Ticker` port keeps its callback.** *The thread running a long SQLite operation is blocked in it and cannot
