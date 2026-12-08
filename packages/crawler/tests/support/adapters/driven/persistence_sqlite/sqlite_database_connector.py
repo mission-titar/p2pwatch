@@ -3,7 +3,6 @@
 
 import sqlite3
 from contextlib import ExitStack
-from functools import partial
 from pathlib import Path
 from typing import Protocol
 from weakref import finalize
@@ -186,9 +185,16 @@ def _register_opening_on_release(
 ) -> None:
     """Registers a SQL function on ``connection`` whose release opens a reader of ``path`` into
     ``holders``, its scope entered on ``scopes``."""
-    function = partial(int)
+    function = _ReleaseWatchedFunction()
     finalize(function, _open_holder, path, holders=holders, scopes=scopes)
     connection.create_function("open_on_release", 0, function)
+
+
+class _ReleaseWatchedFunction:
+    """A SQL function no statement calls, built anew at each registration: ``finalize`` watches
+    its identity to see SQLite release it."""
+
+    def __call__(self) -> None: ...
 
 
 def _open_holder(path: Path, *, holders: list[sqlite3.Connection], scopes: ExitStack) -> None:

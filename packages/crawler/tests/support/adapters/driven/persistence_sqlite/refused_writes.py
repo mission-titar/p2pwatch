@@ -1,6 +1,7 @@
 """A SQLite database refusing every write, full or read-only, for the stores' contracts."""
 
 import sqlite3
+from dataclasses import dataclass
 from enum import StrEnum
 
 from tests.support.refused_writes import RefuseWrites
@@ -20,8 +21,13 @@ _PRAGMA_BY_REFUSAL = {
 
 def refusing(connection: sqlite3.Connection, *, refusal: StorageRefusal) -> RefuseWrites:
     """What makes ``connection``'s database refuse every write as ``refusal`` says."""
+    return _RefusingWrites(connection=connection, refusal=refusal)
 
-    def refuse_writes() -> None:
-        connection.execute(_PRAGMA_BY_REFUSAL[refusal])
 
-    return refuse_writes
+@dataclass(frozen=True, kw_only=True)
+class _RefusingWrites:
+    connection: sqlite3.Connection
+    refusal: StorageRefusal
+
+    def __call__(self) -> None:
+        self.connection.execute(_PRAGMA_BY_REFUSAL[self.refusal])

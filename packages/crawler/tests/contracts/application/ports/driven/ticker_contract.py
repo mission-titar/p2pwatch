@@ -2,6 +2,7 @@
 
 import threading
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
@@ -31,6 +32,10 @@ class _Ticks:
             )
 
 
+def _failing_operation() -> None:
+    raise ValueError("the operation failed")
+
+
 class TickerContract(ABC):
     @pytest.fixture
     @abstractmethod
@@ -46,20 +51,14 @@ class TickerContract(ABC):
         assert ticker.run(lambda: 42, tick=_Ticks(), period=_PERIOD) == 42
 
     def test_run_raises_what_its_operation_raises(self, ticker: Ticker) -> None:
-        def operation() -> None:
-            raise ValueError("the operation failed")
-
         with pytest.raises(ValueError, match="the operation failed"):
-            ticker.run(operation, tick=_Ticks(), period=_PERIOD)
+            ticker.run(_failing_operation, tick=_Ticks(), period=_PERIOD)
 
     def test_each_tick_comes_a_period_after_the_previous_while_the_operation_runs(
         self, ticker: Ticker
     ) -> None:
         ticks = _Ticks()
-
-        def operation() -> bool:
-            self.let_periods_pass(ticker, periods=3)
-            return ticks.wait_for(3)
+        operation = _LettingPeriodsPass(contract=self, ticker=ticker, ticks=ticks, periods=3)
 
         assert ticker.run(operation, tick=ticks, period=_PERIOD)
         starts = [timedelta(0), *ticks.elapsed[:-1]]
@@ -71,10 +70,7 @@ class TickerContract(ABC):
 
     def test_no_tick_comes_once_run_has_returned(self, ticker: Ticker) -> None:
         ticks = _Ticks()
-
-        def operation() -> bool:
-            self.let_periods_pass(ticker, periods=1)
-            return ticks.wait_for(1)
+        operation = _LettingPeriodsPass(contract=self, ticker=ticker, ticks=ticks, periods=1)
 
         assert ticker.run(operation, tick=ticks, period=_PERIOD)
         count = len(ticks.elapsed)
@@ -84,10 +80,34 @@ class TickerContract(ABC):
     def test_run_returns_without_waiting_for_its_period(self, ticker: Ticker) -> None:
         returned = threading.Event()
 
-        def run_an_hour_long_period() -> None:
-            ticker.run(lambda: None, tick=_Ticks(), period=timedelta(hours=1))
-            returned.set()
-
-        threading.Thread(target=run_an_hour_long_period, daemon=True).start()
+        threading.Thread(
+            target=_HourLongPeriodRun(ticker=ticker, returned=returned), daemon=True
+        ).start()
 
         assert returned.wait(_TIMEOUT.total_seconds())
+
+
+@dataclass(frozen=True, kw_only=True)
+class _LettingPeriodsPass:
+    """Lets ``periods`` periods pass for ``ticker``, then waits for as many ticks."""
+
+    contract: TickerContract
+    ticker: Ticker
+    ticks: _Ticks
+    periods: int
+
+    def __call__(self) -> bool:
+        self.contract.let_periods_pass(self.ticker, periods=self.periods)
+        return self.ticks.wait_for(self.periods)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _HourLongPeriodRun:
+    """Runs an operation on ``ticker`` with an hour-long period, then sets ``returned``."""
+
+    ticker: Ticker
+    returned: threading.Event
+
+    def __call__(self) -> None:
+        self.ticker.run(lambda: None, tick=_Ticks(), period=timedelta(hours=1))
+        self.returned.set()

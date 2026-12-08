@@ -4,6 +4,7 @@ import socket
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
 
 import httpx
 import pytest
@@ -124,19 +125,25 @@ async def test_a_port_already_bound_ends_its_thread_without_raising(
     assert _webui_threads() == []
 
 
+@dataclass(frozen=True, kw_only=True)
+class _StartupHeld:
+    """A lifespan whose startup waits for ``released``."""
+
+    released: threading.Event
+
+    @asynccontextmanager
+    async def __call__(self, app: Starlette) -> AsyncIterator[None]:
+        await asyncio.to_thread(self.released.wait)
+        yield
+
+
 @pytest.mark.asyncio
 async def test_a_server_that_does_not_start_in_time_is_logged_not_serving(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     released = threading.Event()
-
-    @asynccontextmanager
-    async def held_startup(app: Starlette) -> AsyncIterator[None]:
-        await asyncio.to_thread(released.wait)
-        yield
-
     server_thread = UvicornServerThread(
-        FakeAppScope(Starlette(lifespan=held_startup)),
+        FakeAppScope(Starlette(lifespan=_StartupHeld(released=released))),
         address=("127.0.0.1", 0),
         start_timeout_seconds=0.05,
         join_timeout_seconds=5.0,
@@ -163,17 +170,23 @@ async def test_stopping_a_thread_never_started_does_nothing() -> None:
     assert (server_thread.is_alive(), _webui_threads()) == (False, [])
 
 
+@dataclass(frozen=True, kw_only=True)
+class _ShutdownHeld:
+    """A lifespan whose shutdown waits for ``released``."""
+
+    released: threading.Event
+
+    @asynccontextmanager
+    async def __call__(self, app: Starlette) -> AsyncIterator[None]:
+        yield
+        await asyncio.to_thread(self.released.wait)
+
+
 @pytest.mark.asyncio
 async def test_stop_gives_up_on_a_server_that_does_not_end_within_its_join_timeout() -> None:
     released = threading.Event()
-
-    @asynccontextmanager
-    async def held_shutdown(app: Starlette) -> AsyncIterator[None]:
-        yield
-        await asyncio.to_thread(released.wait)
-
     server_thread = UvicornServerThread(
-        FakeAppScope(Starlette(lifespan=held_shutdown)),
+        FakeAppScope(Starlette(lifespan=_ShutdownHeld(released=released))),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=0.05,
@@ -187,17 +200,18 @@ async def test_stop_gives_up_on_a_server_that_does_not_end_within_its_join_timeo
     assert len(still_serving) == 1
 
 
+@asynccontextmanager
+async def _failing_startup(app: Starlette) -> AsyncIterator[None]:
+    raise RuntimeError("startup refused")
+    yield
+
+
 @pytest.mark.asyncio
 async def test_a_failing_lifespan_ends_its_thread_without_raising(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    @asynccontextmanager
-    async def failing_startup(app: Starlette) -> AsyncIterator[None]:
-        raise RuntimeError("startup refused")
-        yield
-
     server_thread = UvicornServerThread(
-        FakeAppScope(Starlette(lifespan=failing_startup)),
+        FakeAppScope(Starlette(lifespan=_failing_startup)),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,

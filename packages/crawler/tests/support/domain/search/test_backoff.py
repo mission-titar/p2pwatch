@@ -35,12 +35,13 @@ def test_drawn_delays_reach_the_microsecond() -> None:
     assert any(draw_backoff_state(Random(seed)).delay.microseconds % 1000 for seed in _SEEDS)
 
 
-def test_the_same_seed_draws_the_same_backoff() -> None:
-    def drawn(randomness: Random) -> tuple[BackoffKey, BackoffKey, BackoffState]:
-        return (
-            draw_backoff_key(randomness, has_channel=True),
-            draw_backoff_key(randomness, has_channel=False),
-            draw_backoff_state(randomness),
-        )
+def _drawn(randomness: Random) -> tuple[BackoffKey, BackoffKey, BackoffState]:
+    return (
+        draw_backoff_key(randomness, has_channel=True),
+        draw_backoff_key(randomness, has_channel=False),
+        draw_backoff_state(randomness),
+    )
 
-    assert drawn(Random("a test's node id")) == drawn(Random("a test's node id"))
+
+def test_the_same_seed_draws_the_same_backoff() -> None:
+    assert _drawn(Random("a test's node id")) == _drawn(Random("a test's node id"))

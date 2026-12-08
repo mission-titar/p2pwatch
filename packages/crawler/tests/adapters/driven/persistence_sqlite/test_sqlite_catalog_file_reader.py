@@ -4,6 +4,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -252,6 +253,18 @@ _COUNTERS: dict[str, FileCounter] = {
 }
 
 
+@dataclass(frozen=True, kw_only=True)
+class _TablesRead:
+    """An authorizer keeping in ``tables`` each table a statement reads, refusing nothing."""
+
+    tables: set[str]
+
+    def __call__(self, action: int, table: str | None, *_: str | None) -> int:  # noqa: PLR0917
+        if action == sqlite3.SQLITE_READ and table is not None:
+            self.tables.add(table)
+        return sqlite3.SQLITE_OK
+
+
 @pytest.mark.parametrize("counter", sorted(_COUNTERS))
 @pytest.mark.parametrize("search_text", [None, "keroro"])
 def test_counters_read_observations_only_for_a_name_filter(
@@ -259,14 +272,8 @@ def test_counters_read_observations_only_for_a_name_filter(
 ) -> None:
     """The default /files page counts without a per-file latest observation (D18)."""
     tables: set[str] = set()
-
-    def record(action: int, table: str | None, *_: str | None) -> int:  # noqa: PLR0917
-        if action == sqlite3.SQLITE_READ and table is not None:
-            tables.add(table)
-        return sqlite3.SQLITE_OK
-
     with reader_scope(catalog_db) as read_connection:
-        read_connection.set_authorizer(record)
+        read_connection.set_authorizer(_TablesRead(tables=tables))
         _COUNTERS[counter](SqliteCatalogFileReader(read_connection), search_text=search_text)
     assert ("observations" in tables) is (search_text is not None)
 

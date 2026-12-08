@@ -4,6 +4,7 @@ for it, each kind's Markdown and notify type, mentions neutralised, a relayed lo
 untitled, any answer but a success a refusal."""
 
 import socket
+from dataclasses import dataclass
 from datetime import timedelta
 
 import apprise
@@ -45,6 +46,18 @@ _NTFY = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS)
 _SECOND_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
 
 
+@dataclass(frozen=True, kw_only=True)
+class _AppriseFactory:
+    """A ``FakeApprise`` answering ``status``, each one built kept in ``built``."""
+
+    status: apprise.AppriseResultStatus
+    built: list[FakeApprise]
+
+    def __call__(self, *, asset: apprise.AppriseAsset) -> FakeApprise:
+        self.built.append(FakeApprise(asset=asset, status=self.status))
+        return self.built[-1]
+
+
 def _notifier(
     status: apprise.AppriseResultStatus = apprise.AppriseResultStatus.SUCCESS,
 ) -> tuple[AppriseNotifier, list[FakeApprise]]:
@@ -56,11 +69,7 @@ def _notifier(
         ("discord://z", Audience.COMMUNITY, False),
     )
     built: list[FakeApprise] = []
-
-    def factory(*, asset: apprise.AppriseAsset) -> FakeApprise:
-        built.append(FakeApprise(asset=asset, status=status))
-        return built[-1]
-
+    factory = _AppriseFactory(status=status, built=built)
     return AppriseNotifier(targets, apprise_factory=factory), built
 
 

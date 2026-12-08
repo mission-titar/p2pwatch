@@ -3,6 +3,7 @@ later, then twice as long each time, 30 min at most, under amuleapi's login limi
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from datetime import timedelta
 
 import httpx
@@ -125,16 +126,22 @@ async def test_a_call_after_a_refused_renewal_is_refused_at_once_without_asking(
     assert _paths(api) == [_LOGIN, "/api/v1/status", _LOGIN]
 
 
+@dataclass(frozen=True, kw_only=True)
+class _YieldingRoundTrip:
+    """Suspends like a real request, so that each call sends before any is answered."""
+
+    api: FakeAmuleApi
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)  # each call sends before any is answered  # noqa: TID251
+        return self.api.handle(request)
+
+
 @pytest.mark.asyncio
 async def test_calls_whose_token_is_refused_together_try_one_login(enter: EnterClient) -> None:
     time = FakeTime()
     api = FakeAmuleApi(monotonic_clock=time.monotonic)
-
-    async def round_trip(request: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(0)  # each call sends before any is answered  # noqa: TID251
-        return api.handle(request)
-
-    transport = httpx.MockTransport(round_trip)
+    transport = httpx.MockTransport(_YieldingRoundTrip(api=api))
     client = await enter(_client(api, time=time, transport_factory=lambda: transport))
     api.password = "another"
     api.overrides[("GET", "/api/v1/status")] = lambda _: error(401, code="unauthorized")

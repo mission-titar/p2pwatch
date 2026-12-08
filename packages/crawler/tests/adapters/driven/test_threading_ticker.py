@@ -1,4 +1,5 @@
 import threading
+from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
@@ -18,13 +19,22 @@ class TestThreadingTicker(TickerContract):
         """Its time passes alone."""
 
 
+@dataclass(frozen=True, kw_only=True)
+class _TickRecordingItsThread:
+    """Keeps in ``threads`` the thread each tick runs on, then sets ``ticked``."""
+
+    threads: list[int]
+    ticked: threading.Event
+
+    def __call__(self, *, elapsed: timedelta) -> None:
+        self.threads.append(threading.get_ident())
+        self.ticked.set()
+
+
 def test_a_tick_runs_on_another_thread_than_the_operation() -> None:
     threads: list[int] = []
     ticked = threading.Event()
-
-    def tick(*, elapsed: timedelta) -> None:
-        threads.append(threading.get_ident())
-        ticked.set()
+    tick = _TickRecordingItsThread(threads=threads, ticked=ticked)
 
     ThreadingTicker(AsyncioMonotonicClock()).run(
         lambda: ticked.wait(5.0), tick=tick, period=timedelta(milliseconds=10)

@@ -41,14 +41,15 @@ def test_drawn_instants_reach_the_microsecond() -> None:
     assert any(draw_instant(Random(seed)).microsecond % 1000 for seed in _SEEDS)
 
 
-def test_the_same_seed_draws_the_same_values() -> None:
-    def draws(randomness: Random) -> tuple[object, ...]:
-        return (
-            draw_text(randomness),
-            draw_quantity(randomness),
-            draw_quantities(randomness, count=2),
-            draw_instant(randomness),
-            draw_instants(randomness, count=2),
-        )
+def _draws(randomness: Random) -> tuple[object, ...]:
+    return (
+        draw_text(randomness),
+        draw_quantity(randomness),
+        draw_quantities(randomness, count=2),
+        draw_instant(randomness),
+        draw_instants(randomness, count=2),
+    )
 
-    assert draws(Random("a test's node id")) == draws(Random("a test's node id"))
+
+def test_the_same_seed_draws_the_same_values() -> None:
+    assert _draws(Random("a test's node id")) == _draws(Random("a test's node id"))
