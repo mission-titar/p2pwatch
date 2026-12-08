@@ -1,6 +1,7 @@
 """A pydantic ``ValidationError`` as its file's ``ConfigProblem``s, our 4.x key refusals and
 the identifiers' one."""
 
+from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Annotated, Any, NoReturn
 
@@ -30,13 +31,24 @@ def refuse_control_character(text: str) -> str:
     return text
 
 
+@dataclass(frozen=True, kw_only=True)
+class _KeyRefusal:
+    """Refuses any value of its key with the error ``error_type``, ``message`` and ``context``."""
+
+    error_type: str
+    message: str
+    context: dict[str, Any] | None = None
+
+    def __call__(self, _: object) -> NoReturn:
+        raise PydanticCustomError(self.error_type, self.message, self.context)
+
+
 def removed_key(file_name: str) -> object:
     """The type of a key nothing reads since 4.x: present, even empty, it is refused."""
-
-    def refuse(_: object) -> NoReturn:
-        raise PydanticCustomError("config_key_removed", f"was removed, delete it from {file_name}")
-
-    return Annotated[Any, AfterValidator(refuse)]
+    refusal = _KeyRefusal(
+        error_type="config_key_removed", message=f"was removed, delete it from {file_name}"
+    )
+    return Annotated[Any, AfterValidator(refusal)]
 
 
 def moved_key(new_key: str, *, file_name: str) -> object:
@@ -50,10 +62,8 @@ def renamed_key(new_name: str, *, file_name: str) -> object:
 
 
 def _replaced_key(new_key: str, *, message: str) -> object:
-    def refuse(_: object) -> NoReturn:
-        raise PydanticCustomError(_REPLACED, message, {"new_key": new_key})
-
-    return Annotated[Any, AfterValidator(refuse)]
+    refusal = _KeyRefusal(error_type=_REPLACED, message=message, context={"new_key": new_key})
+    return Annotated[Any, AfterValidator(refusal)]
 
 
 def validation_problems(

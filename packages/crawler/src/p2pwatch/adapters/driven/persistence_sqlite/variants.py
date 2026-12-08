@@ -8,6 +8,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Sequence
+from dataclasses import dataclass
 from functools import _lru_cache_wrapper, lru_cache
 from typing import Any, Protocol
 
@@ -126,18 +127,26 @@ class SqlFunctionFailures:
 
     def recording[R](self, function: SqlFunction[R], *, name: str) -> SqlFunction[R]:
         """``function``, keeping a call that raises as ``latest`` before it propagates."""
+        return _Recorded(function=function, name=name, failures=self)
 
-        def recorded(*arguments: Any, **keywords: Any) -> R:
-            try:
-                return function(*arguments, **keywords)
-            except Exception as error:
-                shown = ", ".join(map(repr, arguments))
-                if len(shown) > _SHOWN_CHARACTERS:
-                    shown = shown[:_SHOWN_CHARACTERS] + "..."
-                self.latest = f"{name}({shown}) raised {type(error).__name__}: {error}"
-                raise
 
-        return recorded
+@dataclass(frozen=True, kw_only=True)
+class _Recorded[R]:
+    """``function``, the SQL function ``name``, keeping a call that raises in ``failures``."""
+
+    function: SqlFunction[R]
+    name: str
+    failures: SqlFunctionFailures
+
+    def __call__(self, *arguments: Any, **keywords: Any) -> R:
+        try:
+            return self.function(*arguments, **keywords)
+        except Exception as error:
+            shown = ", ".join(map(repr, arguments))
+            if len(shown) > _SHOWN_CHARACTERS:
+                shown = shown[:_SHOWN_CHARACTERS] + "..."
+            self.failures.latest = f"{self.name}({shown}) raised {type(error).__name__}: {error}"
+            raise
 
 
 def register_sql_functions(
@@ -145,18 +154,6 @@ def register_sql_functions(
 ) -> None:
     """Registers ``content_hash``, ``source_content_hash``, ``file_id``, ``source_id``,
     ``fold_raw_meta`` and ``iso_to_micros``, each keeping its failed call in ``failures``."""
-
-    # A v4 raw_meta, its [name, value] pairs folded as the mapper folds a result.
-    def fold_stored(  # noqa: PLR0917
-        raw_metadata: str, codec: str | None, file_type: str | None, complete: int
-    ) -> str:
-        return fold_raw_metadata(
-            _unmapped_from_pairs(json.loads(raw_metadata)),
-            codec=codec,
-            file_type=file_type,
-            complete_source_count=complete,
-        ).text
-
     # Memoized up to a bound: the opening reopens the connection after migrating, which drops it.
     create_memoized_function(
         connection,
@@ -169,7 +166,7 @@ def register_sql_functions(
         connection,
         name="fold_raw_meta",
         argument_count=4,
-        function=failures.recording(fold_stored, name="fold_raw_meta"),
+        function=failures.recording(_fold_stored, name="fold_raw_meta"),
     )
     # iso_to_micros never memoized: each observation has its own stamp, the memo would hold all.
     # The migrations' reference, the one sanctioned: remove_migration_sql_functions drops it after.
@@ -183,6 +180,18 @@ def register_sql_functions(
         connection.create_function(
             name, argument_count, failures.recording(function, name=name), deterministic=True
         )
+
+
+# A v4 raw_meta, its [name, value] pairs folded as the mapper folds a result.
+def _fold_stored(  # noqa: PLR0917
+    raw_metadata: str, codec: str | None, file_type: str | None, complete: int
+) -> str:
+    return fold_raw_metadata(
+        _unmapped_from_pairs(json.loads(raw_metadata)),
+        codec=codec,
+        file_type=file_type,
+        complete_source_count=complete,
+    ).text
 
 
 def _unmapped_from_pairs(pairs: list[list[str]]) -> dict[str, object]:
