@@ -72,7 +72,7 @@ The spec's section 6 (the operator's choices, 2026-12-08):
 | 50 | #916 | `test/virtual-time-coroutine-tests` | 33 tests as coroutines on the virtual loop | 440, 6 (360, 5) |
 | 60 | #917 | `refactor/test-coroutines-at-module-level` | the tests' other coroutines at module level; this draft | 333, 8 (300, 8) |
 | 70 | #918 | `chore/no-nested-definition-rule` | the rule, the ban on `functools.partial`, the backlog entry deleted; this draft completed | 60, 4 (55, 4) |
-| 80 | | `docs/no-nested-definitions-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | (40, 3) |
+| 80 | #919 | `docs/no-nested-definitions-wrap` | closing block: the holistic findings, `BACKLOG.md` reconciled, this handoff; past its estimate by F1 and F2's code, in the four fakes and two tests | 80, 9 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5. The lot at block 60's tip: 60 files, +1 833 / -1 149 outside `agents/`
