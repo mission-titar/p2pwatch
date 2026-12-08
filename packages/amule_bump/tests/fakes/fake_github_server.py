@@ -18,27 +18,7 @@ class FakeGithubServer:
         self.requests: list[tuple[str, Message]] = []
         self.is_holding = False
         self._released = Event()
-        fake_server = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                fake_server.requests.append((self.path, self.headers))
-                if fake_server.is_holding:
-                    fake_server._released.wait()
-                    return
-                accept = self.headers["Accept"]
-                status, body = fake_server.answers_by_path_and_accept.get(
-                    (self.path, accept), (404, b'{"message": "Not Found"}')
-                )
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, format: str, *args: Any) -> None:
-                """Silent: the requests are recorded instead."""
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = _GithubHttpServer(("127.0.0.1", 0), fake=self)
         host, port = self._server.server_address[:2]
         self.api_url = f"http://{host!s}:{port}"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -62,3 +42,35 @@ class FakeGithubServer:
 
     def answer_raw(self, path: str, *, status: int, body: bytes) -> None:
         self.answers_by_path_and_accept[(path, "application/vnd.github.raw+json")] = (status, body)
+
+
+class _GithubHttpServer(ThreadingHTTPServer):
+    """Serves ``fake``, which each of its requests reads."""
+
+    def __init__(self, server_address: tuple[str, int], *, fake: FakeGithubServer) -> None:
+        super().__init__(server_address, _GithubRequestHandler)
+        self.fake = fake
+
+
+class _GithubRequestHandler(BaseHTTPRequestHandler):
+    """Answers each GET from its server's fake."""
+
+    server: _GithubHttpServer
+
+    def do_GET(self) -> None:
+        fake = self.server.fake
+        fake.requests.append((self.path, self.headers))
+        if fake.is_holding:
+            fake._released.wait()
+            return
+        accept = self.headers["Accept"]
+        status, body = fake.answers_by_path_and_accept.get(
+            (self.path, accept), (404, b'{"message": "Not Found"}')
+        )
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Silent: the requests are recorded instead."""

@@ -15,27 +15,7 @@ class FakeGluetunControlServer:
         self.is_holding = False
         self.request_lines: list[str] = []
         self._released = Event()
-        fake_server = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                # requestline, not path, which http.server strips of a leading //.
-                fake_server.request_lines.append(self.requestline)
-                if fake_server.is_holding:
-                    fake_server._released.wait()
-                    return
-                if fake_server.raw_reply is not None:
-                    self.wfile.write(fake_server.raw_reply)
-                    return
-                self.send_response(fake_server.status)
-                self.send_header("Content-Length", str(len(fake_server.body)))
-                self.end_headers()
-                self.wfile.write(fake_server.body)
-
-            def log_message(self, format: str, *args: Any) -> None:
-                """Silent: the requests are recorded instead."""
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = _GluetunControlHttpServer(("127.0.0.1", 0), fake=self)
         host, port = self._server.server_address[:2]
         self.control_url = f"http://{host!s}:{port}"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -51,3 +31,35 @@ class FakeGluetunControlServer:
         self._server.shutdown()
         self._thread.join()
         self._server.server_close()
+
+
+class _GluetunControlHttpServer(ThreadingHTTPServer):
+    """Serves ``fake``, which each of its requests reads."""
+
+    def __init__(self, server_address: tuple[str, int], *, fake: FakeGluetunControlServer) -> None:
+        super().__init__(server_address, _GluetunControlRequestHandler)
+        self.fake = fake
+
+
+class _GluetunControlRequestHandler(BaseHTTPRequestHandler):
+    """Answers each GET from its server's fake."""
+
+    server: _GluetunControlHttpServer
+
+    def do_GET(self) -> None:
+        fake = self.server.fake
+        # requestline, not path, which http.server strips of a leading //.
+        fake.request_lines.append(self.requestline)
+        if fake.is_holding:
+            fake._released.wait()
+            return
+        if fake.raw_reply is not None:
+            self.wfile.write(fake.raw_reply)
+            return
+        self.send_response(fake.status)
+        self.send_header("Content-Length", str(len(fake.body)))
+        self.end_headers()
+        self.wfile.write(fake.body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Silent: the requests are recorded instead."""
