@@ -54,7 +54,6 @@ import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -204,6 +203,30 @@ def _exec(service: str, *command: str, files: tuple[Path, ...]) -> str:
     return compose_run.stdout.strip()
 
 
+@dataclass(frozen=True, kw_only=True)
+class _PsFieldProbe:
+    """A readiness probe reading one field of the service's `ps` entry."""
+
+    service: str
+    field: str
+    files: tuple[Path, ...]
+
+    def __call__(self) -> str:
+        return _ps_field(self.service, field=self.field, files=self.files)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ExecProbe:
+    """A readiness probe running a command in `service`."""
+
+    service: str
+    command: tuple[str, ...]
+    files: tuple[Path, ...]
+
+    def __call__(self) -> str:
+        return _exec(self.service, *self.command, files=self.files)
+
+
 class ReadinessProbe(Protocol):
     def __call__(self) -> str: ...
 
@@ -343,7 +366,7 @@ def test_the_two_containers_work_together(project_files: tuple[Path, ...]) -> No
     """Both run, the core reads amuled at `ed2k:4711`, and writes data/ as PUID."""
     _up_until_ed2k_is_healthy(project_files)
     for service in (_CORE, _AMULE):
-        state = partial(_ps_field, service, field="State", files=project_files)
+        state = _PsFieldProbe(service=service, field="State", files=project_files)
         _wait_for(f"{service} state", probe=state, target="running", files=project_files)
     # The core serves the read-only webui in-process, on a bind fixed at 0.0.0.0:8080 in code.
     # Polled from the other container, so no host port is needed.
@@ -495,8 +518,10 @@ def test_port_sync_sets_the_forwarded_port_live_only_when_it_moved(
     _serve_forwarded_port(_FORWARDED_PORT, files=project_files)
     _wait_for(
         "amuled's listeners on the forwarded port",
-        probe=partial(
-            _exec, _AMULE, "python3", "-c", _LISTENS_ON, str(_FORWARDED_PORT), files=project_files
+        probe=_ExecProbe(
+            service=_AMULE,
+            command=("python3", "-c", _LISTENS_ON, str(_FORWARDED_PORT)),
+            files=project_files,
         ),
         target="True True",
         files=project_files,
@@ -564,7 +589,7 @@ def test_a_service_that_dies_unasked_stops_the_container(
 
     _signal_the_one_process("KILL", argv_prefix=argv_prefix, files=project_files)
 
-    state = partial(_ps_field, _AMULE, field="State", files=project_files)
+    state = _PsFieldProbe(service=_AMULE, field="State", files=project_files)
     _wait_for(f"{_AMULE} state", probe=state, target="exited", files=project_files)
     assert f"finish {service}: exit 256 signal 9 wantedup true" in _ed2k_logs(project_files)
 
@@ -603,7 +628,7 @@ def test_ed2k_is_unhealthy_without_amuleapi_until_restarted(
 
     _signal_the_one_process("TERM", argv_prefix=_AMULEAPI_ARGV, files=project_files)
 
-    health = partial(_ps_field, _AMULE, field="Health", files=project_files)
+    health = _PsFieldProbe(service=_AMULE, field="Health", files=project_files)
     _wait_for(f"{_AMULE} health", probe=health, target="unhealthy", files=project_files)
     compose_run = _run("restart", _AMULE, files=project_files, timeout=120)
     assert compose_run.returncode == 0, compose_run.stderr
@@ -1084,7 +1109,7 @@ def _up_with_gotify(files: tuple[Path, ...]) -> None:
     assert compose_run.returncode == 0, compose_run.stderr
     _wait_for(
         f"{_GOTIFY} health",
-        probe=partial(_ps_field, _GOTIFY, field="Health", files=files),
+        probe=_PsFieldProbe(service=_GOTIFY, field="Health", files=files),
         target="healthy",
         files=files,
     )
@@ -1125,6 +1150,18 @@ def _received(first_line: str, *, after: int, files: tuple[Path, ...]) -> str:
     return first_line if first_line in first_lines else repr(first_lines)
 
 
+@dataclass(frozen=True, kw_only=True)
+class _ReceivedProbe:
+    """A readiness probe waiting for a message gotify received after the message `after`."""
+
+    first_line: str
+    after: int
+    files: tuple[Path, ...]
+
+    def __call__(self) -> str:
+        return _received(self.first_line, after=self.after, files=self.files)
+
+
 def _health_lists(check: str, *, files: tuple[Path, ...]) -> str:
     """Whether the core's /health names `check` among its failing ones."""
     answer = _json_in_gotify(f"http://{_CORE}:8080/health", files=files)
@@ -1133,10 +1170,21 @@ def _health_lists(check: str, *, files: tuple[Path, ...]) -> str:
     return str(check in [failing["name"] for failing in answer["checks"]])
 
 
+@dataclass(frozen=True, kw_only=True)
+class _HealthListsProbe:
+    """A readiness probe reading whether the core's /health names `check` among its failing ones."""
+
+    check: str
+    files: tuple[Path, ...]
+
+    def __call__(self) -> str:
+        return _health_lists(self.check, files=self.files)
+
+
 def _wait_received(first_line: str, *, after: int = 0, files: tuple[Path, ...]) -> None:
     _wait_for(
         "gotify's messages",
-        probe=partial(_received, first_line, after=after, files=files),
+        probe=_ReceivedProbe(first_line=first_line, after=after, files=files),
         target=first_line,
         files=files,
         attempts=60,
@@ -1155,7 +1203,7 @@ def test_amuled_stopped_then_started_is_alerted_then_ended(
         attempts=60,
     )
     # amuled may be alerted unreachable before it first answers: the alert ended, if it opened.
-    listed = partial(_health_lists, _AMULED_UNREACHABLE, files=fault_files)
+    listed = _HealthListsProbe(check=_AMULED_UNREACHABLE, files=fault_files)
     _wait_for("/health's checks", probe=listed, target="False", files=fault_files)
 
     stopped_after = _latest_message(fault_files)

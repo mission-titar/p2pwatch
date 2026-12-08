@@ -4,6 +4,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
@@ -24,7 +25,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector impor
     SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
-    Linker,
     SqlitePreMigrationCopier,
     _rename_without_replacing,
 )
@@ -111,6 +111,21 @@ def _gb(size_bytes: int) -> str:
     return f"{size_bytes / 1e9:.1f} GB"
 
 
+@dataclass(frozen=True, kw_only=True)
+class _TickOncePartlyWritten:
+    """A progress handler ticking ``ticker`` once ``partial`` holds bytes, kept in ``written``."""
+
+    partial: Path
+    ticker: FakeTicker
+    written: list[int]
+
+    def __call__(self) -> int:
+        if not self.written and self.partial.exists() and self.partial.stat().st_size > 0:
+            self.written.append(self.partial.stat().st_size)
+            self.ticker.tick()
+        return 0
+
+
 def test_the_copy_is_announced_then_its_share_written_every_30_s(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -119,13 +134,7 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
     partial = path.parent / "catalog.db.pre-0003.partial"
     ticker = FakeTicker()
     written: list[int] = []
-
-    def tick_once_partly_written() -> int:
-        if not written and partial.exists() and partial.stat().st_size > 0:
-            written.append(partial.stat().st_size)
-            ticker.tick()
-        return 0
-
+    tick = _TickOncePartlyWritten(partial=partial, ticker=ticker, written=written)
     with _seeded(path, scripts=scripts) as connection:
         connection.execute(
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) "
@@ -137,7 +146,7 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
         )
         # A cache of one page spills the copy to its file while it is written.
         connection.execute("PRAGMA cache_size=1")
-        connection.set_progress_handler(tick_once_partly_written, 100)
+        connection.set_progress_handler(tick, 100)
         with caplog.at_level("INFO"):
             _copier(ticker=ticker).ensure_copy(
                 connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
@@ -154,6 +163,22 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
     assert ticker.periods == [timedelta(seconds=30)]
 
 
+@dataclass(kw_only=True)
+class _TickOnceBeforeTheFile:
+    """A progress handler ticking ``ticker`` once, its run begun and ``partial`` still absent."""
+
+    partial: Path
+    ticker: FakeTicker
+    ticked: bool = False
+
+    def __call__(self) -> int:
+        # Once the copy's run has begun: the free-space check reads the database before it.
+        if not self.ticked and self.ticker.periods and not self.partial.exists():
+            self.ticked = True
+            self.ticker.tick()
+        return 0
+
+
 def test_a_tick_before_the_copy_s_file_exists_reports_nothing_written(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -161,26 +186,32 @@ def test_a_tick_before_the_copy_s_file_exists_reports_nothing_written(
     path = tmp_path / "data" / "catalog.db"
     partial = path.parent / "catalog.db.pre-0003.partial"
     ticker = FakeTicker()
-    ticked: list[bool] = []
-
-    def tick_once_before_the_file() -> int:
-        # Once the copy's run has begun: the free-space check reads the database before it.
-        if not ticked and ticker.periods and not partial.exists():
-            ticked.append(True)
-            ticker.tick()
-        return 0
-
+    tick = _TickOnceBeforeTheFile(partial=partial, ticker=ticker)
     with _seeded(path, scripts=scripts) as connection:
         live_bytes = _pragma(connection, name="page_size") * _pragma(connection, name="page_count")
-        connection.set_progress_handler(tick_once_before_the_file, 1)
+        connection.set_progress_handler(tick, 1)
         with caplog.at_level("INFO"):
             _copier(ticker=ticker).ensure_copy(
                 connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
-    assert ticked
+    assert tick.ticked
     assert caplog.messages[1] == (
         f"pre-migration copy of {path}: {_gb(0)} of {_gb(live_bytes)} written (0 %)"
     )
+
+
+@dataclass(kw_only=True)
+class _TickOnce:
+    """A progress handler ticking ``ticker`` at its first call alone."""
+
+    ticker: FakeTicker
+    ticked: bool = False
+
+    def __call__(self) -> int:
+        if not self.ticked:
+            self.ticked = True
+            self.ticker.tick()
+        return 0
 
 
 def test_the_comparison_with_an_earlier_copy_is_announced_then_its_time_every_30_s(
@@ -191,21 +222,13 @@ def test_the_comparison_with_an_earlier_copy_is_announced_then_its_time_every_30
     copy = path.parent / _COPY_NAME
     ticker = FakeTicker()
     copier = _copier(ticker=ticker)
-    ticked: list[bool] = []
-
-    def tick_once() -> int:
-        if not ticked:
-            ticked.append(True)
-            ticker.tick()
-        return 0
-
     with _seeded(path, scripts=scripts) as connection:
         copier.ensure_copy(
             connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
         caplog.clear()
         ticker.periods.clear()
-        connection.set_progress_handler(tick_once, 1)
+        connection.set_progress_handler(_TickOnce(ticker=ticker), 1)
         with caplog.at_level("INFO"):
             copier.ensure_copy(
                 connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
@@ -308,14 +331,17 @@ def test_one_byte_short_refuses_before_any_write(tmp_path: Path) -> None:
     assert free_bytes.directories == [path.parent]
 
 
-def test_a_free_space_that_cannot_be_measured_raises_a_migration_error(tmp_path: Path) -> None:
-    # A stub: past the stat of the database and its -wal, statvfs of their directory succeeds.
-    def unmeasurable(directory: Path) -> int:
-        raise InaccessiblePathError(f"free space of {directory} unknown")
+# A stub: past the stat of the database and its -wal, statvfs of their directory succeeds.
+def _unmeasurable(directory: Path) -> int:
+    raise InaccessiblePathError(f"free space of {directory} unknown")
 
+
+def test_a_free_space_that_cannot_be_measured_raises_a_migration_error(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
-    copier = SqlitePreMigrationCopier(FakeTime().wall, ticker=FakeTicker(), free_bytes=unmeasurable)
+    copier = SqlitePreMigrationCopier(
+        FakeTime().wall, ticker=FakeTicker(), free_bytes=_unmeasurable
+    )
     with _seeded(path, scripts=scripts) as connection:
         with pytest.raises(MigrationError) as refusal:
             copier.ensure_copy(
@@ -411,11 +437,14 @@ def test_a_link_the_filesystem_refuses_raises_a_migration_error(tmp_path: Path) 
     assert _copy_names(path.parent) == []
 
 
-def _link_refused_with(code: int) -> Linker:
-    def refused_link(source: Path, destination: Path) -> None:  # noqa: PLR0917
-        raise OSError(code, os.strerror(code), str(source), None, str(destination))
+@dataclass(frozen=True, kw_only=True)
+class _LinkRefusedWith:
+    """A link the filesystem refuses with the error ``code``."""
 
-    return refused_link
+    code: int
+
+    def __call__(self, source: Path, destination: Path) -> None:  # noqa: PLR0917
+        raise OSError(self.code, os.strerror(self.code), str(source), None, str(destination))
 
 
 @pytest.mark.parametrize(
@@ -429,7 +458,7 @@ def test_a_copy_where_hard_links_are_refused_is_published_by_a_rename(
     partial = tmp_path / "catalog.db.pre-0003.partial"
     partial.write_bytes(b"the copy")
     final = tmp_path / _COPY_NAME
-    _rename_without_replacing(partial, final=final, link=_link_refused_with(code))
+    _rename_without_replacing(partial, final=final, link=_LinkRefusedWith(code=code))
     assert final.read_bytes() == b"the copy"
     assert _copy_names(tmp_path) == [_COPY_NAME]
 
@@ -440,7 +469,7 @@ def test_a_taken_name_refuses_a_rename_where_hard_links_are_refused(tmp_path: Pa
     taken = tmp_path / _COPY_NAME
     taken.write_bytes(b"taken")
     with pytest.raises(MigrationError, match=rf"{_COPY_NAME} not created: File exists$"):
-        _rename_without_replacing(partial, final=taken, link=_link_refused_with(errno.EPERM))
+        _rename_without_replacing(partial, final=taken, link=_LinkRefusedWith(code=errno.EPERM))
     assert taken.read_bytes() == b"taken"
     assert _copy_names(tmp_path) == [_COPY_NAME]
 
@@ -465,15 +494,22 @@ def test_a_copy_of_a_database_named_by_a_relative_path_is_reused(tmp_path: Path)
     assert _copy_names(path.parent) == [_COPY_NAME]
 
 
+@dataclass(frozen=True, kw_only=True)
+class _RecordingReader:
+    """``reader_scope``, keeping in ``opened`` each path it opens."""
+
+    opened: list[Path]
+
+    def __call__(self, candidate: Path) -> ConnectionScope:
+        self.opened.append(candidate)
+        return reader_scope(candidate)
+
+
 def test_the_latest_copy_is_read_through_the_reader_connector_given(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
     opened: list[Path] = []
-
-    def recording_reader(candidate: Path) -> ConnectionScope:
-        opened.append(candidate)
-        return reader_scope(candidate)
-
+    recording_reader = _RecordingReader(opened=opened)
     copier = _copier()
     with _seeded(path, scripts=scripts) as connection:
         copier.ensure_copy(

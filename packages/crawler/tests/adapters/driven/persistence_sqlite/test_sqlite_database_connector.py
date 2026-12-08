@@ -4,6 +4,7 @@ import sqlite3
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -828,6 +829,18 @@ def test_a_full_disk_during_the_block_rolls_it_back_and_raises_out_of_space(
     assert _version_and_tables(path) == (0, set())
 
 
+@dataclass(frozen=True, kw_only=True)
+class _FillUpThenMoveAway:
+    """Bounds the connection's database to 8 pages, then moves ``directory`` to ``destination``."""
+
+    directory: Path
+    destination: Path
+
+    def __call__(self, connection: sqlite3.Connection) -> None:
+        connection.execute("PRAGMA max_page_count = 8")
+        self.directory.rename(self.destination)
+
+
 def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
     tmp_path: Path,
 ) -> None:
@@ -835,13 +848,8 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
     directory = tmp_path / "data"
     directory.mkdir()
     path = directory / "full.db"
-
-    def fill_up_then_move_away(connection: sqlite3.Connection) -> None:
-        connection.execute("PRAGMA max_page_count = 8")
-        directory.rename(tmp_path / "moved")
-
     connector = database_connector_preparing(
-        fill_up_then_move_away,
+        _FillUpThenMoveAway(directory=directory, destination=tmp_path / "moved"),
         free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
     )
     with (
@@ -862,17 +870,25 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _NoFreeByteMeasuringTheWal:
+    """No free byte, keeping in ``wal_bytes_measured`` the size of ``path``'s WAL at each call."""
+
+    path: Path
+    wal_bytes_measured: list[int]
+
+    def __call__(self, directory: Path) -> int:
+        self.wal_bytes_measured.append(Path(f"{self.path}-wal").stat().st_size)
+        return 0
+
+
 def test_the_free_space_after_a_full_disk_is_measured_once_the_wal_is_emptied(
     tmp_path: Path,
 ) -> None:
     """The rolled-back block's frames would count as used space the operator does not hold."""
     path = tmp_path / "full.db"
     wal_bytes_measured: list[int] = []
-
-    def free_bytes(directory: Path) -> int:
-        wal_bytes_measured.append(Path(f"{path}-wal").stat().st_size)
-        return 0
-
+    free_bytes = _NoFreeByteMeasuringTheWal(path=path, wal_bytes_measured=wal_bytes_measured)
     connector = database_connector_setting("PRAGMA max_page_count = 8", free_bytes=free_bytes)
     fill = "PRAGMA cache_size = 1;\nINSERT INTO t VALUES (zeroblob(64 * 4096));"
     with (

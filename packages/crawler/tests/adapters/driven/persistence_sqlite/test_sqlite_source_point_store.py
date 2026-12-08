@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -134,19 +135,24 @@ class MeasuredRead(Protocol):
     def __call__(self) -> object: ...
 
 
-def _steps(connection: sqlite3.Connection, *, read: MeasuredRead) -> int:
-    """The SQLite VM instructions ``read`` runs."""
-    steps = 0
+@dataclass(kw_only=True)
+class _StepCount:
+    """A progress handler called at each instruction, counting them in ``steps``."""
 
-    def count() -> int:
-        nonlocal steps
-        steps += 1
+    steps: int = 0
+
+    def __call__(self) -> int:
+        self.steps += 1
         return 0
 
-    connection.set_progress_handler(count, 1)
+
+def _steps(connection: sqlite3.Connection, *, read: MeasuredRead) -> int:
+    """The SQLite VM instructions ``read`` runs."""
+    step_count = _StepCount()
+    connection.set_progress_handler(step_count, 1)
     read()
     connection.set_progress_handler(None, 1)
-    return steps
+    return step_count.steps
 
 
 def _other_variants(catalog: sqlite3.Connection, *, numbers: range) -> None:

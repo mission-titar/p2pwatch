@@ -4,6 +4,7 @@ stopped and an amuleapi that no longer reaches it included."""
 import asyncio
 from collections.abc import Iterator
 from contextlib import AsyncExitStack, ExitStack
+from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
 from typing import Protocol
@@ -75,24 +76,33 @@ def _client(server: FakeAmuleApiServer, *, api: FakeAmuleApi) -> AmuleApiClient:
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _ServedClients:
+    """Serves ``api`` on a socket kept in ``servers``, or one stopped at once, then enters its
+    client on ``running_loop``, kept in ``clients``."""
+
+    servers: ExitStack
+    clients: AsyncExitStack
+    running_loop: asyncio.AbstractEventLoop
+
+    def __call__(self, api: FakeAmuleApi, /, *, stopped: bool = False) -> AmuleApiClient:
+        server = FakeAmuleApiServer(api)
+        if stopped:
+            with server:
+                pass
+        else:
+            self.servers.enter_context(server)
+        entry = self.clients.enter_async_context(_client(server, api=api))
+        return self.running_loop.run_until_complete(entry)
+
+
 @pytest.fixture
 def serve(running_loop: asyncio.AbstractEventLoop) -> Iterator[_Serve]:
     """Serves each api on a socket of its own, or one stopped at once, and enters its client on
     the loop, the contracts' fixtures being synchronous; at the end, each exits, then its server."""
     with ExitStack() as servers:
         clients = AsyncExitStack()
-
-        def client_of(api: FakeAmuleApi, /, *, stopped: bool = False) -> AmuleApiClient:
-            server = FakeAmuleApiServer(api)
-            if stopped:
-                with server:
-                    pass
-            else:
-                servers.enter_context(server)
-            entry = clients.enter_async_context(_client(server, api=api))
-            return running_loop.run_until_complete(entry)
-
-        yield client_of
+        yield _ServedClients(servers=servers, clients=clients, running_loop=running_loop)
         running_loop.run_until_complete(clients.aclose())
 
 

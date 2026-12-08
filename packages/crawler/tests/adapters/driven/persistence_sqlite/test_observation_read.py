@@ -3,6 +3,7 @@
 import re
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -165,14 +166,20 @@ def test_the_timeline_seeks_its_interval_by_primary_key(connection: sqlite3.Conn
     ), plan
 
 
-def test_known_names_read_the_variants_alone(connection: sqlite3.Connection) -> None:
-    tables: set[str] = set()
+@dataclass(frozen=True, kw_only=True)
+class _TablesRead:
+    """An authorizer keeping in ``tables`` each table a statement reads, refusing nothing."""
 
-    def record(action: int, table: str | None, *_: str | None) -> int:  # noqa: PLR0917
+    tables: set[str]
+
+    def __call__(self, action: int, table: str | None, *_: str | None) -> int:  # noqa: PLR0917
         if action == sqlite3.SQLITE_READ and table is not None:
-            tables.add(table)
+            self.tables.add(table)
         return sqlite3.SQLITE_OK
 
-    connection.set_authorizer(record)
+
+def test_known_names_read_the_variants_alone(connection: sqlite3.Connection) -> None:
+    tables: set[str] = set()
+    connection.set_authorizer(_TablesRead(tables=tables))
     observation_read.known_filenames(connection, file=_key(_A))
     assert tables == {"observation_variants"}

@@ -11,6 +11,7 @@ timed tests share one simulated time, on the virtual-time loop.
 import asyncio
 import itertools
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
@@ -418,15 +419,23 @@ def test_a_work_meeting_a_bug_at_every_turn_for_an_hour_keeps_its_one_alert_open
     assert searching.turns == [10.0 * turn for turn in range(1, 361)]
 
 
+@dataclass(frozen=True, kw_only=True)
+class _OpenAlertsRead:
+    """Keeps in ``held`` the alerts ``open_alerts`` holds at each call."""
+
+    open_alerts: InMemoryOpenAlertStore
+    held: list[list[HealthAlert]]
+
+    def __call__(self) -> None:
+        self.held.append([open_alert.alert for open_alert in self.open_alerts.read_open_alerts()])
+
+
 def _open_at(
     loop: VirtualLoop, *seconds: float, open_alerts: InMemoryOpenAlertStore
 ) -> list[list[HealthAlert]]:
     """The alerts open at each of ``seconds`` on ``loop``, filled as the loop reaches each."""
     held: list[list[HealthAlert]] = []
-
-    def read() -> None:
-        held.append([open_alert.alert for open_alert in open_alerts.read_open_alerts()])
-
+    read = _OpenAlertsRead(open_alerts=open_alerts, held=held)
     for at in seconds:
         loop.call_later(at, read)
     return held
@@ -451,15 +460,21 @@ def test_the_alert_of_a_work_s_bugs_ends_at_its_third_turn_in_a_row_without_a_bu
     assert held == [[_bugs_alert("status reading amuled")], []]
 
 
+@dataclass(frozen=True, kw_only=True)
+class _DispatchRaising:
+    """A dispatch raising ``refused`` at each event."""
+
+    refused: Exception
+
+    async def __call__(self, event: Event) -> None:
+        raise self.refused
+
+
 def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
     virtual_loop: VirtualLoop,
 ) -> None:
     logger = FakeLogger()
     refused = RuntimeError("an alert the outbox cannot hold")
-
-    async def dispatch_raising(event: Event) -> None:
-        raise refused
-
     bug = KeyError("results")
     broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
@@ -469,7 +484,7 @@ def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
         broken,
         searching,
         seconds=135.0,
-        node_health=build_node_health(dispatch=dispatch_raising),
+        node_health=build_node_health(dispatch=_DispatchRaising(refused=refused)),
         logger=logger,
     )
 
@@ -481,16 +496,22 @@ def test_an_opening_of_a_work_s_alert_that_raises_fails_that_turn_alone(
     ]
 
 
+@dataclass(frozen=True, kw_only=True)
+class _DispatchRaisingAtTheEnd:
+    """A dispatch raising ``refused`` at the end of a work's bugs alert, at no other event."""
+
+    refused: Exception
+
+    async def __call__(self, event: Event) -> None:
+        if isinstance(event, WorkBugsAlertEnded):
+            raise self.refused
+
+
 def test_an_end_of_a_work_s_alert_that_raises_fails_that_turn_alone_its_next_60_s_later(
     virtual_loop: VirtualLoop,
 ) -> None:
     logger = FakeLogger()
     refused = RuntimeError("an end the outbox cannot hold")
-
-    async def dispatch_raising_at_the_end(event: Event) -> None:
-        if isinstance(event, WorkBugsAlertEnded):
-            raise refused
-
     bug = KeyError("results")
     broken = _TimedWork("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedWork("search 'keroro' amuled kad", wait_seconds=10.0)
@@ -500,7 +521,7 @@ def test_an_end_of_a_work_s_alert_that_raises_fails_that_turn_alone_its_next_60_
         broken,
         searching,
         seconds=275.0,
-        node_health=build_node_health(dispatch=dispatch_raising_at_the_end),
+        node_health=build_node_health(dispatch=_DispatchRaisingAtTheEnd(refused=refused)),
         logger=logger,
     )
 

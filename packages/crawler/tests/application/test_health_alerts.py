@@ -2,8 +2,8 @@
 the free-space readings."""
 
 from collections.abc import Awaitable, Sequence
+from dataclasses import dataclass
 from datetime import timedelta
-from functools import partial
 from typing import Protocol
 
 import pytest
@@ -104,9 +104,17 @@ async def _status_alerts(*readings: _StatusReading) -> list[tuple[int, Event]]:
     return await _alerts([watcher.run_once] * len(readings), alert_dispatch=alert_dispatch)
 
 
-async def _read_free_space(free: int, *, meter: FakeFreeSpaceMeter, cycle: DownloadCycle) -> None:
-    meter.free = free
-    await cycle.run_once()
+@dataclass(frozen=True, kw_only=True)
+class _FreeSpaceReading:
+    """Has ``meter`` measure ``free`` bytes, then runs ``cycle`` once."""
+
+    free: int
+    meter: FakeFreeSpaceMeter
+    cycle: DownloadCycle
+
+    async def __call__(self) -> None:
+        self.meter.free = self.free
+        await self.cycle.run_once()
 
 
 async def _disk_alerts(*free_readings: int) -> list[tuple[int, Event]]:
@@ -118,7 +126,7 @@ async def _disk_alerts(*free_readings: int) -> list[tuple[int, Event]]:
         min_free=_FLOOR,
         health_dispatch=alert_dispatch,
     )
-    readings = [partial(_read_free_space, free, meter=meter, cycle=cycle) for free in free_readings]
+    readings = [_FreeSpaceReading(free=free, meter=meter, cycle=cycle) for free in free_readings]
     return await _alerts(readings, alert_dispatch=alert_dispatch)
 
 

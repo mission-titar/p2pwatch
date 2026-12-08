@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 import pytest
 
@@ -106,15 +107,22 @@ def test_fold_raw_meta_sql_function_folds_old_pairs_as_the_mapper_folds_a_result
     )
 
 
-def test_a_memoized_sql_function_calls_its_function_once_per_distinct_arguments() -> None:
-    calls: list[tuple[str, int]] = []
+@dataclass(frozen=True, kw_only=True)
+class _RecordedRepeat:
+    """``text`` repeated ``number`` times, each call kept in ``calls``."""
 
-    def counting(text: str, number: int) -> str:  # noqa: PLR0917
-        calls.append((text, number))
+    calls: list[tuple[str, int]]
+
+    def __call__(self, text: str, number: int) -> str:  # noqa: PLR0917
+        self.calls.append((text, number))
         return text * number
 
+
+def test_a_memoized_sql_function_calls_its_function_once_per_distinct_arguments() -> None:
+    calls: list[tuple[str, int]] = []
+    repeat = _RecordedRepeat(calls=calls)
     connection = sqlite3.connect(":memory:", autocommit=True)
-    create_memoized_function(connection, name="repeat", argument_count=2, function=counting)
+    create_memoized_function(connection, name="repeat", argument_count=2, function=repeat)
     repeated = rows(
         connection,
         sql="SELECT repeat(c, 2) AS repeated"

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import cast
 
@@ -119,14 +120,20 @@ async def test_calls_share_one_login(enter: EnterClient) -> None:
     assert api.logins == 1
 
 
+@dataclass(frozen=True, kw_only=True)
+class _YieldingRoundTrip:
+    """Suspends like a real request, letting the other callers in, then ``api`` answers."""
+
+    api: FakeAmuleApi
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)  # noqa: TID251
+        return self.api.handle(request)
+
+
 def _yielding_client(api: FakeAmuleApi) -> AmuleApiClient:
     """A client whose every request suspends like a real one, letting the other callers in."""
-
-    async def round_trip(request: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(0)  # noqa: TID251
-        return api.handle(request)
-
-    transport = httpx.MockTransport(round_trip)
+    transport = httpx.MockTransport(_YieldingRoundTrip(api=api))
     search_start_store = FakeSearchStartStore()
     return AmuleApiClient(
         "amuled.test",
@@ -199,13 +206,14 @@ async def test_login_disabled_is_a_daemon_that_is_not_ready(enter: EnterClient) 
         await client.status()
 
 
+def _refuse(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("connection refused", request=request)
+
+
 @pytest.mark.asyncio
 async def test_a_dead_transport_is_an_unreachable_daemon(enter: EnterClient) -> None:
-    def refuse(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
-
     api = FakeAmuleApi()
-    api.overrides[("POST", "/api/v1/auth/login")] = refuse
+    api.overrides[("POST", "/api/v1/auth/login")] = _refuse
     client = await enter(_client(api))
 
     with pytest.raises(ApiUnreachableError):
@@ -235,23 +243,32 @@ async def test_a_call_after_the_exit_raises_instead_of_logging_in_again() -> Non
     assert api.logins == 1  # nothing would revoke a session opened past the shutdown
 
 
+@dataclass(kw_only=True)
+class _SecondLoginHeld:
+    """Refuses the first login, then holds the next one until ``login_released`` is set."""
+
+    api: FakeAmuleApi
+    login_reached: asyncio.Event
+    login_released: asyncio.Event
+    logins_asked: int = 0
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/auth/login":
+            self.logins_asked += 1
+            if self.logins_asked == 1:  # the entry's, amuled down
+                raise httpx.ConnectError("connection refused", request=request)
+            self.login_reached.set()
+            await self.login_released.wait()
+        return self.api.handle(request)
+
+
 @pytest.mark.asyncio
 async def test_an_exit_during_a_login_revokes_the_session_it_opened() -> None:
     api = FakeAmuleApi()
     login_reached, login_released = asyncio.Event(), asyncio.Event()
-    logins_asked = 0
-
-    async def round_trip(request: httpx.Request) -> httpx.Response:
-        nonlocal logins_asked
-        if request.url.path == "/api/v1/auth/login":
-            logins_asked += 1
-            if logins_asked == 1:  # the entry's, amuled down
-                raise httpx.ConnectError("connection refused", request=request)
-            login_reached.set()
-            await login_released.wait()
-        return api.handle(request)
-
-    transport = httpx.MockTransport(round_trip)
+    transport = httpx.MockTransport(
+        _SecondLoginHeld(api=api, login_reached=login_reached, login_released=login_released)
+    )
     search_start_store = FakeSearchStartStore()
     client = AmuleApiClient(
         "amuled.test",
@@ -277,23 +294,39 @@ async def test_an_exit_during_a_login_revokes_the_session_it_opened() -> None:
     assert (api.logins, api.logouts) == (1, 1), outcomes
 
 
+@dataclass(frozen=True, kw_only=True)
+class _StatusRefusedDuringTheLogout:
+    """Answers the status a 401 once the logout is reached, holding the logout until released."""
+
+    api: FakeAmuleApi
+    status_reached: asyncio.Event
+    logout_reached: asyncio.Event
+    logout_released: asyncio.Event
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/status":
+            self.status_reached.set()
+            await self.logout_reached.wait()  # the client closed, its session not yet dropped
+            return error(401, code="unauthorized")
+        if request.url.path == "/api/v1/auth/logout":
+            self.logout_reached.set()
+            await self.logout_released.wait()
+        return self.api.handle(request)
+
+
 @pytest.mark.asyncio
 async def test_a_401_answered_during_the_exit_logs_in_no_more() -> None:
     api = FakeAmuleApi()
     status_reached = asyncio.Event()
     logout_reached, logout_released = asyncio.Event(), asyncio.Event()
-
-    async def round_trip(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/v1/status":
-            status_reached.set()
-            await logout_reached.wait()  # the client closed, its session not yet dropped
-            return error(401, code="unauthorized")
-        if request.url.path == "/api/v1/auth/logout":
-            logout_reached.set()
-            await logout_released.wait()
-        return api.handle(request)
-
-    transport = httpx.MockTransport(round_trip)
+    transport = httpx.MockTransport(
+        _StatusRefusedDuringTheLogout(
+            api=api,
+            status_reached=status_reached,
+            logout_reached=logout_reached,
+            logout_released=logout_released,
+        )
+    )
     search_start_store = FakeSearchStartStore()
     client = AmuleApiClient(
         "amuled.test",
@@ -344,11 +377,8 @@ async def test_a_call_on_a_client_never_entered_is_a_bug_asking_nothing() -> Non
 async def test_a_call_after_a_tolerated_unreachable_entry_logs_in_and_succeeds(
     *, caplog: pytest.LogCaptureFixture, enter: EnterClient
 ) -> None:
-    def refuse(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
-
     api = FakeAmuleApi()
-    api.overrides[("POST", "/api/v1/auth/login")] = refuse
+    api.overrides[("POST", "/api/v1/auth/login")] = _refuse
     client = _client(api)
 
     with caplog.at_level(
@@ -365,21 +395,25 @@ async def test_a_call_after_a_tolerated_unreachable_entry_logs_in_and_succeeds(
     assert api.logins == 1
 
 
+@dataclass(frozen=True, kw_only=True)
+class _RecordingTransportFactory:
+    """``api``'s transport, each one built kept in ``transports``."""
+
+    api: FakeAmuleApi
+    transports: list[httpx.MockTransport]
+
+    def __call__(self) -> httpx.MockTransport:
+        self.transports.append(self.api.transport())
+        return self.transports[-1]
+
+
 @pytest.mark.asyncio
 async def test_a_session_opened_after_a_failed_login_gets_a_transport_of_its_own(
     enter: EnterClient,
 ) -> None:
-    def refuse(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
-
     api = FakeAmuleApi()
-    api.overrides[("POST", "/api/v1/auth/login")] = refuse
+    api.overrides[("POST", "/api/v1/auth/login")] = _refuse
     transports: list[httpx.MockTransport] = []
-
-    def transport_factory() -> httpx.MockTransport:
-        transports.append(api.transport())
-        return transports[-1]
-
     search_start_store = FakeSearchStartStore()
     client = AmuleApiClient(
         "amuled.test",
@@ -390,7 +424,7 @@ async def test_a_session_opened_after_a_failed_login_gets_a_transport_of_its_own
         request_bound_seconds=60.0,
         page_size=_PAGE_SIZE,
         progress_poll_interval=_PROGRESS_POLL_INTERVAL,
-        transport_factory=transport_factory,
+        transport_factory=_RecordingTransportFactory(api=api, transports=transports),
         monotonic_clock=api.monotonic_clock,
         wall_clock=FakeTime().wall,
         search_start_writer=search_start_store,
@@ -413,17 +447,24 @@ class _ClosingTransport(httpx.MockTransport):
         self.closed = True
 
 
+@dataclass(frozen=True, kw_only=True)
+class _NeverAnswered:
+    """Sets ``reached`` at the first request, then answers none."""
+
+    api: FakeAmuleApi
+    reached: asyncio.Event
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.reached.set()
+        await asyncio.Event().wait()  # never answered
+        return self.api.handle(request)
+
+
 @pytest.mark.asyncio
 async def test_a_login_cancelled_in_flight_closes_its_session(enter: EnterClient) -> None:
     api = FakeAmuleApi()
     login_reached = asyncio.Event()
-
-    async def round_trip(request: httpx.Request) -> httpx.Response:
-        login_reached.set()
-        await asyncio.Event().wait()  # never answered
-        return api.handle(request)
-
-    transport = _ClosingTransport(round_trip)
+    transport = _ClosingTransport(_NeverAnswered(api=api, reached=login_reached))
     search_start_store = FakeSearchStartStore()
     client = AmuleApiClient(
         "amuled.test",
@@ -450,20 +491,27 @@ async def test_a_login_cancelled_in_flight_closes_its_session(enter: EnterClient
     assert transport.closed
 
 
+@dataclass(frozen=True, kw_only=True)
+class _LoginNeverAnswered:
+    """Keeps each login in ``logins`` and answers none; ``api`` answers the other requests."""
+
+    api: FakeAmuleApi
+    logins: list[httpx.Request]
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/auth/login":
+            self.logins.append(request)
+            await asyncio.Event().wait()  # never answered
+        return self.api.handle(request)
+
+
 @pytest.mark.asyncio
 async def test_a_call_queued_behind_a_login_cut_in_flight_fails_with_it(
     enter: EnterClient,
 ) -> None:
     api = FakeAmuleApi()
     logins: list[httpx.Request] = []
-
-    async def round_trip(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/v1/auth/login":
-            logins.append(request)
-            await asyncio.Event().wait()  # never answered
-        return api.handle(request)
-
-    transport = httpx.MockTransport(round_trip)
+    transport = httpx.MockTransport(_LoginNeverAnswered(api=api, logins=logins))
     search_start_store = FakeSearchStartStore()
     client = AmuleApiClient(
         "amuled.test",
@@ -491,24 +539,31 @@ async def test_a_call_queued_behind_a_login_cut_in_flight_fails_with_it(
     assert len(logins) == 1
 
 
+@dataclass(kw_only=True)
+class _StaleOnce:
+    """Refuses the first status read as a stale token, then answers ``api``'s status."""
+
+    api: FakeAmuleApi
+    count: int = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.count += 1
+        if self.count == 1:
+            return error(401, code="unauthorized", message="credentials changed")
+        return httpx.Response(200, json=self.api.status)
+
+
 @pytest.mark.asyncio
 async def test_a_stale_token_is_renewed_once(enter: EnterClient) -> None:
     """§7.3: a 401 is terminal for the session, so we re-login once and never loop."""
     api = FakeAmuleApi()
     client = await enter(_client(api))
-    stale = {"count": 0}
-
-    def once(request: httpx.Request) -> httpx.Response:
-        stale["count"] += 1
-        if stale["count"] == 1:
-            return error(401, code="unauthorized", message="credentials changed")
-        return httpx.Response(200, json=api.status)
-
-    api.overrides[("GET", "/api/v1/status")] = once
+    stale = _StaleOnce(api=api)
+    api.overrides[("GET", "/api/v1/status")] = stale
     await client.status()
 
     assert api.logins == 2
-    assert stale["count"] == 2
+    assert stale.count == 2
 
 
 @pytest.mark.asyncio
@@ -524,20 +579,26 @@ async def test_a_second_401_ends_the_session_instead_of_looping(enter: EnterClie
     assert [request.url.path for request in api.requests].count("/api/v1/status") == 2
 
 
+@dataclass(kw_only=True)
+class _StaleTwice:
+    """Refuses the first two status reads as stale tokens, then answers ``api``'s status."""
+
+    api: FakeAmuleApi
+    count: int = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.count += 1
+        if self.count <= 2:
+            return error(401, code="unauthorized", message="amuleapi restarted")
+        return httpx.Response(200, json=self.api.status)
+
+
 @pytest.mark.asyncio
 async def test_calls_rejected_together_renew_the_token_once(enter: EnterClient) -> None:
     """A daemon restart rejects every call in flight: one login renews them all."""
     api = FakeAmuleApi()
     client = await enter(_yielding_client(api))
-    rejected = {"count": 0}
-
-    def stale_twice(request: httpx.Request) -> httpx.Response:
-        rejected["count"] += 1
-        if rejected["count"] <= 2:
-            return error(401, code="unauthorized", message="amuleapi restarted")
-        return httpx.Response(200, json=api.status)
-
-    api.overrides[("GET", "/api/v1/status")] = stale_twice
+    api.overrides[("GET", "/api/v1/status")] = _StaleTwice(api=api)
     await asyncio.gather(client.status(), client.status())
 
     assert api.logins == 2  # the first session's, then one renewal for both calls

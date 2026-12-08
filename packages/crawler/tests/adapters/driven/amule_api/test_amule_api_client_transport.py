@@ -5,6 +5,7 @@ import socket
 import struct
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
 
@@ -95,21 +96,45 @@ async def test_a_connection_lost_before_its_answer_is_an_unreachable_daemon(
             await client.status()
 
 
+@dataclass(frozen=True, kw_only=True)
+class _AnswerNothing:
+    """Answers nothing, closing the connection once ``released`` is set."""
+
+    released: asyncio.Event
+
+    async def __call__(self, *, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await self.released.wait()
+        writer.close()
+
+
 @pytest.mark.asyncio
 async def test_an_answer_past_the_timeout_is_an_unreachable_daemon(enter: EnterClient) -> None:
     released = asyncio.Event()
 
-    async def answer_nothing(*, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await released.wait()
-        writer.close()
-
-    async with _serving(answer_nothing) as port:
+    async with _serving(_AnswerNothing(released=released)) as port:
         client = await enter(_client(port, timeout_seconds=0.1))
         try:
             with pytest.raises(ClientUnreachableError, match="POST /auth/login"):
                 await client.status()
         finally:
             released.set()
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Trickle:
+    """Answers a 200 announcing a megabyte, then a byte every 0.05 s until ``released`` is set."""
+
+    released: asyncio.Event
+
+    async def __call__(self, *, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n")
+        with suppress(ConnectionError):  # the client hangs up once its bound expires
+            while not self.released.is_set():
+                writer.write(b" ")
+                await writer.drain()
+                await AsyncioMonotonicClock().sleep(timedelta(seconds=0.05))
+        writer.close()
 
 
 @pytest.mark.asyncio
@@ -120,17 +145,7 @@ async def test_an_answer_trickled_past_the_request_bound_is_an_unreachable_daemo
     2 s, can end it."""
     released = asyncio.Event()
 
-    async def trickle(*, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await reader.readuntil(b"\r\n\r\n")
-        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n")
-        with suppress(ConnectionError):  # the client hangs up once its bound expires
-            while not released.is_set():
-                writer.write(b" ")
-                await writer.drain()
-                await AsyncioMonotonicClock().sleep(timedelta(seconds=0.05))
-        writer.close()
-
-    async with _serving(trickle) as port:
+    async with _serving(_Trickle(released=released)) as port:
         # A byte every 0.05 s: a loaded machine stalling the loop up to 0.95 s never ends a read.
         client = await enter(_client(port, timeout_seconds=1.0, request_bound_seconds=2.0))
         status = asyncio.create_task(client.status())

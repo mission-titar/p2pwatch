@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 import pytest
 
 from p2pwatch.domain.identifiers import ClientName
@@ -7,6 +9,16 @@ from tests.contracts.application.ports.driven.search_start_store_contract import
 )
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.support.refused_writes import RefuseWrites
+
+
+@dataclass(frozen=True, kw_only=True)
+class _WritesFail:
+    """Has ``search_start_store`` fail every write from then on."""
+
+    search_start_store: FakeSearchStartStore
+
+    def __call__(self) -> None:
+        self.search_start_store.writes_fail = True
 
 
 class TestFakeSearchStartStore(SearchStartStoreContract):
@@ -24,10 +36,7 @@ class TestFakeSearchStartStore(SearchStartStoreContract):
 
     @pytest.fixture
     def refuse_writes(self, search_start_store: FakeSearchStartStore) -> RefuseWrites:
-        def refuse_writes() -> None:
-            search_start_store.writes_fail = True
-
-        return refuse_writes
+        return _WritesFail(search_start_store=search_start_store)
 
 
 def test_a_store_told_to_fail_its_reads_raises_store_error() -> None:

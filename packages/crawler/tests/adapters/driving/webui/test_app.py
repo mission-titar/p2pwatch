@@ -1397,13 +1397,22 @@ class _TemplateRecorder:
         self.rendered: list[dict[str, Any]] = []
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:  # noqa: PLR0917
-        async def record(message: Message) -> None:
-            if message["type"] == "http.response.debug":
-                self.rendered.append(message["info"])
-            else:
-                await send(message)
-
+        record = _DebugRecordingSend(rendered=self.rendered, send=send)
         await self._app({**scope, "extensions": {"http.response.debug": {}}}, receive, record)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _DebugRecordingSend:
+    """``send``, a debug message's template and context kept in ``rendered`` instead."""
+
+    rendered: list[dict[str, Any]]
+    send: Send
+
+    async def __call__(self, message: Message) -> None:
+        if message["type"] == "http.response.debug":
+            self.rendered.append(message["info"])
+        else:
+            await self.send(message)
 
 
 def _template_reads(loader: FileSystemLoader, *, name: str) -> set[str]:
