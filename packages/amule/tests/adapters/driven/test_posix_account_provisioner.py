@@ -1,9 +1,9 @@
 """PosixAccountProvisioner: groupadd then useradd, each only when its own lookup misses."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from p2pwatch_amule.adapters.driven.posix_account_provisioner import (
-    AccountFinder,
     CommandRunner,
     PosixAccountProvisioner,
 )
@@ -17,16 +17,17 @@ USERADD_NOLOGIN = [*USERADD, "-s", "/usr/sbin/nologin", "amule"]
 CHECKED = {"check": True, "text": True}
 
 
-def _lookup(*, is_present: bool) -> AccountFinder:
+@dataclass(frozen=True, kw_only=True)
+class _Lookup:
     """A ``getgrnam`` or ``getpwnam`` that finds ``amule`` or raises ``KeyError``."""
 
-    def find(name: str) -> object:
+    is_present: bool
+
+    def __call__(self, name: str, /) -> object:
         assert name == "amule"
-        if not is_present:
+        if not self.is_present:
             raise KeyError(name)
         return object()
-
-    return find
 
 
 def _account_provisioner(
@@ -35,8 +36,8 @@ def _account_provisioner(
     return PosixAccountProvisioner(
         home_directory=HOME_DIRECTORY,
         run_command=command_runner.run_command,
-        find_group=_lookup(is_present=has_group),
-        find_user=_lookup(is_present=has_user),
+        find_group=_Lookup(is_present=has_group),
+        find_user=_Lookup(is_present=has_user),
     )
 
 

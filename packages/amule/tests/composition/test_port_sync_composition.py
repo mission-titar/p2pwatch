@@ -2,6 +2,7 @@
 
 import logging
 import socket
+from dataclasses import dataclass
 from datetime import timedelta
 from urllib.request import ProxyHandler, build_opener
 
@@ -37,6 +38,19 @@ def _port_sync_composition(
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _PortForwardedFromTheSecondRound:
+    """Has ``gluetun`` forward 51820 after the first round, then stops the loop at the second."""
+
+    monotonic_clock: FakeMonotonicClock
+    gluetun: FakeGluetunControlServer
+
+    def __call__(self) -> None:
+        if len(self.monotonic_clock.sleeps) == 2:
+            raise _Stop
+        self.gluetun.body = b'{"port": 51820}'
+
+
 def test_port_sync_sets_gluetuns_port_live_under_its_modules_logger_names(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -44,13 +58,9 @@ def test_port_sync_sets_gluetuns_port_live_under_its_modules_logger_names(
     # gluetun has no port for a round, then it forwards 51820.
     with FakeGluetunControlServer() as gluetun, FakeAmuleApiServer() as amule_api:
         gluetun.body = b"{}"
-
-        def between_rounds() -> None:
-            if len(monotonic_clock.sleeps) == 2:
-                raise _Stop
-            gluetun.body = b'{"port": 51820}'
-
-        monotonic_clock.on_sleep = between_rounds
+        monotonic_clock.on_sleep = _PortForwardedFromTheSecondRound(
+            monotonic_clock=monotonic_clock, gluetun=gluetun
+        )
         env = {
             "GLUETUN_CONTROL_URL": gluetun.control_url,
             "PORT_SYNC_POLL_SECONDS": "5",
@@ -78,15 +88,15 @@ def test_port_sync_sets_gluetuns_port_live_under_its_modules_logger_names(
     ]
 
 
+def _stop() -> None:
+    raise _Stop
+
+
 def test_a_first_round_before_amuleapi_listens_leaves_amuled_running(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monotonic_clock = FakeMonotonicClock()
-
-    def stop() -> None:
-        raise _Stop
-
-    monotonic_clock.on_sleep = stop
+    monotonic_clock.on_sleep = _stop
     # amuleapi's starting state: it listens only once its EC login succeeded.
     with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))

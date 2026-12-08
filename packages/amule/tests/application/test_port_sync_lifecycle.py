@@ -39,6 +39,20 @@ class RoundCallback(Protocol):
     def __call__(self) -> None: ...
 
 
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class _StopAfterTheLastRound:
+    """Stops the loop at its ``rounds``-th sleep, else calls ``between_rounds``."""
+
+    monotonic_clock: FakeMonotonicClock
+    rounds: int
+    between_rounds: RoundCallback
+
+    def __call__(self) -> None:
+        if len(self.monotonic_clock.sleeps) == self.rounds:
+            raise _Stop
+        self.between_rounds()
+
+
 class Node:
     """amuleapi recording into an action list, gluetun's port, a clock, a logger."""
 
@@ -58,13 +72,9 @@ class Node:
         raises: type[Exception] = _Stop,
     ) -> None:
         """Runs the loop until its ``rounds``-th sleep, or until it ``raises``."""
-
-        def stop_after_the_last_round() -> None:
-            if len(self.monotonic_clock.sleeps) == rounds:
-                raise _Stop
-            self.between_rounds()
-
-        self.monotonic_clock.on_sleep = stop_after_the_last_round
+        self.monotonic_clock.on_sleep = _StopAfterTheLastRound(
+            monotonic_clock=self.monotonic_clock, rounds=rounds, between_rounds=self.between_rounds
+        )
         with pytest.raises(raises):
             PortSyncLifecycle(
                 port_sync_settings=port_sync_settings,
@@ -106,14 +116,19 @@ def test_a_rejected_port_is_logged_amuled_left_on_its_port_and_retried_at_the_ne
     assert node.logger.lines == [rejected, rejected]
 
 
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class _ReadyForTheSet:
+    listen_port_client: FakeListenPortClient
+
+    def __call__(self) -> None:
+        self.listen_port_client.set_error = None
+
+
 def test_amuleapi_not_ready_at_the_first_round_is_logged_and_retried_at_the_next_poll(
     node: Node,
 ) -> None:
-    def ready() -> None:
-        node.listen_port_client.set_error = None
-
     node.listen_port_client.set_error = NOT_READY
-    node.between_rounds = ready
+    node.between_rounds = _ReadyForTheSet(listen_port_client=node.listen_port_client)
     node.run_loop(rounds=2)
     assert node.actions == [READ, SET, READ, SET]
     assert node.logger.lines[0] == LoggedLine(
@@ -128,14 +143,19 @@ def test_a_port_set_live_is_read_back_at_the_next_poll_and_not_set_again(node: N
     assert node.actions == [READ, SET, READ]
 
 
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class _ReadyForTheRead:
+    listen_port_client: FakeListenPortClient
+
+    def __call__(self) -> None:
+        self.listen_port_client.read_error = None
+
+
 def test_amuleapi_not_ready_for_the_read_is_logged_and_retried_at_the_next_poll(
     node: Node,
 ) -> None:
-    def ready() -> None:
-        node.listen_port_client.read_error = None
-
     node.listen_port_client.read_error = NOT_READY
-    node.between_rounds = ready
+    node.between_rounds = _ReadyForTheRead(listen_port_client=node.listen_port_client)
     node.run_loop(rounds=2)
     assert node.actions == [READ, READ, SET]
     assert node.logger.lines[0] == LoggedLine(
@@ -143,6 +163,18 @@ def test_amuleapi_not_ready_for_the_read_is_logged_and_retried_at_the_next_poll(
         message="amuleapi is not ready, 51820 waits for the next poll "
         "(POST /api/v1/auth/login: <urlopen error [Errno 111] refused>)",
     )
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class _NextFailure:
+    """Has the read fail with the next of ``pending``, then succeed once none is left."""
+
+    pending: list[Exception]
+    listen_port_client: FakeListenPortClient
+
+    def __call__(self) -> None:
+        self.pending.pop(0)
+        self.listen_port_client.read_error = self.pending[0] if self.pending else None
 
 
 def test_any_other_failure_of_a_round_is_logged_with_its_trace_and_retried_at_the_next_poll(
@@ -155,13 +187,8 @@ def test_any_other_failure_of_a_round_is_logged_with_its_trace_and_retried_at_th
         RuntimeError("a bug"),
     ]
     pending = list(failures)
-
-    def next_failure() -> None:
-        pending.pop(0)
-        node.listen_port_client.read_error = pending[0] if pending else None
-
     node.listen_port_client.read_error = pending[0]
-    node.between_rounds = next_failure
+    node.between_rounds = _NextFailure(pending=pending, listen_port_client=node.listen_port_client)
     node.run_loop(rounds=5)
     assert node.actions == [READ, READ, READ, READ, READ, SET]
     assert node.logger.lines == [
