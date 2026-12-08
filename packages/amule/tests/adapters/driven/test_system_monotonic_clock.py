@@ -11,6 +11,12 @@ from tests.contracts.application.ports.driven.monotonic_clock_contract import (
 )
 
 
+def _elapsed_on_the_system_clock(action: Action) -> timedelta:
+    before = time.monotonic_ns()  # noqa: TID251
+    action()
+    return timedelta(microseconds=(time.monotonic_ns() - before) / 1000)  # noqa: TID251
+
+
 class TestSystemMonotonicClock(MonotonicClockContract):
     @pytest.fixture
     def monotonic_clock(self) -> SystemMonotonicClock:
@@ -18,9 +24,4 @@ class TestSystemMonotonicClock(MonotonicClockContract):
 
     @pytest.fixture
     def elapsed_during(self) -> ElapsedDuring:
-        def elapsed(action: Action) -> timedelta:
-            before = time.monotonic_ns()  # noqa: TID251
-            action()
-            return timedelta(microseconds=(time.monotonic_ns() - before) / 1000)  # noqa: TID251
-
-        return elapsed
+        return _elapsed_on_the_system_clock
