@@ -40,7 +40,13 @@ class FakeAmuleApiServer:
         self.is_holding = False
         self.requests: list[ApiRequest] = []
         self._released = Event()
-        self._server = _AmuleApiHttpServer(("127.0.0.1", 0), fake=self)
+        self._server = _AmuleApiHttpServer(
+            ("127.0.0.1", 0),
+            fake=self,
+            released=self._released,
+            login=self._login,
+            preferences=self._preferences,
+        )
         host, bound_port = self._server.server_address[:2]
         self.api_url = f"http://{host!s}:{bound_port}"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -75,11 +81,22 @@ class FakeAmuleApiServer:
 
 
 class _AmuleApiHttpServer(ThreadingHTTPServer):
-    """Serves ``fake``, which each of its requests reads."""
+    """Serves ``fake``, which each of its requests reads, and the fake's ``released`` and routes."""
 
-    def __init__(self, server_address: tuple[str, int], *, fake: FakeAmuleApiServer) -> None:
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        *,
+        fake: FakeAmuleApiServer,
+        released: Event,
+        login: Route,
+        preferences: Route,
+    ) -> None:
         super().__init__(server_address, _AmuleApiRequestHandler)
         self.fake = fake
+        self.released = released
+        self.login = login
+        self.preferences = preferences
 
 
 class _AmuleApiRequestHandler(BaseHTTPRequestHandler):
@@ -90,15 +107,15 @@ class _AmuleApiRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         fake = self.server.fake
         if self.path == "/api/v1/preferences":
-            self._answer(fake._preferences)
+            self._answer(self.server.preferences)
             return
         self._answer(lambda request: (fake.health_status, fake.health_body))
 
     def do_POST(self) -> None:
-        self._answer(self.server.fake._login)
+        self._answer(self.server.login)
 
     def do_PATCH(self) -> None:
-        self._answer(self.server.fake._preferences)
+        self._answer(self.server.preferences)
 
     def _answer(self, route: Route) -> None:
         fake = self.server.fake
@@ -109,7 +126,7 @@ class _AmuleApiRequestHandler(BaseHTTPRequestHandler):
         )
         fake.requests.append(request)
         if fake.is_holding:
-            fake._released.wait()
+            self.server.released.wait()
             return
         if fake.raw_reply is not None:
             self.wfile.write(fake.raw_reply)

@@ -18,7 +18,7 @@ class FakeGithubServer:
         self.requests: list[tuple[str, Message]] = []
         self.is_holding = False
         self._released = Event()
-        self._server = _GithubHttpServer(("127.0.0.1", 0), fake=self)
+        self._server = _GithubHttpServer(("127.0.0.1", 0), fake=self, released=self._released)
         host, port = self._server.server_address[:2]
         self.api_url = f"http://{host!s}:{port}"
         self.url_opener = build_opener(ProxyHandler({}))  # direct, whatever HTTP_PROXY says
@@ -45,11 +45,14 @@ class FakeGithubServer:
 
 
 class _GithubHttpServer(ThreadingHTTPServer):
-    """Serves ``fake``, which each of its requests reads."""
+    """Serves ``fake``, which each of its requests reads, and the fake's ``released``."""
 
-    def __init__(self, server_address: tuple[str, int], *, fake: FakeGithubServer) -> None:
+    def __init__(
+        self, server_address: tuple[str, int], *, fake: FakeGithubServer, released: Event
+    ) -> None:
         super().__init__(server_address, _GithubRequestHandler)
         self.fake = fake
+        self.released = released
 
 
 class _GithubRequestHandler(BaseHTTPRequestHandler):
@@ -61,7 +64,7 @@ class _GithubRequestHandler(BaseHTTPRequestHandler):
         fake = self.server.fake
         fake.requests.append((self.path, self.headers))
         if fake.is_holding:
-            fake._released.wait()
+            self.server.released.wait()
             return
         accept = self.headers["Accept"]
         status, body = fake.answers_by_path_and_accept.get(
