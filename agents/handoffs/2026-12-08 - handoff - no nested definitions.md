@@ -1,19 +1,19 @@
 # Handoff: no function or class defined inside another (tier Spec)
 
 Drafted by block 60's teammate from the block reports (#911, #912, #914, #915, #916, the collapsed "Block report" of
-each pull request body), its own and the lead's notes; to be corrected by the closing block (80) with the holistic
-review. Spec: `agents/specs/2026-12-08-no-nested-definitions.md`, decisions D1 to D6, shipping `BACKLOG.md`'s "No nested
-function" (Technical improvements), entered by `agents/specs/2026-12-07-composition-composers-and-connection-scopes.md`
-section 6. It replaces that entry's `functools.partial` as a nested function's replacement (D4). The lot's base is
-`main` at `74b4b35c`.
+each pull request body), its own and the lead's notes, completed by block 70's from #917's report and its own; to be
+corrected by the closing block (80) with the holistic review. Spec: `agents/specs/2026-12-08-no-nested-definitions.md`,
+decisions D1 to D6, shipping `BACKLOG.md`'s "No nested function" (Technical improvements), entered by
+`agents/specs/2026-12-07-composition-composers-and-connection-scopes.md` section 6. It replaces that entry's
+`functools.partial` as a nested function's replacement (D4). The lot's base is `main` at `74b4b35c`.
 
 ## Current state
 
-- **No function or class is defined inside a function, and no class inside a class** (blocks 10 to 60). The block 70
-  rule's pattern, run inline (`kind: function_definition` or `class_definition` inside a `function_definition`, and a
-  `class_definition` inside a `class_definition`, `stopBy: end`), prints 141 matches in 47 files at `74b4b35c` and 0 at
-  block 60's tip; an `ast` walk of every tracked Python file outside `agents/reference/` agrees (0). The dated scripts
-  under `agents/reference/` keep 2, outside the rule's globs.
+- **No function or class is defined inside a function, and no class inside a class** (blocks 10 to 60), and the gate
+  refuses one (D1, block 70): the ast-grep rule `no-nested-definition`, `severity: error`, run alone (appendix B's
+  command), prints 141 matches in 47 files at `74b4b35c` (29 in `src`, the spec's count) and 0 at block 70's tip; an
+  `ast` walk of every tracked Python file outside `agents/reference/` agrees (0, block 60). The dated scripts under
+  `agents/reference/` keep 2 (`compare.py`, `kill_test.py`), outside the scan's globs.
 - **The webui's pages are the async methods of `WebuiPages`** (D2, block 10), built by constructor injection with the
   webui's dependencies; `build_app` keeps its signature, builds the templates and the pages, then routes each path to a
   bound method in the same order. The nav's context processor is the callable dataclass `_NavContext`; the interval
@@ -24,8 +24,10 @@ section 6. It replaces that entry's `functools.partial` as a nested function's r
   never a one-element list. Production (block 20): `_KeyRefusal`, `_Beat`, `_MigrationsProgress`, `_ReclaimProgress`,
   `_CopyProgress`, `_ComparisonProgress`, `_QueryBudget`, `_Recorded`, `_TickingUntilEnded`, `_PlaceholderReplacer`;
   module functions `_fired`, `_fold_stored`, `_dump_traceback_to_stderr_later`.
-- **No `functools.partial` is left** (D4, blocks 20 and 30): 10 calls at the base, 0 at block 60's tip
-  (`git grep -n "partial(" -- 'packages/*.py'` prints only a test named `..._is_partial`). The ban itself is block 70's.
+- **No `functools.partial` is left, and the gate refuses one** (D4): 10 calls at the base, 0 from block 30's tip
+  (`git grep -n "partial(" -- 'packages/*.py'` prints only a test named `..._is_partial`); ruff's `banned-api` refuses
+  `functools.partial` and `functools.partialmethod` (block 70), "Write a callable object carrying its values: no type
+  checker sees a partial missing an argument."
 - **The four fake HTTP servers' handlers are module-level classes** (block 40): a `ThreadingHTTPServer` subclass
   holding the fake, a handler reading it from `self.server`, annotated with that subclass. `test_fake_files.py` leaves
   out a class whose name starts with `_`, a double being what other test modules import.
@@ -39,7 +41,6 @@ section 6. It replaces that entry's `functools.partial` as a nested function's r
   harness. The login scenario's
   crawl is the callable dataclass `_Crawling`, since `_run` takes a callable with no argument; the wiring test's stalled
   logout the callable dataclass `_StalledLogout`.
-- **The gate does not yet refuse a nested definition or a partial**: block 70 (below).
 
 ## Accepted limits
 
@@ -63,13 +64,13 @@ The spec's section 6 (the operator's choices, 2026-12-08):
 | 30 | #914 | `refactor/test-callbacks-as-objects` | the tests' callbacks and partials as objects; past both bounds, approved on its row | 953, 28 (950, 28) |
 | 40 | #915 | `refactor/fake-server-handlers` | the fake HTTP servers' handlers at module level | 247, 5 (240, 4) |
 | 50 | #916 | `test/virtual-time-coroutine-tests` | 33 tests as coroutines on the virtual loop | 440, 6 (360, 5) |
-| 60 | (block 60's) | `refactor/test-coroutines-at-module-level` | the tests' other coroutines at module level; this draft | 333, 8 (300, 8) |
-| 70 | | `chore/no-nested-definition-rule` | the rule, the ban on `functools.partial`, the backlog entry deleted | (55, 4) |
+| 60 | #917 | `refactor/test-coroutines-at-module-level` | the tests' other coroutines at module level; this draft | 333, 8 (300, 8) |
+| 70 | (block 70's) | `chore/no-nested-definition-rule` | the rule, the ban on `functools.partial`, the backlog entry deleted; this draft completed | 60, 4 (55, 4) |
 | 80 | | `docs/no-nested-definitions-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5. The lot at block 60's tip: 60 files, +1 833 / -1 149 outside `agents/`
-  (`git diff --shortstat main...HEAD -- . ':!agents'`, 2026-12-08).
+  (`git diff --shortstat main...HEAD -- . ':!agents'`, 2026-12-08); at block 70's tip, 63 files, +1 890 / -1 153.
 - **Nested definitions left at each block's tip** (the inline rule, or an `ast` walk standing in for it): 141 in 47
   files at the base; 125 in 46 (10); 112 in 37, none in `src` (20); 59 (30); 44 (40); 21 in 8 files (50); 0 (60).
 - **Departures, per block** (each as its report states it):
@@ -112,7 +113,9 @@ The spec's section 6 (the operator's choices, 2026-12-08):
     `_signal_twice_the_second_inside_a_statement` (POSIX process); `_searching_for_an_hour`,
     `_ticking_for_a_hundred_searches`, `_request_the_shutdown`, `_serve_then_stop`, `_stop_during_the_logout` and
     `_StalledLogout`.
-  - **70**: (block 70 fills its row.)
+  - **70**: none. Choices within the spec: the rule's tests hold the spec's cases and two more, a decorated method
+    (valid) and a `def` inside an `async def` (invalid); the task's help says "nested definitions"; the rule's message
+    names the replacements (D3, D6) and its note the reason, offering no exception comment.
 
 ## The holistic review's findings, and their exits
 
@@ -128,16 +131,16 @@ The spec's section 6 (the operator's choices, 2026-12-08):
 | 40 | none, no new behaviour | |
 | 50 | the hook handing every test asyncio's loop (`E assert False` / `isinstance(<_UnixSelectorEventLoop ...>, VirtualLoop)`); `running_virtual_loop()` unchecked (`E Failed: DID NOT RAISE RuntimeError`); a marked test requesting `virtual_loop` (pytester, `assert {'passed': 2,...rors': 0, ...} == {'passed': 0,...rors': 1, ...}`) | each against a stub |
 | 60 | none, no new behaviour | the three renamed stack assertions pass only if the child's dump prints the new name |
-| 70 | (block 70) | |
+| 70 | `ast-grep/tests/no-nested-definition-test.yml` before the rule: `Error: 1 test case(s) matched no rule.`, not an assertion; then against a stub rule matching nothing, `FAIL no-nested-definition  ....MMMMMMM`; each arm's need, a rule refusing anything inside a class (`.NN........`, the two methods) and one without the class-in-class arm (`..........M`) | the rule then `PASS no-nested-definition  ...........`; `ruff check` on a scratch file importing and calling `functools.partial` and naming `partialmethod`: `All checks passed!` before the ban, 3 `TID251` after; `ast-grep scan` on a scratch nested `def`: `error[no-nested-definition]`, exit 1 |
 
 ## Section 4's rows, where each is held
 
 | Row | Held by |
 |---|---|
-| A contributor defines a function or a class inside a function, or a class inside a class | (block 70: the rule and its test) |
-| A contributor calls `functools.partial` | (block 70: `banned-api`) |
-| A contributor passes a lambda | (block 70: the rule's valid case) |
-| A reader looks for what a callback written with `def` or `class` reads | the inline rule's count, 0 at block 60's tip (2026-12-08) |
+| A contributor defines a function or a class inside a function, or a class inside a class | `no-nested-definition` and its test, run by `code-pattern-check` (block 70) |
+| A contributor calls `functools.partial` | ruff's `banned-api`, TID251 (block 70) |
+| A contributor passes a lambda | the rule's valid case, a lambda in a function (block 70) |
+| A reader looks for what a callback written with `def` or `class` reads | the rule's count, 0 at block 70's tip (2026-12-08) |
 | A reader opens a webui page | `WebuiPages` (block 10) |
 | A reader opens a test of a timing on the virtual loop that only awaits | the 33 `virtual_time` marks, an `ast` count over the two files (block 50); `run_until_complete` in neither |
 
@@ -145,8 +148,8 @@ The spec's section 6 (the operator's choices, 2026-12-08):
 
 | Check | Result |
 |---|---|
-| Each package collects the same test ids, the integration markers included (`-m ''`) | crawler 3229 at the base, 3229 at each of blocks 10 to 40's tips, 3232 at 50's and 60's, the 3 new ids of `tests/support/test_virtual_time.py` the only difference; amule 235 (30, 40), amule_bump 82 (40), each `diff` empty |
-| Each test file keeps its number of assertions | appendix B's `ast` count at `74b4b35c` and at block 60's tip, read through `git show`: identical for all 622 files, `tests/support/test_virtual_time.py` new with 2 (2026-12-08) |
+| Each package collects the same test ids, the integration markers included (`-m ''`) | crawler 3229 at the base, 3229 at each of blocks 10 to 40's tips, 3232 at 50's and 60's, the 3 new ids of `tests/support/test_virtual_time.py` the only difference; amule 235 (30, 40), amule_bump 82 (40), each `diff` empty; block 70 touches no package (`git diff --stat` empty), and at its tip amule 235, amule_bump 82, coverage_checks 71, crawler 3232, pytest_settings 4, template_checks 64, vex_checks 131, the last four untouched by the lot |
+| Each test file keeps its number of assertions | appendix B's `ast` count at `74b4b35c`, read through `git show`, and at block 60's tip, then block 70's: identical for all 622 files, `tests/support/test_virtual_time.py` new with 2 (2026-12-08) |
 | Every webui route, page and header | block 10's route probe; the webui's tests unchanged |
 | The config's refusals, the progress lines, the console's budget, the watchdog's beats | blocks 10 and 20 change no test's code but `test_app.py`'s docstring (`git diff -U0 <parent>...HEAD -- 'packages/*/tests/*'`) |
 
@@ -155,7 +158,7 @@ The spec's section 6 (the operator's choices, 2026-12-08):
 - **Fix-backs**: none so far. **Cascaded rebases**: none so far. **Runs re-triggered**: none so far.
 - **Runs**, one `pull_request` run per pull request, each green at its first try, `build-and-verify` on amd64 and arm64
   included (`gh run list --branch <head>`, 2026-12-08): #911 `48098944126`, #912 `48101000085`, #914 `48105500962`,
-  #915 `48107553914`; #916 `48110605070` in progress when this was drafted.
+  #915 `48107553914`, #916 `48110605070`; #917 `48113421918` in progress when block 70 completed this draft.
 - No body called unreadable so far.
 
 ## Pitfalls learned
@@ -184,6 +187,8 @@ The spec's section 6 (the operator's choices, 2026-12-08):
   ini, else `pytest_settings`' unknown-mark error fails the collection too.
 - **A child's stack dump prints a coroutine by its name** (60): moved to module level, a private coroutine's name
   carries its underscore, and the assertion reading it follows.
+- **`ast-grep test` with a test file and no rule of its id fails as a missing rule** (70): `matched no rule`, no
+  verdict; a stub rule matching nothing gives the red step on the cases.
 - **A teammate idle "waiting for the Docker run" was not woken when it ended** (30): the common brief now asks a
   long command in the foreground, or its exit line awaited in the foreground.
 
@@ -199,7 +204,7 @@ The spec's section 6 (the operator's choices, 2026-12-08):
 ## `BACKLOG.md`
 
 Block 10 added the Debt entry "The tests stepping the virtual loop through a harness become coroutines". Block 70
-deletes "No nested function". Block 80 reconciles the rest; the spec's other adjacent items keep their text.
+deleted "No nested function". Block 80 reconciles the rest; the spec's other adjacent items keep their text.
 
 ## For the closing block
 
@@ -212,6 +217,6 @@ deletes "No nested function". Block 80 reconciles the rest; the spec's other adj
 
 ## Next step
 
-Block 70, the rule and the ban; then the closing block (80) with the holistic review. The operator reads the stack and
-merges it with `gh stack merge --rebase`, the lead first rebasing it onto `main` if it moved. The lot changes what the
+The closing block (80) with the holistic review. The operator reads the stack and merges it with
+`gh stack merge --rebase`, the lead first rebasing it onto `main` if it moved. The lot changes what the
 image ships without changing its behaviour; a release is the operator's decision, v5 planned after lots 5 to 7.
