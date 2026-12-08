@@ -41,7 +41,8 @@ class VirtualLoop(asyncio.SelectorEventLoop):
 
 @pytest.fixture
 def virtual_loop() -> Iterator[VirtualLoop]:
-    """A loop the test runs with ``run_until_complete``, handed out first to what reads its time."""
+    """A loop a harness builds its objects on, then steps with ``run_until_complete``; a test that
+    is a coroutine is marked ``virtual_time`` instead, and reads ``running_virtual_loop()``."""
     loop = VirtualLoop()
     yield loop
     loop.close()

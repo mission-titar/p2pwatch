@@ -55,7 +55,7 @@ markers = [
     "orchestration_integration: real crawl loop against a real amuled provided by the caller (P2PWATCH_TEST_API_HOST, see docs/contributing/testing.md); deselected by default, dedicated run: cd packages/crawler && uv run pytest -m orchestration_integration --no-cov",
     "download_integration: start plus downloads read against a real amuled provided by the caller (P2PWATCH_TEST_API_HOST, see docs/contributing/testing.md); deselected by default, dedicated run: cd packages/crawler && uv run pytest -m download_integration --no-cov",
     "compose_integration: e2e smoke of the assembled docker compose stack (no VPN), Docker and compose required; deselected by default, dedicated run: cd packages/crawler && uv run pytest -m compose_integration --no-cov",
-    "virtual_time: runs the test on a VirtualLoop, which it reads with running_virtual_loop() (tests/conftest.py)",
+    "virtual_time: runs the test on a VirtualLoop, which it reads with running_virtual_loop() (tests/support/virtual_time.py)",
 ]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"

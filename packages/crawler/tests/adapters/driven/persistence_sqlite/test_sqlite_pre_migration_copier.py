@@ -111,17 +111,17 @@ def _gb(size_bytes: int) -> str:
     return f"{size_bytes / 1e9:.1f} GB"
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(kw_only=True)
 class _TickOncePartlyWritten:
-    """A progress handler ticking ``ticker`` once ``partial`` holds bytes, kept in ``written``."""
+    """A progress handler ticking ``ticker`` once ``partial`` holds bytes, their count kept."""
 
     partial: Path
     ticker: FakeTicker
-    written: list[int]
+    written_bytes: int = 0
 
     def __call__(self) -> int:
-        if not self.written and self.partial.exists() and self.partial.stat().st_size > 0:
-            self.written.append(self.partial.stat().st_size)
+        if not self.written_bytes and self.partial.exists() and self.partial.stat().st_size > 0:
+            self.written_bytes = self.partial.stat().st_size
             self.ticker.tick()
         return 0
 
@@ -133,8 +133,7 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
     path = tmp_path / "data" / "catalog.db"
     partial = path.parent / "catalog.db.pre-0003.partial"
     ticker = FakeTicker()
-    written: list[int] = []
-    tick = _TickOncePartlyWritten(partial=partial, ticker=ticker, written=written)
+    tick = _TickOncePartlyWritten(partial=partial, ticker=ticker)
     with _seeded(path, scripts=scripts) as connection:
         connection.execute(
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) "
@@ -151,7 +150,7 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
             _copier(ticker=ticker).ensure_copy(
                 connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
-    [written_bytes] = written
+    written_bytes = tick.written_bytes
     assert 0 < written_bytes < live_bytes
     assert caplog.messages == [
         f"pre-migration copy of {path}: writing {_gb(live_bytes)} to {partial}; "
