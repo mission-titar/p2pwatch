@@ -40,8 +40,9 @@ function building every work and D5's run as the only function entering a resour
   opener was renamed (block 20; its module, its tests, every name and string saying opener, `ReaderOpener` become
   `ReaderConnector`). Its openings, `database(path, scripts=..., exclusive=False)`, `catalog(path, exclusive=False)`,
   `local(path)`, `reader(path)` and `in_memory()`, return a `ConnectionScope`, entered by `with` or `async with`, which
-  opens at its entry and closes at its exit however the block ends; the bare openings are private, and the tests are
-  named after the scopes (block 60). The run, the reading thread, the console (a scope per query), the merge's checks
+  opens at its entry and closes at its exit however the block ends, and, never entered, warns `ResourceWarning` at its
+  destruction, naming its opening and its path, which fails the test that dropped it (block 60); the bare openings are
+  private, and the tests are named after the scopes (block 60). The run, the reading thread, the console (a scope per query), the merge's checks
   (`in_memory()`), the pre-migration copy (through `ReaderConnector`, which returns an
   `AbstractContextManager[sqlite3.Connection]`) and the merge enter scopes; `closing_database` is gone. The merge
   enters its destination on a `contextlib.ExitStack` inside the narrow `try` that translates its opening's errors, and
@@ -86,19 +87,20 @@ The spec's section 6 (the operator's choices, 2026-12-06 and 2026-12-07):
 | 30 | #907 | `refactor/process-and-crawl-composers` | the process's and the crawl's composers, every work built by the crawl's, the works' tests through doubles | 3 741, 23 (1 900, 17) |
 | 40 | #908 | `refactor/reading-composer` | the reading thread's composer on connections the thread opens and closes, the pool removed | 1 177, 30 (650, 20) |
 | 50 | #909 | `refactor/connection-scopes` | every opening a scope, the tests included, the bare openings gone | 1 491, 74 (1 580, 80) |
-| 60 | (this block) | `docs/composition-composers-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 102, 9 (40, 3) |
+| 60 | (this block) | `docs/composition-composers-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 221, 12 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
-  spec's section 5. The lot at block 60's tip: 124 files, +4 460 / -3 437 outside `agents/`
+  spec's section 5. The lot at block 60's tip: 124 files, +4 581 / -3 437 outside `agents/`
   (`git diff --shortstat main...HEAD -- . ':!agents'`, 2026-12-08).
 - **Past the bounds by the operator's choice** (section 5): blocks 30, 40 and 50 keep each reorganization whole; block
   20 is flagged mechanical on its row. The operator accepted block 30's size when the lead reported it.
 - **Block 50's split**: `src` 210 lines in 8 files; the tests 1 276 lines in 62 files, 1 016 ignoring whitespace (the
   bodies re-indented under a `with`); `.claude` and `ast-grep` 5 lines in 4 files.
-- **Block 60's**: the holistic findings 1, 2, 3 and 7 and the lead's probe in five test modules and the fake amuled
-  (97 lines, 22 of them the renames), the composers' property's docstring, the architecture page and `BACKLOG.md` (5
-  lines); the spec's six marks and this handoff outside the counts. Past its estimate by the 22 test names renamed
-  (finding 7) and the three tests' changes.
+- **Block 60's**: the tests and the fake amuled 192 lines in seven modules (22 of them finding 7's renames, 95 of
+  finding 4's scope tests); `src` 24 lines, finding 4's warning in the connector and the composers' property's
+  docstring; the architecture page, `BACKLOG.md` and `.claude/rules/persistence.md` 5 lines; the spec's six marks and
+  this handoff outside the counts. Past its estimate by finding 4's fix, which the operator chose in the block, the 22
+  renames and the three tests' changes.
 - **Departures, per block** (each as its report states it):
   - **10**: none. A first version converted only asyncio's own `TimeoutError`; the lead asked for `main`'s behaviour
     exactly, restored with its test (`bd7f629c`), one push, one run re-triggered. The spec marked at Wrap.
@@ -136,7 +138,10 @@ The spec's section 6 (the operator's choices, 2026-12-06 and 2026-12-07):
     (finding 3): daemon threads alone left its own assertion waiting on the held lock (probe below); the other
     refused-search test of `test_crawl_composer.py` takes the fake's new option too, so the module has one way to
     refuse a search; `test_open_*` names that use the verb for the module's `_open(...)` helper over `database(...)`
-    are kept, finding 7 naming the four removed openings; lot 7's `BACKLOG.md` entry amended (below).
+    are kept, finding 7 naming the four removed openings; lot 7's `BACKLOG.md` entry amended (below). Finding 4: the
+    warning names `database(<path>)` for `catalog` and `local`, both opening through `database`; the scope's flag is a
+    class attribute, so that `__del__` on a scope whose `__init__` never ended reads it; that case's test fails under
+    its mutation through the project's unraisable-exception filter, not on its assertion.
 
 ## The holistic review's findings, and their exits
 
@@ -147,7 +152,7 @@ Numbered in the report's order; "spec:N" a line of the spec at block 50's tip.
 | 1 | The channel-part test refused both channels' searches: M1, each search recorded on the other channel's part, left every crawl composer test green | Fixed (60): `FakeAmuleApi(refused_search_types=...)`, the test refusing Kad's alone and asserting `["channel amuled kad"]` again, red under M1 |
 | 2 | No test of an app scope raising at its entry: M2, the entry moved outside the thread's `try`, left 32 tests green | Fixed (60): `test_an_app_scope_failing_at_its_entry_ends_its_thread_and_its_start_at_once`, red under M2 |
 | 3 | `LockedCachedProperty`'s test threads not daemon: a read held for good would hold pytest's exit | Fixed (60): daemon threads, and the nested read's assertion counts before reading through the lock |
-| 4 | A scope never entered opens nothing, and nothing refuses it (39 met in block 50) | Pending the operator's choice: an ast-grep rule in this block, or a `BACKLOG.md` entry |
+| 4 | A scope never entered opens nothing, and nothing refuses it (39 met in block 50) | Fixed (60), the operator's choice of a warning at destruction over the ast-grep rule (the lead: "L'avertissement à la destruction dans ce bloc, à la place de la règle ?", the operator: "Ok"): `ConnectionScope` never entered warns `ResourceWarning` at its destruction, naming its opening and path, and `pytest_settings`' `error::ResourceWarning` and `error::pytest.PytestUnraisableExceptionWarning` fail the test that dropped it. The lead's probe (a toy scope, those two filters): a bare call, `_ = opening()` and a scope put in a list each failed their test, an entered scope passed; this block's probe, a test calling `reader(...)` bare, failed on `ResourceWarning: the scope of reader(.../catalog.db) was never entered, so it opened nothing`, an entered `in_memory()` passed; the whole suite green, no test dropping a scope |
 | 5 | `LockedCachedProperty`'s docstring example cannot happen (the connector is built before the webui's thread starts) | Fixed (60): the example names the engine |
 | 6 | `architecture.md`: "aucune autre de ses fonctions n'en ouvre une", false of `reading_app()` | Fixed (60): no other function opens one of these resources, the webui's thread opening its own read connections |
 | 7 | About twenty test names still named the removed openings | Fixed (60): 22 renamed after the scopes through Serena, 21 in `test_sqlite_database_connector.py`, 1 in `test_sqlite_catalog_copier.py` |
@@ -174,7 +179,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 30 | `LockedCachedProperty` (`assert 0 == 1`, `assert [None] == [(None,)]`, `DID NOT RAISE RuntimeError`; `assert 2 == 1` against a bare `cached_property`); `request_bound` (`assert datetime.timedelta(0) == datetime.timedelta(seconds=60)`); `CrawlComposer`'s 14 against `works` returning `()`; `ProcessComposer`'s 10 against stubs, 9 on their assertions; `no-literal-logger-name`'s two new cases (`Missing`) | `ProcessComposer`'s tenth, the copy before the migrations, passed on its stub; watched failing at Wrap under M3, the pre-migration copier measuring 0 free bytes: `OutOfSpaceError: pre-migration copy of .../catalog.db: 0.1 GB needed in ..., 0.0 GB free, 0.1 GB to free; nothing written`, with three wiring tests (4 failed, 32 passed) |
 | 40 | the server thread's scope on its thread (`assert [('enter', 'M...'MainThread')] == [('enter', 'webui')]`, three tests); the ASGI 3 trap (`'Internal Server Error' == 'ok'`, a 500 in the access log, the lifespans); `ReadingComposer`'s 8 against a bare `Starlette()`; `reading_app()` (`assert (False, False) == (True, True)`, `DID NOT RAISE StoreError`, `sqlite3.ProgrammingError` opening at the call) | |
 | 50 | `ConnectionScope` against a stub opening at its creation and closing nothing: its entry opening (`assert (1, [<sqlite3...>]) == (0, [<sqlite3...>])`), the close at a `with`'s end (`assert False`), at an error (`assert [False] == [True]`), through `async with` (`assert (1, [...], False) == (0, [...], True)`), at a cancel (`assert [False] == [True]`) | the openings turned into `with` are mechanical |
-| 60 | the channel-part test, against the fake's option as a stub refusing nothing (`assert [] == ['channel amuled kad']`), then under M1 (`assert ['channel amuled ed2k'] == ['channel amuled kad']`); the failing scope's entry under M2 (`assert ['webui not s...t within 5 s'] == ['webui threa... on an error']`); the nested read under a lock shared by every attribute (`assert 0 == 1`, then exit status 1; without the daemon thread, 124 under `timeout 30`; before the reorder, 124 under `timeout 60`, the assertion reading `inner`); the lead's two mutations on the raising-builder test, a lock kept by a raising builder (`assert (0, 1) == (1, 2)`, 1 failed, 2 passed, status 1) and one lock shared by every attribute (`assert [] == ["a builder's bug"]`, with the nested read's `assert 0 == 1`, 2 failed, status 1) | each mutation restored with `git checkout`, the tests green after |
+| 60 | the channel-part test, against the fake's option as a stub refusing nothing (`assert [] == ['channel amuled kad']`), then under M1 (`assert ['channel amuled ed2k'] == ['channel amuled kad']`); the failing scope's entry under M2 (`assert ['webui not s...t within 5 s'] == ['webui threa... on an error']`); the nested read under a lock shared by every attribute (`assert 0 == 1`, then exit status 1; without the daemon thread, 124 under `timeout 30`; before the reorder, 124 under `timeout 60`, the assertion reading `inner`); the lead's two mutations on the raising-builder test, a lock kept by a raising builder (`assert (0, 1) == (1, 2)`, 1 failed, 2 passed, status 1) and one lock shared by every attribute (`assert [] == ["a builder's bug"]`, with the nested read's `assert 0 == 1`, 2 failed, status 1); finding 4 against a stub `__del__` warning nothing (`assert ([], []) == (['the scope ...nothing'], [])`, and `assert [] == ['the scope o...ened nothing']` for the connector's three openings), against a `__del__` warning whether entered or not (`assert ['the scope o...ened nothing'] == []`, the three endings of an entered scope), against the flag without its class default (`AttributeError: 'ConnectionScope' object has no attribute '_awaits_its_entry'`, through `PytestUnraisableExceptionWarning`) | each mutation restored with `git checkout`, the tests green after |
 
 ## Section 4's rows, where each is held
 
@@ -238,6 +243,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 - **A scope left as a bare expression opens nothing, and mypy says nothing** (50): an opening expected to raise inside
   `pytest.raises` then fails `DID NOT RAISE`, and one that seeded a database leaves none. An AST scan of the tests for
   a bare scope call, or one closed at once, listed 39 to enter by `with ...: pass`; it lists none at block 50's tip.
+  Since block 60 the scope warns at its destruction and the tests' filters fail the test that dropped it.
 - **uvicorn 0.55 loads a bound `async def` method as ASGI 2** unless `interface="asgi3"`, failing every request and
   running no lifespan (40).
 - **A thread started after another ended may take its id, which an `RLock` holds as its owner** (60: a probe on
@@ -269,7 +275,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 Reconciled by block 60. No entry ships with this lot. Block 10's two entries stay open: the nested-function rule
 (Technical improvements) and the inventory of coined terms (Debt). Lot 7's entry names the two composition lots and
 this lot's visible change, as the previous lot's Wrap named its last-resort exit there (`bb62fa3b`). The spec's other
-adjacent items keep their text. Finding 4's exit: pending the operator's choice.
+adjacent items keep their text. Finding 4 takes no entry: fixed in the block, the operator's choice.
 
 ## Friction
 
