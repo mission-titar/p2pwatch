@@ -16,7 +16,7 @@ refuse any nested definition.
 ## 2. What the operator will see
 
 Nothing: the same crawl, webui, config refusals, log lines and exit codes. A contributor sees the gate refuse a
-nested definition and a `functools.partial`. (Corrected: and a read of another class's private member, block 80.)
+nested definition and a `functools.partial`. (Corrected: and a read of another class's private member, block 75.)
 
 ## 3. Decisions
 
@@ -30,8 +30,8 @@ nested definition and a `functools.partial`. (Corrected: and a read of another c
   reads only its object's state, a method; one that reads nothing, a module function.** *The type checker then checks
   the callback's signature against the one its receiver expects.* Blocks 10 to 40, 60. (Corrected: and no object
   reads another class's private member, the operator's rule of 2026-12-08: what one needs, its owner hands it, as the
-  exit timer hands its beat a bound method and each fake its HTTP server what the handlers read. Blocks 20, 40, 80.
-  ruff's `SLF001` refuses one in the gate, the operator's decision of 2026-12-08: block 80 gives the 25 older reads of
+  exit timer hands its beat a bound method and each fake its HTTP server what the handlers read. Blocks 20, 40, 75.
+  ruff's `SLF001` refuses one in the gate, the operator's decision of 2026-12-08: block 75 gives the 25 older reads of
   the tests a public read, and a `# noqa: SLF001` with its reason where typeshed names a private class alone.)
 - **D4. `functools.partial` is banned.** *Neither mypy nor pyrefly sees a partial missing an argument, so a callback
   built by one is checked only when a test calls it.* Blocks 20, 30, 70.
@@ -87,6 +87,7 @@ checks that hold them: appendix B.
 | 50 | `test/virtual-time-coroutine-tests` | 33 tests as coroutines on the virtual loop | 360 lines, 5 files |
 | 60 | `refactor/test-coroutines-at-module-level` | the tests' other coroutines at module level | 300 lines, 8 files |
 | 70 | `chore/no-nested-definition-rule` | the rule, the ban on `functools.partial`, the backlog entry deleted | 55 lines, 4 files |
+| 75 | `chore/no-private-member-access-rule` | the fakes hand their servers their private members (F1), ruff's `SLF001` and the 25 older reads it finds (Corrected: cut from block 80, past the 20-file bound) | measured: 128 lines, 19 files |
 | 80 | `docs/no-nested-definitions-wrap` | closing block | 40 lines, 3 files |
 
 One stack from `main`, one block per operation. Block 30 passes both bounds of `agents/workflow.md`: a cut of one
@@ -235,7 +236,7 @@ from the files each row touches at `74b4b35c`.
 
 - `FakeAmuleApiServer`, `FakeGluetunControlServer`, `FakeGithubServer`, `FakeHealthEndpointServer`: a module-level
   `ThreadingHTTPServer` subclass holding the fake, `__init__(self, server_address, *, fake)` (Corrected: and what the
-  handler reads of the fake's private members, handed by the fake, block 80: `released`, and amuleapi's `login` and
+  handler reads of the fake's private members, handed by the fake, block 75: `released`, and amuleapi's `login` and
   `preferences` routes; D3), and a module-level
   handler class reading it from `self.server`, which it annotates with that subclass: the standard library's idiom,
   with no factory and no new `# noqa`. (Corrected: and `tests/test_fake_files.py`, whose inventory of doubles now

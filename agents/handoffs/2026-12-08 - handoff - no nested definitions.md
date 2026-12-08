@@ -26,11 +26,11 @@ decisions D1 to D6, shipping `BACKLOG.md`'s "No nested function" (Technical impr
   Production (block 20): `_KeyRefusal`, `_Beat`, `_MigrationsProgress`, `_ReclaimProgress`,
   `_CopyProgress`, `_ComparisonProgress`, `_QueryBudget`, `_Recorded`, `_TickingUntilEnded`, `_PlaceholderReplacer`;
   module functions `_fired`, `_fold_stored`, `_dump_traceback_to_stderr_later`.
-- **No object reads another class's private member, and the gate refuses one** (block 80, the operator's rule and
+- **No object reads another class's private member, and the gate refuses one** (block 75, the operator's rule and
   decision of 2026-12-08): its owner hands it what it needs (F1), and ruff's `SLF001` is selected. The 25 older reads
   in the tests became public reads: `FakeAmuleApi`'s routes a table of its own bound methods, with `default_answer`
-  for an override falling back to the route; `FakeTime.wall_now` and `monotonic_now`; the engine's tests through
-  `MatchingEngine.target` and the targets file; the fake server's `serve_http`; `observation_read`'s
+  for an override falling back to the route; `FakeTime.wall_now` and `monotonic_now`; the engine's construction
+  test through the error a pattern no target fills raises (block 80), the golden corpus through the targets file; the fake server's `serve_http`; `observation_read`'s
   `SELECT_OBSERVATIONS_BETWEEN` and `SELECT_BEST_OBSERVATION`; the log format checked by formatting a record. One
   `# noqa: SLF001` stays, `test_glibc_memory_releaser.py`'s cast to `ctypes._NamedFuncPointer`, the one type typeshed
   gives `CDLL.__getitem__`.
@@ -41,7 +41,7 @@ decisions D1 to D6, shipping `BACKLOG.md`'s "No nested function" (Technical impr
 - **The four fake HTTP servers' handlers are module-level classes** (block 40): a `ThreadingHTTPServer` subclass
   holding the fake, a handler reading it from `self.server`, annotated with that subclass; the fake hands its server
   what the handlers read of its private members, `released` and amuleapi's `login` and `preferences` routes (block
-  80). `test_fake_files.py` leaves out a class whose name starts with `_`, a double being what other test modules
+  75). `test_fake_files.py` leaves out a class whose name starts with `_`, a double being what other test modules
   import.
 - **33 tests of a timing on the virtual loop are the coroutine they ran** (D6, block 50): marked `virtual_time` and
   `asyncio`, run on a `VirtualLoop` by the `pytest_asyncio_loop_factories` hook, which lives in
@@ -79,7 +79,8 @@ The spec's section 6 (the operator's choices, 2026-12-08):
 | 50 | #916 | `test/virtual-time-coroutine-tests` | 33 tests as coroutines on the virtual loop | 440, 6 (360, 5) |
 | 60 | #917 | `refactor/test-coroutines-at-module-level` | the tests' other coroutines at module level; this draft | 333, 8 (300, 8) |
 | 70 | #918 | `chore/no-nested-definition-rule` | the rule, the ban on `functools.partial`, the backlog entry deleted; this draft completed | 60, 4 (55, 4) |
-| 80 | #919 | `docs/no-nested-definitions-wrap` | closing block: the holistic findings, `SLF001` and the 25 reads it finds, `BACKLOG.md` reconciled, this handoff; past its estimate by F1 and F2's code and the class 2 fix, past the 20-file bound by the latter | 158, 24 (40, 3) |
+| 75 | #920 | `chore/no-private-member-access-rule` | the fakes hand their servers their private members (F1), ruff's `SLF001` and the 25 older reads it finds; cut from block 80 past the 20-file bound | 128, 19 (none, cut at Act) |
+| 80 | #919 | `docs/no-nested-definitions-wrap` | closing block: the holistic findings but F1, the construction test block 75's teammate found, `BACKLOG.md` reconciled, this handoff | 39, 6 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5. The lot at block 60's tip: 60 files, +1 833 / -1 149 outside `agents/`
@@ -106,7 +107,7 @@ The spec's section 6 (the operator's choices, 2026-12-08):
   - **40**: `test_fake_files.py`'s `_doubles_by_file` leaves out a class whose name starts with `_` (the servers and
     handlers counted as doubles otherwise; a fifth file). The operator approved it (2026-12-08). The handlers read the
     fake's private members (`_released`, `_login`, `_preferences`) as the nested classes did, within the same module,
-    until block 80 (F1).
+    until block 75 (F1).
   - **50**: the hook lives in `tests/support/virtual_time.py`, not `tests/conftest.py` (appendix A, block 50: to mark):
     in the conftest it imported `VirtualLoop` before `pytest_plugins` registered the module, and pytest warned
     `PytestAssertRewriteWarning`; the conftest gains `"pytester"`. Three new tests in
@@ -134,20 +135,24 @@ The spec's section 6 (the operator's choices, 2026-12-08):
     `0 < written_bytes` keeps the check the unpacking made, with no new assertion. `test_posix_process.py`'s coroutine
     takes D3's form, as `_Crawling` did, so no exemption is needed. `_signal_twice`'s `steps` stays a list: the steps
     the coroutine reached, a collection it adds to. The rule's message adds "marked virtual_time if it ran on the
-    virtual loop" (F4). Each fake HTTP server's `__init__` takes `released`, amuleapi's also `login` and
-    `preferences` typed by the file's `Route` Protocol, the fake handing its own (F1). The class 2 question the
-    operator's rule raised, 25 older reads of a private member in the tests, which `SLF001` finds: fixed here and the
-    rule selected, the operator's answer ("Reco ok", 2026-12-08); `FakeAmuleApi`'s `RouteOverride` Protocol is now
-    `Route`, typing its routes too, and its unbound `RouteHandler` is gone.
+    virtual loop" (F4). `test_engine_resolves_each_target_once_at_construction`, which block 75 had read through
+    `MatchingEngine.target`, shows the construction again through a public behaviour: an engine built over a pattern
+    no target fills, a config built without its validation, raises `InterpolationError`, and builds with no target.
+  - **75**: cut from block 80 by the lead, past the 20-file bound (24 files). Each fake HTTP server's `__init__` takes
+    `released`, amuleapi's also `login` and `preferences` typed by the file's `Route` Protocol, the fake handing its
+    own (F1). The class 2 question the operator's rule raised, 25 older reads of a private member in the tests, which
+    `SLF001` finds: fixed there and the rule selected, the operator's answer ("Reco ok", 2026-12-08); `FakeAmuleApi`'s
+    `RouteOverride` Protocol is now `Route`, typing its routes too, and its unbound `RouteHandler` is gone.
 
 ## The holistic review's findings, and their exits
 
 `.reviews/no-nested-definitions-holistic.md` (gitignored), over `origin/main...origin/chore/no-nested-definition-rule`
-at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
+at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed, F1 in block 75 and the others in block 80, but F18. The
+last row is a finding of block 75's teammate.
 
 | # | Finding | Exit |
 |---|---|---|
-| F1 | Blocks 20 and 40 contradict each other on reading another class's private member: `_Beat` takes the timer's bound `_push_back` through a `_PushBack` Protocol, while block 40's handlers read their fake's `_released`, `_login`, `_preferences` | fixed by the operator's choice, "never access another class's private member" (2026-12-08): block 20's rule kept, each fake hands its server `released`, amuleapi's also its `login` and `preferences` routes; D3's mark states the rule |
+| F1 | Blocks 20 and 40 contradict each other on reading another class's private member: `_Beat` takes the timer's bound `_push_back` through a `_PushBack` Protocol, while block 40's handlers read their fake's `_released`, `_login`, `_preferences` | fixed in block 75 by the operator's choice, "never access another class's private member" (2026-12-08): block 20's rule kept, each fake hands its server `released`, amuleapi's also its `login` and `preferences` routes; D3's mark states the rule |
 | F2 | Two one-element lists left against D3: `_TickOncePartlyWritten.written`, `test_posix_process.py`'s `counts` | fixed: `_TickOncePartlyWritten` not frozen, `written_bytes: int = 0`; the coroutine the non-frozen `_SignalTwiceTheSecondInsideAStatement`, `count: int \| None = None`, its `__call__` the coroutine, which ends by `SystemExit` and so cannot return the count |
 | F3 | The draft's "For the closing block" list missed F13 to F17 | fixed: every mark made, the list giving way to this table |
 | F4 | Nothing told a contributor refused a nested coroutine to mark the test `virtual_time`; the `virtual_loop` fixture's docstring still offered `run_until_complete` | fixed: the fixture's docstring names it a harness's loop and points a coroutine test at the mark and `running_virtual_loop()`; the rule's message names the mark |
@@ -166,6 +171,7 @@ at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
 | F17 | Spec: block 10's two docstrings, block 20's `tach.toml` entry, block 50's `tests_without_unit` entry and `"pytester"` unaccounted for | fixed: spec marks in appendix A's blocks 10, 20, 50 |
 | F18 | Block 60's pull request carries the handoff draft, which the workflow gives to block 70 | accepted, recorded in the lot's counts: moving the commit would cost a cascaded rebase of blocks 70 and 80 |
 | F19 | The draft's stale lines: the current state's callbacks, a broken line, row 70's number, the runs | fixed in this handoff |
+| 75's | `test_engine_resolves_each_target_once_at_construction`, read through `engine.target(...) is _TARGET_62A` by block 75, would pass against an engine resolving its targets lazily | fixed in block 80: a pattern no target fills makes the constructor raise `InterpolationError`, and the same config builds with no target; against an engine made lazy, the test fails `DID NOT RAISE` |
 
 ## The tests watched failing
 
@@ -178,7 +184,8 @@ at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
 | 50 | the hook handing every test asyncio's loop (`E assert False` / `isinstance(<_UnixSelectorEventLoop ...>, VirtualLoop)`); `running_virtual_loop()` unchecked (`E Failed: DID NOT RAISE RuntimeError`); a marked test requesting `virtual_loop` (pytester, `assert {'passed': 2,...rors': 0, ...} == {'passed': 0,...rors': 1, ...}`) | each against a stub |
 | 60 | none, no new behaviour | the three renamed stack assertions pass only if the child's dump prints the new name |
 | 70 | `ast-grep/tests/no-nested-definition-test.yml` before the rule: `Error: 1 test case(s) matched no rule.`, not an assertion; then against a stub rule matching nothing, `FAIL no-nested-definition  ....MMMMMMM`; each arm's need, a rule refusing anything inside a class (`.NN........`, the two methods) and one without the class-in-class arm (`..........M`) | the rule then `PASS no-nested-definition  ...........`; `ruff check` on a scratch file importing and calling `functools.partial` and naming `partialmethod`: `All checks passed!` before the ban, 3 `TID251` after; `ast-grep scan` on a scratch nested `def`: `error[no-nested-definition]`, exit 1 |
-| 80 | `ruff check .` with `SLF001` selected, before the fixes: `Found 25 errors.` | the 68 tests of the two files and of `tests/support` green; with the fakes' servers, amule's 235, amule_bump's 82 and the crawler's fakes and command line 136; after `SLF001`, the 770 touched tests green and `All checks passed!` |
+| 75 | `ruff check .` with `SLF001` selected, before the fixes: `Found 25 errors.` | with the fakes' servers, amule's 235, amule_bump's 82 and the crawler's fakes and command line 136 green; after `SLF001`, the 770 touched tests green and `All checks passed!` |
+| 80 | the construction test against the engine made lazy, its targets resolved at each read: `Failed: DID NOT RAISE InterpolationError` (the mutation reverted) | the 68 tests of the two files and of `tests/support` green |
 
 ## Section 4's rows, where each is held
 
@@ -196,23 +203,28 @@ at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
 | Check | Result |
 |---|---|
 | Each package collects the same test ids, the integration markers included (`-m ''`) | crawler 3229 at the base, 3229 at each of blocks 10 to 40's tips, 3232 at 50's and 60's, the 3 new ids of `tests/support/test_virtual_time.py` the only difference; amule 235 (30, 40), amule_bump 82 (40), each `diff` empty; block 70 touches no package (`git diff --stat` empty), and at its tip amule 235, amule_bump 82, coverage_checks 71, crawler 3232, pytest_settings 4, template_checks 64, vex_checks 131, the last four untouched by the lot; block 80's crawler 3232, amule 235, amule_bump 82, each `diff` against block 70's tip empty |
-| Each test file keeps its number of assertions | appendix B's `ast` count at `74b4b35c`, read through `git show`, and at block 60's tip, then block 70's, then block 80's: identical for all 622 files, `tests/support/test_virtual_time.py` new with 2 (2026-12-08) |
+| Each test file keeps its number of assertions | appendix B's `ast` count at `74b4b35c`, read through `git show`, and at block 60's tip, then block 70's, then block 80's, block 75's included: identical for all 622 files, `tests/support/test_virtual_time.py` new with 2 (2026-12-08) |
 | Every webui route, page and header | block 10's route probe; the webui's tests unchanged |
 | The config's refusals, the progress lines, the console's budget, the watchdog's beats | blocks 10 and 20 change no test's code but `test_app.py`'s docstring (`git diff -U0 <parent>...HEAD -- 'packages/*/tests/*'`) |
 
 ## The lot's counts
 
-- **Fix-backs**: none. **Cascaded rebases**: none. **Runs re-triggered**: one, #919's second push, carrying the class
-  2 fix the operator asked once the pull request was open (`SLF001`, 2026-12-08); block 10's first `gh run watch`
-  ended on a GitHub 502, the run itself green, and nothing was run again.
+- **Fix-backs**: none; block 75's teammate's finding on its own commit is fixed forward in block 80. **Cascaded
+  rebases**: one, the split, block 80 rebased by the lead onto the inserted block 75. **Runs re-triggered**: two, on
+  #919: the split's push (`48163514120`, a duplicate `48163513474` cancelled) and block 80's last push, carrying the
+  construction test's fix and these documents; block 10's first `gh run watch` ended on a GitHub 502, the run itself
+  green, and nothing was run again. Two re-triggered runs against nine blocks.
 - **Runs**, one `pull_request` run per pull request, each green at its first try, `build-and-verify` on amd64 and arm64
   included (`gh run list --branch <head>`, 2026-12-08): #911 `48098944126`, #912 `48101000085`, #914 `48105500962`,
-  #915 `48107553914`, #916 `48110605070`, #917 `48113421918`, #918 `48115509806`; block 80's started at its push.
+  #915 `48107553914`, #916 `48110605070`, #917 `48113421918`, #918 `48115509806`, #919 `48160090901` at its first
+  push; #920's and #919's later runs started when this was written.
 - **A step out of its block** (F18): block 60's pull request (#917, `69182d03`) carries the handoff's draft, which the
   workflow gives to the last block before the closing one, block 70, who completed it (`a7c697d5`); #917's body says
   so. Left where it is.
 - **Friction**: block 30's teammate went idle waiting on its Docker run and needed the lead's message to resume, the
-  case of the backlog's "No wait left unarmed in a session"; the common brief now asks for the foreground wait.
+  case of the backlog's "No wait left unarmed in a session"; the common brief now asks for the foreground wait. The
+  lead told the operator the closing block would stay under the bounds when recommending the class 2 fix; it took
+  the block to 24 files, hence the split into block 75.
 - No body called unreadable so far.
 
 ## Pitfalls learned
@@ -245,9 +257,9 @@ at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
   verdict; a stub rule matching nothing gives the red step on the cases.
 - **A teammate idle "waiting for the Docker run" was not woken when it ended** (30): the common brief now asks a
   long command in the foreground, or its exit line awaited in the foreground.
-- **ruff's `SLF001` reads the string type of a `cast`** (80): `cast("ctypes._NamedFuncPointer", ...)` is refused, the
+- **ruff's `SLF001` reads the string type of a `cast`** (75): `cast("ctypes._NamedFuncPointer", ...)` is refused, the
   same name in a return annotation is not.
-- **`logging.Formatter` has no public read of its format** (80): a test formats a record with it and compares the line,
+- **`logging.Formatter` has no public read of its format** (75): a test formats a record with it and compares the line,
   `formatTime` giving the date.
 - **`ast-grep test` run bare reports every invalid case `Wrong`, "No ... baseline found"** (80): the repository keeps
   no snapshots, and the gate runs it with `--skip-snapshot-tests`.
@@ -258,7 +270,7 @@ at `a7c697d5`: 0 CRITICAL, 0 MAJOR, 19 MINOR, each fixed in block 80 but F18.
   module an integration suite imports; block 50's hook runs for every asyncio test, the async integration tests of
   `test_amuled_api.py`, `test_amuled_download.py` and `test_crawler_loop.py` included; block 60's files carry no
   integration marker and no integration suite imports them. None ran locally from block 40 on; continuous integration
-  runs them on each pull request. Block 80's two test files carry no integration marker.
+  runs them on each pull request. No test file of blocks 75 and 80 carries an integration marker.
 - **A node running the lot**: the deployed node stays stopped until v5; no behaviour changes.
 
 ## `BACKLOG.md`
