@@ -8,6 +8,7 @@ import re
 import signal
 import threading
 import warnings
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from importlib.metadata import version
@@ -730,6 +731,48 @@ async def test_observer_mode_crawls_its_config_files_with_one_ed2k_search_until_
     assert _webui_bound_address(caplog.messages)[0] == "127.0.0.1"  # served in crawl-only too
 
 
+@dataclass(frozen=True, kw_only=True)
+class _StalledLogout:
+    """Holds the logout until ``released``, then answers it."""
+
+    released: threading.Event
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.released.wait(_WAIT_SECONDS)
+        return httpx.Response(204)
+
+
+async def _stop_during_the_logout(
+    api: FakeAmuleApi,
+    *,
+    config_path: Path,
+    deadline_seconds: float,
+    released: threading.Event,
+    default_sigterm: object,
+) -> tuple[bool, bool, float]:
+    loop = asyncio.get_running_loop()
+    with FakeAmuleApiServer(api) as server:
+        run = _crawl(server, config_path=config_path)
+        assert await asyncio.to_thread(
+            server.wait_for,
+            lambda seen: _searches_read(seen) >= 1,
+            timeout_seconds=_WAIT_SECONDS,
+        )
+        # Only time shows an absence: armed from the start, the deadline would end the run.
+        await asyncio.sleep(2 * deadline_seconds)  # noqa: TID251
+        logged_out_before_the_stop = _has_logged_out(api)
+        _send_sigterm(default_sigterm)
+        stopped_at = loop.time()
+        await asyncio.wait({run}, timeout=2 * _WAIT_SECONDS)
+        elapsed = loop.time() - stopped_at
+        released.set()
+    return (
+        logged_out_before_the_stop,
+        isinstance(run.exception(), ShutdownDeadlineError),
+        elapsed,
+    )
+
+
 # The cut close may leave the client's sockets open, as the process exit closes them in production.
 @pytest.mark.filterwarnings("ignore:unclosed:ResourceWarning")
 def test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_answers(
@@ -742,39 +785,19 @@ def test_the_shutdown_deadline_spares_the_run_then_cuts_a_logout_amuled_never_an
     )
     api = FakeAmuleApi()
     released = threading.Event()
-
-    def stalled_logout(request: httpx.Request) -> httpx.Response:
-        released.wait(_WAIT_SECONDS)
-        return httpx.Response(204)
-
-    api.overrides[("POST", "/api/v1/auth/logout")] = stalled_logout
+    api.overrides[("POST", "/api/v1/auth/logout")] = _StalledLogout(released=released)
     default_sigterm = signal.getsignal(signal.SIGTERM)
 
-    async def stop_during_the_logout() -> tuple[bool, bool, float]:
-        loop = asyncio.get_running_loop()
-        with FakeAmuleApiServer(api) as server:
-            run = _crawl(server, config_path=config_path)
-            assert await asyncio.to_thread(
-                server.wait_for,
-                lambda seen: _searches_read(seen) >= 1,
-                timeout_seconds=_WAIT_SECONDS,
-            )
-            # Only time shows an absence: armed from the start, the deadline would end the run.
-            await asyncio.sleep(2 * deadline_seconds)  # noqa: TID251
-            logged_out_before_the_stop = _has_logged_out(api)
-            _send_sigterm(default_sigterm)
-            stopped_at = loop.time()
-            await asyncio.wait({run}, timeout=2 * _WAIT_SECONDS)
-            elapsed = loop.time() - stopped_at
-            released.set()
-        return (
-            logged_out_before_the_stop,
-            isinstance(run.exception(), ShutdownDeadlineError),
-            elapsed,
-        )
-
     with caplog.at_level(logging.INFO):
-        logged_out_before_the_stop, timed_out, elapsed = asyncio.run(stop_during_the_logout())
+        logged_out_before_the_stop, timed_out, elapsed = asyncio.run(
+            _stop_during_the_logout(
+                api,
+                config_path=config_path,
+                deadline_seconds=deadline_seconds,
+                released=released,
+                default_sigterm=default_sigterm,
+            )
+        )
         gc.collect()  # collected here, where the leak is tolerated, not in a later test
 
     assert not logged_out_before_the_stop

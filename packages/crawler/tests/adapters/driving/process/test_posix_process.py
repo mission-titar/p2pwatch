@@ -86,23 +86,24 @@ async def test_a_signal_raises_nothing_once_stderr_has_no_reader() -> None:
     assert (raised, shutdown_requester.calls) == ([], ["request_shutdown"])
 
 
+async def _signal_twice(steps: list[str]) -> None:
+    async with PosixProcess(FakeShutdownRequester()):
+        await _let_the_loop_run()
+        signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(signal.SIGINT)
+        # Raised in the handler, the exit would preempt any synchronous function here.
+        steps.append("after the second signal")
+        await asyncio.wait_for(asyncio.Event().wait(), 1.0)  # only the forced exit ends it
+
+
 def test_a_second_signal_raises_nothing_in_its_handler_then_forces_the_exit_on_the_loop(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     steps: list[str] = []
 
-    async def signal_twice() -> None:
-        async with PosixProcess(FakeShutdownRequester()):
-            await _let_the_loop_run()
-            signal.raise_signal(signal.SIGTERM)
-            signal.raise_signal(signal.SIGINT)
-            # Raised in the handler, the exit would preempt any synchronous function here.
-            steps.append("after the second signal")
-            await asyncio.wait_for(asyncio.Event().wait(), 1.0)  # only the forced exit ends it
-
     # The exit escapes the event loop itself, so it is caught around ``asyncio.run``.
     with pytest.raises(SystemExit) as raised:
-        asyncio.run(signal_twice())
+        asyncio.run(_signal_twice(steps))
 
     assert (raised.value.code, steps) == (1, ["after the second signal"])
     assert capfd.readouterr().err == f"{_REQUESTED}\nForced shutdown.\n"
@@ -121,22 +122,23 @@ class _SecondSignalOnce:
         return False
 
 
+async def _signal_twice_the_second_inside_a_statement(counts: list[int]) -> None:
+    async with PosixProcess(FakeShutdownRequester()):
+        signal.raise_signal(signal.SIGTERM)
+        with closing(sqlite3.connect(":memory:")) as connection:
+            # sqlite3 would swallow an exit raised there as the statement's interruption.
+            connection.set_progress_handler(_SecondSignalOnce(), 100)
+            counts.append(connection.execute(_TEN_THOUSAND_STEPS).fetchone()[0])
+        await asyncio.wait_for(asyncio.Event().wait(), 1.0)  # only the forced exit ends it
+
+
 def test_a_second_signal_inside_a_progress_handler_raises_nothing_there_then_forces_the_exit(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     counts: list[int] = []
 
-    async def signal_twice_the_second_inside_a_statement() -> None:
-        async with PosixProcess(FakeShutdownRequester()):
-            signal.raise_signal(signal.SIGTERM)
-            with closing(sqlite3.connect(":memory:")) as connection:
-                # sqlite3 would swallow an exit raised there as the statement's interruption.
-                connection.set_progress_handler(_SecondSignalOnce(), 100)
-                counts.append(connection.execute(_TEN_THOUSAND_STEPS).fetchone()[0])
-            await asyncio.wait_for(asyncio.Event().wait(), 1.0)  # only the forced exit ends it
-
     with pytest.raises(SystemExit) as raised:
-        asyncio.run(signal_twice_the_second_inside_a_statement())
+        asyncio.run(_signal_twice_the_second_inside_a_statement(counts))
 
     assert raised.value.code == 1
     assert counts == [10000]

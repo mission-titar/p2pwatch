@@ -559,6 +559,11 @@ async def test_progress_is_logged_at_each_multiple_of_the_cadence_only(
     ]
 
 
+async def _request_the_shutdown(run_state: FakeRunStateStore) -> None:
+    """Runs only once the pass yields the loop, as a signal's or the webui's request does."""
+    run_state.set_shutdown_requested()
+
+
 @pytest.mark.asyncio
 async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_unreported(
     *,
@@ -585,11 +590,7 @@ async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_un
         wall_clock=wall_clock,
     )
 
-    async def request_the_shutdown() -> None:
-        """Runs only once the pass yields the loop, as a signal's or the webui's request does."""
-        reevaluation.run_state.set_shutdown_requested()
-
-    requesting = asyncio.create_task(request_the_shutdown())
+    requesting = asyncio.create_task(_request_the_shutdown(reevaluation.run_state))
     await reevaluation.run()
     await requesting
 

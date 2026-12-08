@@ -15,6 +15,7 @@ import threading
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Protocol
@@ -107,24 +108,25 @@ def _run(bounded: _Bounded) -> None:
         print(error, file=sys.stderr)
 
 
-def hold_the_main_thread_once_requested() -> None:
-    async def holding() -> None:
-        _child_shutdown_requester(_child_run_state()).request_shutdown()
-        threading.Event().wait(_HANG_SECONDS)
+async def _holding_once_requested() -> None:
+    _child_shutdown_requester(_child_run_state()).request_shutdown()
+    threading.Event().wait(_HANG_SECONDS)
 
-    _run(holding)
+
+def hold_the_main_thread_once_requested() -> None:
+    _run(_holding_once_requested)
+
+
+async def _holding_once_signalled() -> None:
+    async with PosixProcess(_child_shutdown_requester(_child_run_state())):
+        await AsyncioMonotonicClock().sleep(timedelta(0))
+        threading.Timer(_SIGNAL_SECONDS, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        threading.Event().wait(_HANG_SECONDS)
 
 
 def hold_the_main_thread_once_signalled() -> None:
     """As the start's synchronous steps past the loop's first turn, a real SIGTERM meanwhile."""
-
-    async def holding() -> None:
-        async with PosixProcess(_child_shutdown_requester(_child_run_state())):
-            await AsyncioMonotonicClock().sleep(timedelta(0))
-            threading.Timer(_SIGNAL_SECONDS, os.kill, (os.getpid(), signal.SIGTERM)).start()
-            threading.Event().wait(_HANG_SECONDS)
-
-    _run(holding)
+    _run(_holding_once_signalled)
 
 
 def _signal_once_connected(listener: socket.socket) -> None:
@@ -133,6 +135,21 @@ def _signal_once_connected(listener: socket.socket) -> None:
     os.kill(os.getpid(), signal.SIGTERM)
     with connection:
         threading.Event().wait()
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Crawling:
+    """The node's crawl through ``composition``, over the config at ``config_path``."""
+
+    composition: CrawlerComposition
+    config_path: Path
+
+    async def __call__(self) -> None:
+        await self.composition.run_crawler(
+            config_path=self.config_path,
+            targets_path=_DEPLOY / "targets.yml",
+            matcher_path=_DEPLOY / "matcher.yml",
+        )
 
 
 def stop_during_a_login_amuled_never_answers() -> None:
@@ -150,89 +167,87 @@ def stop_during_a_login_amuled_never_answers() -> None:
             root_logger=logging.Logger("root"),
             amule_api_timeout_seconds=_HANG_SECONDS,
         )
+        _run(_Crawling(composition=composition, config_path=config_path))
 
-        async def crawling() -> None:
-            await composition.run_crawler(
-                config_path=config_path,
-                targets_path=_DEPLOY / "targets.yml",
-                matcher_path=_DEPLOY / "matcher.yml",
-            )
 
-        _run(crawling)
+async def _raising_under_a_hanging_close() -> None:
+    with suppress(RuntimeError):
+        async with (
+            _closing_after(_HANG_SECONDS),
+            LastResortAtRunEnd(_child_exit_timer(), delay=_CHILD_LAST_RESORT_DELAY),
+        ):
+            raise RuntimeError("a bug of the run")
 
 
 def hang_a_close_once_the_body_raised() -> None:
-    async def raising() -> None:
-        with suppress(RuntimeError):
-            async with (
-                _closing_after(_HANG_SECONDS),
-                LastResortAtRunEnd(_child_exit_timer(), delay=_CHILD_LAST_RESORT_DELAY),
-            ):
-                raise RuntimeError("a bug of the run")
+    _run(_raising_under_a_hanging_close)
 
-    _run(raising)
+
+async def _holding_a_thread_of_asyncio_s_executor() -> None:
+    async with _child_bound() as shutdown_requester, _closing_after(0):
+        shutdown_requester.request_shutdown()
+        asyncio.get_running_loop().run_in_executor(None, threading.Event().wait, _HANG_SECONDS)
 
 
 def hold_a_thread_of_asyncio_s_executor_once_closed_in_time() -> None:
-    async def in_time() -> None:
-        async with _child_bound() as shutdown_requester, _closing_after(0):
-            shutdown_requester.request_shutdown()
-            asyncio.get_running_loop().run_in_executor(None, threading.Event().wait, _HANG_SECONDS)
+    _run(_holding_a_thread_of_asyncio_s_executor)
 
-    _run(in_time)
+
+async def _holding_a_thread_of_another_pool() -> None:
+    async with _child_bound() as shutdown_requester, _closing_after(0):
+        shutdown_requester.request_shutdown()
+        ThreadPoolExecutor(max_workers=1).submit(threading.Event().wait, _HANG_SECONDS)
 
 
 def hold_a_thread_of_another_pool_once_closed_in_time() -> None:
     """As apprise sends, in pools of its own, which the interpreter's exit joins."""
+    _run(_holding_a_thread_of_another_pool)
 
-    async def in_time() -> None:
-        async with _child_bound() as shutdown_requester, _closing_after(0):
-            shutdown_requester.request_shutdown()
-            ThreadPoolExecutor(max_workers=1).submit(threading.Event().wait, _HANG_SECONDS)
 
-    _run(in_time)
+async def _hanging_two_closes() -> None:
+    async with (
+        _child_bound() as shutdown_requester,
+        _closing_after(_HANG_SECONDS),
+        _closing_after(_HANG_SECONDS),
+    ):
+        shutdown_requester.request_shutdown()
 
 
 def hang_an_exit_once_the_deadline_cut_another() -> None:
-    async def hanging() -> None:
-        async with (
-            _child_bound() as shutdown_requester,
-            _closing_after(_HANG_SECONDS),
-            _closing_after(_HANG_SECONDS),
-        ):
-            shutdown_requester.request_shutdown()
+    _run(_hanging_two_closes)
 
-    _run(hanging)
+
+async def _hanging_the_body_and_its_close() -> None:
+    async with _child_bound() as shutdown_requester, _closing_after(_HANG_SECONDS):
+        shutdown_requester.request_shutdown()
+        await AsyncioMonotonicClock().sleep(timedelta(seconds=_HANG_SECONDS))
 
 
 def hang_an_exit_once_the_deadline_cut_the_body() -> None:
-    async def hanging() -> None:
-        async with _child_bound() as shutdown_requester, _closing_after(_HANG_SECONDS):
-            shutdown_requester.request_shutdown()
-            await AsyncioMonotonicClock().sleep(timedelta(seconds=_HANG_SECONDS))
+    _run(_hanging_the_body_and_its_close)
 
-    _run(hanging)
+
+async def _hanging_one_close_of_three() -> None:
+    async with (
+        _child_bound() as shutdown_requester,
+        _closing_after(0),
+        _closing_after(_HANG_SECONDS),
+        _closing_after(0),
+    ):
+        shutdown_requester.request_shutdown()
 
 
 def cut_an_exit_and_close_the_others_in_time() -> None:
-    async def cut() -> None:
-        async with (
-            _child_bound() as shutdown_requester,
-            _closing_after(0),
-            _closing_after(_HANG_SECONDS),
-            _closing_after(0),
-        ):
-            shutdown_requester.request_shutdown()
+    _run(_hanging_one_close_of_three)
 
-    _run(cut)
+
+async def _ending_in_time() -> None:
+    async with _child_bound() as shutdown_requester, _closing_after(0):
+        shutdown_requester.request_shutdown()
 
 
 def end_the_body_in_time() -> None:
-    async def in_time() -> None:
-        async with _child_bound() as shutdown_requester, _closing_after(0):
-            shutdown_requester.request_shutdown()
-
-    _run(in_time)
+    _run(_ending_in_time)
 
 
 def test_a_main_thread_held_once_requested_exits_1_past_the_margin_with_every_stack() -> None:
@@ -240,7 +255,7 @@ def test_a_main_thread_held_once_requested_exits_1_past_the_margin_with_every_st
 
     assert child.returncode == 1, child.stderr
     assert re.match(_EXIT_WITH_EVERY_STACK, child.stderr), child.stderr
-    assert " in holding\n" in child.stderr
+    assert " in _holding_once_requested\n" in child.stderr
 
 
 def test_a_sigterm_while_the_start_holds_the_main_thread_exits_1_past_the_margin() -> None:
@@ -248,7 +263,7 @@ def test_a_sigterm_while_the_start_holds_the_main_thread_exits_1_past_the_margin
 
     assert child.returncode == 1, child.stderr
     assert re.match(f"Shutdown requested: .*\n{_EXIT_WITH_EVERY_STACK}", child.stderr), child.stderr
-    assert " in holding\n" in child.stderr
+    assert " in _holding_once_signalled\n" in child.stderr
 
 
 def test_a_close_hanging_once_the_body_raised_exits_1_past_the_margin() -> None:
