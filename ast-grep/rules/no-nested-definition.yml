@@ -1,7 +1,7 @@
 id: no-nested-definition
 language: python
 severity: error
-message: Every class is defined at a module's top level, every function there or as one of its classes' methods; a callback becomes a callable object carrying the values it reads, a method or a module function, and a test that only runs a coroutine becomes that coroutine.
+message: Every class is defined at a module's top level, every function there or as one of its classes' methods; a callback becomes a callable object carrying the values it reads, a method or a module function, and a test that only runs a coroutine becomes that coroutine, marked virtual_time if it ran on the virtual loop.
 note: "A nested definition hides the values it reads, and cannot be named, typed or tested alone. A lambda stays allowed."
 rule:
   any:

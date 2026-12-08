@@ -7,6 +7,7 @@ import signal
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 
 import pytest
 
@@ -122,26 +123,32 @@ class _SecondSignalOnce:
         return False
 
 
-async def _signal_twice_the_second_inside_a_statement(counts: list[int]) -> None:
-    async with PosixProcess(FakeShutdownRequester()):
-        signal.raise_signal(signal.SIGTERM)
-        with closing(sqlite3.connect(":memory:")) as connection:
-            # sqlite3 would swallow an exit raised there as the statement's interruption.
-            connection.set_progress_handler(_SecondSignalOnce(), 100)
-            counts.append(connection.execute(_TEN_THOUSAND_STEPS).fetchone()[0])
-        await asyncio.wait_for(asyncio.Event().wait(), 1.0)  # only the forced exit ends it
+@dataclass(kw_only=True)
+class _SignalTwiceTheSecondInsideAStatement:
+    """Signals twice, the second from a statement's progress handler, its rows kept in ``count``."""
+
+    count: int | None = None
+
+    async def __call__(self) -> None:
+        async with PosixProcess(FakeShutdownRequester()):
+            signal.raise_signal(signal.SIGTERM)
+            with closing(sqlite3.connect(":memory:")) as connection:
+                # sqlite3 would swallow an exit raised there as the statement's interruption.
+                connection.set_progress_handler(_SecondSignalOnce(), 100)
+                self.count = connection.execute(_TEN_THOUSAND_STEPS).fetchone()[0]
+            await asyncio.wait_for(asyncio.Event().wait(), 1.0)  # only the forced exit ends it
 
 
 def test_a_second_signal_inside_a_progress_handler_raises_nothing_there_then_forces_the_exit(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    counts: list[int] = []
+    signalling = _SignalTwiceTheSecondInsideAStatement()
 
     with pytest.raises(SystemExit) as raised:
-        asyncio.run(_signal_twice_the_second_inside_a_statement(counts))
+        asyncio.run(signalling())
 
     assert raised.value.code == 1
-    assert counts == [10000]
+    assert signalling.count == 10000
     assert capfd.readouterr().err == f"{_REQUESTED}\nForced shutdown.\n"
 
 
