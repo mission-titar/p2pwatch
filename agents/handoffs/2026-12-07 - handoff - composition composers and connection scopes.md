@@ -86,7 +86,7 @@ The spec's section 6 (the operator's choices, 2026-12-06 and 2026-12-07):
 | 30 | #907 | `refactor/process-and-crawl-composers` | the process's and the crawl's composers, every work built by the crawl's, the works' tests through doubles | 3 741, 23 (1 900, 17) |
 | 40 | #908 | `refactor/reading-composer` | the reading thread's composer on connections the thread opens and closes, the pool removed | 1 177, 30 (650, 20) |
 | 50 | #909 | `refactor/connection-scopes` | every opening a scope, the tests included, the bare openings gone | 1 491, 74 (1 580, 80) |
-| 60 | (this block) | `docs/composition-composers-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 77, 9 (40, 3) |
+| 60 | (this block) | `docs/composition-composers-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 102, 9 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5. The lot at block 60's tip: 124 files, +4 460 / -3 437 outside `agents/`
@@ -95,9 +95,10 @@ The spec's section 6 (the operator's choices, 2026-12-06 and 2026-12-07):
   20 is flagged mechanical on its row. The operator accepted block 30's size when the lead reported it.
 - **Block 50's split**: `src` 210 lines in 8 files; the tests 1 276 lines in 62 files, 1 016 ignoring whitespace (the
   bodies re-indented under a `with`); `.claude` and `ast-grep` 5 lines in 4 files.
-- **Block 60's**: the holistic findings 1, 2, 3 and 7 in five test modules and the fake amuled (72 lines, 22 of them the renames), the
-  composers' property's docstring, the architecture page and `BACKLOG.md` (5 lines); the spec's six marks and this
-  handoff outside the counts. Past its estimate by the 22 test names renamed (finding 7) and the two tests' changes.
+- **Block 60's**: the holistic findings 1, 2, 3 and 7 and the lead's probe in five test modules and the fake amuled
+  (97 lines, 22 of them the renames), the composers' property's docstring, the architecture page and `BACKLOG.md` (5
+  lines); the spec's six marks and this handoff outside the counts. Past its estimate by the 22 test names renamed
+  (finding 7) and the three tests' changes.
 - **Departures, per block** (each as its report states it):
   - **10**: none. A first version converted only asyncio's own `TimeoutError`; the lead asked for `main`'s behaviour
     exactly, restored with its test (`bd7f629c`), one push, one run re-triggered. The spec marked at Wrap.
@@ -157,6 +158,7 @@ Numbered in the report's order; "spec:N" a line of the spec at block 50's tip.
 | 12 | spec:365, the merge's removal "registered after the entry" | Fixed (60): marked `(Corrected: ...)` |
 | 13 | spec:170, D1's detail contradicted by `amule_client(local)` and `resolve_node_id(local)` | Fixed (60): marked `(Corrected: ...)`, naming both methods |
 | 14 | spec:179, D6's "only as `run_crawler` does" | Fixed (60): marked `(Corrected: ...)`, the clause binding the crawl's composer's works |
+| Lead | The lead's probe of `test_locked_cached_property.py` at `e6b835ce`: under one lock shared by every attribute, the raising-builder test read on the main thread and waited for ever; under a lock a raising builder keeps (no `try`), all 3 tests passed, the second read re-entering the reentrant lock on the same thread | Fixed (60): each read on a daemon thread, the first alive until the second has read, the test asserting on their records alone |
 
 The review's other checks hold: each piece built in one place, no piece of ours replaced or turned by hand, what must
 not change, every resource's lifetime (the one untested path being finding 2's).
@@ -172,7 +174,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 30 | `LockedCachedProperty` (`assert 0 == 1`, `assert [None] == [(None,)]`, `DID NOT RAISE RuntimeError`; `assert 2 == 1` against a bare `cached_property`); `request_bound` (`assert datetime.timedelta(0) == datetime.timedelta(seconds=60)`); `CrawlComposer`'s 14 against `works` returning `()`; `ProcessComposer`'s 10 against stubs, 9 on their assertions; `no-literal-logger-name`'s two new cases (`Missing`) | `ProcessComposer`'s tenth, the copy before the migrations, passed on its stub; watched failing at Wrap under M3, the pre-migration copier measuring 0 free bytes: `OutOfSpaceError: pre-migration copy of .../catalog.db: 0.1 GB needed in ..., 0.0 GB free, 0.1 GB to free; nothing written`, with three wiring tests (4 failed, 32 passed) |
 | 40 | the server thread's scope on its thread (`assert [('enter', 'M...'MainThread')] == [('enter', 'webui')]`, three tests); the ASGI 3 trap (`'Internal Server Error' == 'ok'`, a 500 in the access log, the lifespans); `ReadingComposer`'s 8 against a bare `Starlette()`; `reading_app()` (`assert (False, False) == (True, True)`, `DID NOT RAISE StoreError`, `sqlite3.ProgrammingError` opening at the call) | |
 | 50 | `ConnectionScope` against a stub opening at its creation and closing nothing: its entry opening (`assert (1, [<sqlite3...>]) == (0, [<sqlite3...>])`), the close at a `with`'s end (`assert False`), at an error (`assert [False] == [True]`), through `async with` (`assert (1, [...], False) == (0, [...], True)`), at a cancel (`assert [False] == [True]`) | the openings turned into `with` are mechanical |
-| 60 | the channel-part test, against the fake's option as a stub refusing nothing (`assert [] == ['channel amuled kad']`), then under M1 (`assert ['channel amuled ed2k'] == ['channel amuled kad']`); the failing scope's entry under M2 (`assert ['webui not s...t within 5 s'] == ['webui threa... on an error']`); the nested read under a lock shared by every attribute (`assert 0 == 1`, then exit status 1; without the daemon thread, 124 under `timeout 30`; before the reorder, 124 under `timeout 60`, the assertion reading `inner`) | each mutation restored with `git checkout`, the tests green after |
+| 60 | the channel-part test, against the fake's option as a stub refusing nothing (`assert [] == ['channel amuled kad']`), then under M1 (`assert ['channel amuled ed2k'] == ['channel amuled kad']`); the failing scope's entry under M2 (`assert ['webui not s...t within 5 s'] == ['webui threa... on an error']`); the nested read under a lock shared by every attribute (`assert 0 == 1`, then exit status 1; without the daemon thread, 124 under `timeout 30`; before the reorder, 124 under `timeout 60`, the assertion reading `inner`); the lead's two mutations on the raising-builder test, a lock kept by a raising builder (`assert (0, 1) == (1, 2)`, 1 failed, 2 passed, status 1) and one lock shared by every attribute (`assert [] == ["a builder's bug"]`, with the nested read's `assert 0 == 1`, 2 failed, status 1) | each mutation restored with `git checkout`, the tests green after |
 
 ## Section 4's rows, where each is held
 
@@ -238,6 +240,9 @@ Each block's report lists every red step with its failure line, in its pull requ
   a bare scope call, or one closed at once, listed 39 to enter by `with ...: pass`; it lists none at block 50's tip.
 - **uvicorn 0.55 loads a bound `async def` method as ASGI 2** unless `interface="asgi3"`, failing every request and
   running no lifespan (40).
+- **A thread started after another ended may take its id, which an `RLock` holds as its owner** (60: a probe on
+  CPython 3.14.9, and on 3.13.6 a first version of the raising-builder test passing under the leak): a lock leaked by
+  the first thread lets the second in, so a test of a kept lock reads on a thread started while the first is alive.
 - **A test of a read held for good must not read through that lock in its own assertion** (60): the main thread then
   waits for ever, daemon threads or not; and a non-daemon thread left waiting holds the interpreter's exit.
 - **`git checkout` restoring a mutated file also drops an edit made to it before the mutation** (60): the docstring's
