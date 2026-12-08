@@ -14,7 +14,7 @@ from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClo
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.support.child_process import run_in_a_child
-from tests.support.virtual_time import VirtualLoop
+from tests.support.virtual_time import VirtualLoop, running_virtual_loop
 
 # The child's, short so that its test is.
 _TIMEOUT = timedelta(seconds=0.5)
@@ -58,29 +58,26 @@ class _FaulthandlerTimer:
         )
 
 
-def test_arming_sets_faulthandler_s_timer_to_exit_once_the_timeout_passes(
-    virtual_loop: VirtualLoop,
-) -> None:
-    timer = _FaulthandlerTimer(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_arming_sets_faulthandler_s_timer_to_exit_once_the_timeout_passes() -> None:
+    timer = _FaulthandlerTimer(running_virtual_loop())
 
-    async def calls_once_armed() -> list[str]:
-        with timer.exit_timer().exit_if_the_loop_freezes():
-            return list(timer.calls)
-
-    calls = virtual_loop.run_until_complete(calls_once_armed())
+    with timer.exit_timer().exit_if_the_loop_freezes():
+        calls = list(timer.calls)
 
     assert calls == ["at 0 s: set to 300 s, exit True"]
 
 
-def test_each_beat_of_the_loop_sets_the_timer_again(virtual_loop: VirtualLoop) -> None:
-    timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_each_beat_of_the_loop_sets_the_timer_again() -> None:
+    loop = running_virtual_loop()
+    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
 
-    async def calls_armed_for_25_s() -> list[str]:
-        with timer.exit_timer().exit_if_the_loop_freezes():
-            await clock.sleep(timedelta(seconds=25))
-            return list(timer.calls)
-
-    calls = virtual_loop.run_until_complete(calls_armed_for_25_s())
+    with timer.exit_timer().exit_if_the_loop_freezes():
+        await clock.sleep(timedelta(seconds=25))
+        calls = list(timer.calls)
 
     assert calls == [
         "at 0 s: set to 300 s, exit True",
@@ -89,15 +86,15 @@ def test_each_beat_of_the_loop_sets_the_timer_again(virtual_loop: VirtualLoop) -
     ]
 
 
-def test_disarming_cancels_the_timer_and_the_beats(virtual_loop: VirtualLoop) -> None:
-    timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_disarming_cancels_the_timer_and_the_beats() -> None:
+    loop = running_virtual_loop()
+    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
 
-    async def armed_for_15_s_then_30_s_disarmed() -> None:
-        with timer.exit_timer().exit_if_the_loop_freezes():
-            await clock.sleep(timedelta(seconds=15))
-        await clock.sleep(timedelta(seconds=30))
-
-    virtual_loop.run_until_complete(armed_for_15_s_then_30_s_disarmed())
+    with timer.exit_timer().exit_if_the_loop_freezes():
+        await clock.sleep(timedelta(seconds=15))
+    await clock.sleep(timedelta(seconds=30))
 
     assert timer.calls == [
         "at 0 s: set to 300 s, exit True",
@@ -106,17 +103,16 @@ def test_disarming_cancels_the_timer_and_the_beats(virtual_loop: VirtualLoop) ->
     ]
 
 
-def test_a_raise_out_of_the_context_disarms_too(virtual_loop: VirtualLoop) -> None:
-    timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_raise_out_of_the_context_disarms_too() -> None:
+    loop = running_virtual_loop()
+    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
 
-    async def raising_once_armed_5_s() -> None:
-        with timer.exit_timer().exit_if_the_loop_freezes():
-            await clock.sleep(timedelta(seconds=5))
-            raise KeyError("results")
-
-    with pytest.raises(KeyError):
-        virtual_loop.run_until_complete(raising_once_armed_5_s())
-    virtual_loop.run_until_complete(clock.sleep(timedelta(seconds=30)))
+    with pytest.raises(KeyError), timer.exit_timer().exit_if_the_loop_freezes():
+        await clock.sleep(timedelta(seconds=5))
+        raise KeyError("results")
+    await clock.sleep(timedelta(seconds=30))
 
     assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 5 s: cancelled"]
 
@@ -129,48 +125,45 @@ def test_an_exit_after_a_delay_sets_the_timer_to_it(virtual_loop: VirtualLoop) -
     assert timer.calls == ["at 0 s: set to 15 s, exit True"]
 
 
-def test_once_an_exit_is_set_the_beats_no_longer_set_the_timer(virtual_loop: VirtualLoop) -> None:
-    timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_once_an_exit_is_set_the_beats_no_longer_set_the_timer() -> None:
+    loop = running_virtual_loop()
+    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
     exit_timer = timer.exit_timer()
 
-    async def calls_exiting_after_15_s_from_5_s() -> list[str]:
-        with exit_timer.exit_if_the_loop_freezes():
-            await clock.sleep(timedelta(seconds=5))
-            exit_timer.exit_after(timedelta(seconds=15))
-            await clock.sleep(timedelta(seconds=25))
-            return list(timer.calls)
-
-    calls = virtual_loop.run_until_complete(calls_exiting_after_15_s_from_5_s())
+    with exit_timer.exit_if_the_loop_freezes():
+        await clock.sleep(timedelta(seconds=5))
+        exit_timer.exit_after(timedelta(seconds=15))
+        await clock.sleep(timedelta(seconds=25))
+        calls = list(timer.calls)
 
     assert calls == ["at 0 s: set to 300 s, exit True", "at 5 s: set to 15 s, exit True"]
 
 
-def test_the_first_exit_set_wins(virtual_loop: VirtualLoop) -> None:
-    timer, clock = _FaulthandlerTimer(virtual_loop), FakeLoopMonotonicClock(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_first_exit_set_wins() -> None:
+    loop = running_virtual_loop()
+    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
     exit_timer = timer.exit_timer()
 
-    async def exiting_after_15_s_then_after_10_s_from_5_s() -> None:
-        exit_timer.exit_after(timedelta(seconds=15))
-        await clock.sleep(timedelta(seconds=5))
-        exit_timer.exit_after(timedelta(seconds=10))
-
-    virtual_loop.run_until_complete(exiting_after_15_s_then_after_10_s_from_5_s())
+    exit_timer.exit_after(timedelta(seconds=15))
+    await clock.sleep(timedelta(seconds=5))
+    exit_timer.exit_after(timedelta(seconds=10))
 
     assert timer.calls == ["at 0 s: set to 15 s, exit True"]
 
 
-def test_an_exit_set_while_a_beat_sets_the_timer_is_set_again_last(
-    virtual_loop: VirtualLoop,
-) -> None:
-    timer = _FaulthandlerTimer(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_exit_set_while_a_beat_sets_the_timer_is_set_again_last() -> None:
+    timer = _FaulthandlerTimer(running_virtual_loop())
     exit_timer = timer.exit_timer()
 
-    async def armed_while_an_exit_is_set() -> None:
-        timer.interleaved = lambda: exit_timer.exit_after(timedelta(seconds=15))
-        with exit_timer.exit_if_the_loop_freezes():
-            pass
-
-    virtual_loop.run_until_complete(armed_while_an_exit_is_set())
+    timer.interleaved = lambda: exit_timer.exit_after(timedelta(seconds=15))
+    with exit_timer.exit_if_the_loop_freezes():
+        pass
 
     assert timer.calls == [
         "at 0 s: set to 15 s, exit True",
@@ -179,17 +172,14 @@ def test_an_exit_set_while_a_beat_sets_the_timer_is_set_again_last(
     ]
 
 
-def test_an_exit_set_while_the_context_s_exit_cancels_the_timer_is_set_again(
-    virtual_loop: VirtualLoop,
-) -> None:
-    timer = _FaulthandlerTimer(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_exit_set_while_the_context_s_exit_cancels_the_timer_is_set_again() -> None:
+    timer = _FaulthandlerTimer(running_virtual_loop())
     exit_timer = timer.exit_timer()
 
-    async def disarmed_while_an_exit_is_set() -> None:
-        with exit_timer.exit_if_the_loop_freezes():
-            timer.interleaved = lambda: exit_timer.exit_after(timedelta(seconds=15))
-
-    virtual_loop.run_until_complete(disarmed_while_an_exit_is_set())
+    with exit_timer.exit_if_the_loop_freezes():
+        timer.interleaved = lambda: exit_timer.exit_after(timedelta(seconds=15))
 
     assert timer.calls == [
         "at 0 s: set to 300 s, exit True",
@@ -199,15 +189,14 @@ def test_an_exit_set_while_the_context_s_exit_cancels_the_timer_is_set_again(
     ]
 
 
-def test_once_an_exit_is_set_the_context_s_exit_leaves_the_timer(virtual_loop: VirtualLoop) -> None:
-    timer = _FaulthandlerTimer(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_once_an_exit_is_set_the_context_s_exit_leaves_the_timer() -> None:
+    timer = _FaulthandlerTimer(running_virtual_loop())
     exit_timer = timer.exit_timer()
 
-    async def exiting_after_15_s_then_disarmed() -> None:
-        with exit_timer.exit_if_the_loop_freezes():
-            exit_timer.exit_after(timedelta(seconds=15))
-
-    virtual_loop.run_until_complete(exiting_after_15_s_then_disarmed())
+    with exit_timer.exit_if_the_loop_freezes():
+        exit_timer.exit_after(timedelta(seconds=15))
 
     assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 0 s: set to 15 s, exit True"]
 
