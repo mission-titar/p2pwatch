@@ -17,6 +17,7 @@ copy.
 
 import logging
 import sqlite3
+import warnings
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
@@ -77,14 +78,29 @@ class Opening(Protocol):
 
 class ConnectionScope:
     """A connection ``opening`` opens at the entry, by ``with`` or ``async with``, and the exit
-    closes, however the block ends."""
+    closes, however the block ends; never entered, it warns at its destruction."""
 
-    def __init__(self, opening: Opening) -> None:
+    # On the class: ``__del__`` also runs on a scope whose ``__init__`` never ended.
+    _awaits_its_entry = False
+
+    def __init__(self, opening: Opening, *, opening_call: str) -> None:
         self._opening = opening
+        self._opening_call = opening_call
+        self._awaits_its_entry = True
 
     def __enter__(self) -> sqlite3.Connection:
+        self._awaits_its_entry = False
         self._connection = self._opening()
         return self._connection
+
+    def __del__(self) -> None:
+        if self._awaits_its_entry:
+            warnings.warn(
+                f"the scope of {self._opening_call} was never entered, so it opened nothing",
+                ResourceWarning,
+                stacklevel=1,
+                source=self,
+            )
 
     def __exit__(self, *_exc_info: object) -> None:
         self._connection.close()
@@ -141,7 +157,8 @@ class SqliteDatabaseConnector:
         steps or between them. ``exclusive``, each connection holds ``path`` until it closes, and
         another one raises ``HeldDatabaseError``, at the reopen too, the database then migrated."""
         return ConnectionScope(
-            lambda: self._open_database(path, scripts=scripts, exclusive=exclusive)
+            lambda: self._open_database(path, scripts=scripts, exclusive=exclusive),
+            opening_call=f"database({path})",
         )
 
     def _open_database(
@@ -208,7 +225,7 @@ class SqliteDatabaseConnector:
 
     def _copy_reader(self, path: Path) -> ConnectionScope:
         """``reader``'s scope, a requested shutdown interrupting its statements."""
-        return ConnectionScope(lambda: self._open_copy_reader(path))
+        return ConnectionScope(lambda: self._open_copy_reader(path), opening_call=f"reader({path})")
 
     def _open_copy_reader(self, path: Path) -> sqlite3.Connection:
         connection = self._open_reader(path)
@@ -224,7 +241,7 @@ class SqliteDatabaseConnector:
     def reader(self, path: Path) -> ConnectionScope:
         """Opens ``path`` read-only, ``query_only``, its rows read by column name, its temporary
         b-trees on disk, ``fold_for_search`` registered, for the thread that enters it alone."""
-        return ConnectionScope(lambda: self._open_reader(path))
+        return ConnectionScope(lambda: self._open_reader(path), opening_call=f"reader({path})")
 
     def _open_reader(self, path: Path) -> sqlite3.Connection:
         with wrap_sqlite_errors():
@@ -239,7 +256,7 @@ class SqliteDatabaseConnector:
     def in_memory(self) -> ConnectionScope:
         """Opens an empty database in memory, its rows read by column name, to attach the
         databases a check reads."""
-        return ConnectionScope(self._open_in_memory)
+        return ConnectionScope(self._open_in_memory, opening_call="in_memory()")
 
     def _open_in_memory(self) -> sqlite3.Connection:
         with wrap_sqlite_errors():
