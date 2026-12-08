@@ -63,7 +63,10 @@ checks that hold them: appendix B.
 ### What must not change
 
 - Every behaviour the tests check: each package collects the same test ids, and each test file keeps its number of
-  assertions.
+  assertions. (Corrected: the crawler collects 3232 ids where it collected 3229, the 3 of the new
+  `tests/support/test_virtual_time.py` the only difference, a 623rd test file holding 2 assertions; and
+  `tests/test_fake_files.py` no longer counts a class of `tests/fakes` whose name starts with `_` as a double, block
+  40, the operator's decision of 2026-12-08.)
 - Every webui route, page and header.
 - The config's refusals and their messages.
 - The progress lines of the migrations and of the pre-migration copy, the console's time budget, the loop watchdog's
@@ -137,7 +140,9 @@ from the files each row touches at `74b4b35c`.
   signature, so the reading composer and the webui's tests do not change. The routes' names, which Starlette takes
   from the endpoint's `__name__`, become the methods' names; nothing reads them (no `url_for` or `url_path_for` in the
   webui, its templates or its tests).
-- **D3.** A callable object is a `@dataclass(frozen=True, kw_only=True)` whose `__call__` has the signature the
+- **D3.** A callable object is a `@dataclass(frozen=True, kw_only=True)` (Corrected: but one, block 30's
+  `_ReleaseWatchedFunction`, `partial(int)`'s replacement, a plain class with no field: its identity is what it is
+  for, and a dataclass with no field compares equal to every other instance) whose `__call__` has the signature the
   receiver's Protocol or library expects, generic when the callback is (`class _Recorded[R]`). What the callback
   changes between calls lives on it: a collection it adds to is a field of the frozen dataclass (a spy's records); a
   value it reassigns (a flag, a count, an event it replaces) is an attribute of a dataclass that is not frozen, which
@@ -173,9 +178,12 @@ from the files each row touches at `74b4b35c`.
   follows it: git then shows the pages' bodies unchanged (about 200 changed lines instead of 950).
 - `build_app` builds the templates and the pages, then routes each path to its bound method, in today's order.
 - `_make_nav_context(amule_url)` becomes a callable dataclass holding `amule_url`, still a `ContextProcessor`.
+  (Corrected: `_NavContext`; the `ContextProcessor` Protocol, whose one reader was `_make_nav_context`'s return type,
+  is deleted, vulture refusing it unread, and Starlette's `context_processors` type checks `_NavContext.__call__`.)
 - `_interval_selector`'s `url` becomes a module function taking `path` and `kept_params`.
 - The docstrings naming `handle_target` (`displays.py`, `tests/adapters/driving/webui/test_app.py`) name
-  `WebuiPages.target`.
+  `WebuiPages.target`. (Corrected: `app.py`'s module docstring and `_catalog_entry_displays`' docstring, which
+  named the closures, too.)
 - `BACKLOG.md`, Debt: the tests stepping the virtual loop through a harness become coroutines, linking this spec's
   section 6.
 - Tests: no test's code changes; the webui's tests pass.
@@ -194,7 +202,8 @@ from the files each row touches at `74b4b35c`.
   in place of today's one-element list.
 - `persistence_sqlite/variants.py`: `recorded` becomes a generic callable dataclass holding the function, its name and
   the failures; `fold_stored`, which reads nothing, a module function.
-- `threading_ticker.py`: `tick_until_ended` becomes a callable dataclass, the ticking thread's target.
+- `threading_ticker.py`: `tick_until_ended` becomes a callable dataclass, the ticking thread's target. (Corrected:
+  `tach.toml` gives `threading_ticker` `p2pwatch.domain`, for the `MonotonicInstant` the dataclass holds.)
 - `domain/matching/engine.py`'s `fired` and `domain/matching/interpolation.py`'s `replace`: a module function taking
   the candidates, and a callable dataclass holding the target given to `re.sub`.
 - `composition/process_composer.py`: the partial over `faulthandler.dump_traceback_later` becomes a module function,
@@ -205,8 +214,11 @@ from the files each row touches at `74b4b35c`.
 
 - Every nested function of the tests that blocks 40 to 60 leave: a callable dataclass, a method or a module function
   (D3), including the two that reassign a value today (`test_amule_api_client.py`'s `round_trip` at line 244,
-  `test_sqlite_source_point_store.py`'s `count`).
-- The 9 partials of the tests: callable dataclasses. The one in
+  `test_sqlite_source_point_store.py`'s `count`). (Corrected: six reassigned one: also `test_amule_api_client.py`'s
+  `once` and `stale_twice`, and two progress handlers of `test_sqlite_pre_migration_copier.py`, now `_StaleOnce`,
+  `_StaleTwice`, `_TickOnceBeforeTheFile` and `_TickOnce`.)
+- The 9 partials of the tests: callable dataclasses. (Corrected: `partial(int)` became a plain class, as D3's detail
+  states.) The one in
   `tests/support/adapters/driven/persistence_sqlite/sqlite_database_connector.py`, `partial(int)`, becomes a callable
   object built anew at each registration, never `int`: its identity is what `weakref.finalize` watches to see SQLite
   release the function at the connection's close.
@@ -218,12 +230,18 @@ from the files each row touches at `74b4b35c`.
 - `FakeAmuleApiServer`, `FakeGluetunControlServer`, `FakeGithubServer`, `FakeHealthEndpointServer`: a module-level
   `ThreadingHTTPServer` subclass holding the fake, `__init__(self, server_address, *, fake)`, and a module-level
   handler class reading it from `self.server`, which it annotates with that subclass: the standard library's idiom,
-  with no factory and no new `# noqa`.
+  with no factory and no new `# noqa`. (Corrected: and `tests/test_fake_files.py`, whose inventory of doubles now
+  leaves out a class whose name starts with `_`, the servers and handlers counting as doubles otherwise: the
+  operator's decision, 2026-12-08.)
 
 ### Block 50, the virtual-time tests
 
 - `tests/conftest.py`: the `pytest_asyncio_loop_factories` hook (D6), which refuses a test marked `virtual_time` that
   requests the `virtual_loop` fixture. `pyproject.toml`: the `virtual_time` marker, the floor `pytest-asyncio>=1.4`.
+  (Corrected: the hook lives in `tests/support/virtual_time.py`, a plugin through the conftest's `pytest_plugins`, to
+  which the conftest adds only `"pytester"`: imported by the conftest before the plugin registered, `VirtualLoop` made
+  pytest warn `PytestAssertRewriteWarning`. `pyproject.toml` also gains the `tests_without_unit` entry of the new
+  `tests/support/test_virtual_time.py`.)
 - `tests/support/virtual_time.py`: `running_virtual_loop()`.
 - The 33 tests, marked `virtual_time` and `asyncio`, their loop `running_virtual_loop()`: in
   `test_amule_api_client_search_pacing.py`, 13 that define a coroutine and 11 that run one through
@@ -236,13 +254,20 @@ from the files each row touches at `74b4b35c`.
   `test_faulthandler_exit_timer.py` run in a child process, `test_posix_process.py`'s 2, the search pacing's
   `_search_for`'s `task`, and one each in `test_crawler_composition_wiring.py`, `test_keyword_search.py`,
   `test_catalog_reevaluator.py`, `test_served_webui.py`): module coroutine functions taking their values as
-  parameters. `test_crawler_composition_wiring.py`'s `stalled_logout`, the transport callback its coroutine uses,
-  moves with it.
+  parameters. (Corrected: the search pacing's `_searching_for_an_hour` reads the running loop with
+  `asyncio.get_running_loop()`, the loop `_search_for`'s closure read, rather than taking it; and block 80 makes
+  `test_posix_process.py`'s `_signal_twice_the_second_inside_a_statement` a callable dataclass, not frozen, whose
+  `__call__` is the coroutine, the statement's count an attribute in place of a one-element list, since the coroutine
+  ends by `SystemExit` and cannot return it.) `test_crawler_composition_wiring.py`'s `stalled_logout`, the transport
+  callback its coroutine uses, moves with it.
 - `test_crawler_composition_shutdown_bound.py`'s `_run` takes a callable with no argument: a coroutine that reads
   values (`crawling`) reaches it as a callable dataclass whose `__call__` is that coroutine.
 - Names that repeat (two `holding`, three `in_time`, two `hanging`) become distinct at module level. The child's
   stack dump prints the coroutine's name, which two assertions read (`" in holding\n"`, `" in frozen\n"`): a renamed
-  coroutine's assertion follows its new name, the one assertion text the lot changes.
+  coroutine's assertion follows its new name, the one assertion text the lot changes. (Corrected: three assertions
+  read a coroutine's name, now `_holding_once_requested`, `_holding_once_signalled` and `_freezing_the_loop`; blocks
+  30, 50 and 80 change assertion texts too, each test file keeping its count: `stale.count`, `tick.ticked`,
+  `failed_at == _BUDGET`, `set(stored_while_waiting)`, `signalling.count == 10000`.)
 
 ### Block 70, the rule
 
@@ -272,14 +297,16 @@ uv run ast-grep scan --globs '!agents/reference/**' -r ast-grep/rules/no-nested-
 - **No partial**: after block 70, `uv run ruff check` on a file holding `from functools import partial` prints
   `TID251`; today it prints no `TID251`.
 - **The same test ids**: in each package, the collected ids before the lot and at the top of the stack are the same
-  set, the integration markers included:
+  set, the integration markers included (Corrected: but the crawler's 3 new ids of
+  `tests/support/test_virtual_time.py`, 3229 then 3232):
 
 ```bash
 ( cd packages/<pkg> && uv run pytest --collect-only -q -m '' --no-cov | grep '::' | sort ) > ids-<pkg>-<rev>.txt
 ```
 
 - **The same assertions**: in each test file, the number of `assert` statements and of `pytest.raises` calls before
-  the lot and at the top of the stack are equal, a moved callback's assertions staying in its module:
+  the lot and at the top of the stack are equal, a moved callback's assertions staying in its module (Corrected: over
+  622 files, the new `tests/support/test_virtual_time.py` holding 2):
 
 ```bash
 git ls-files 'packages/*/tests/*.py' | xargs python3 -c 'import ast,sys
@@ -289,9 +316,12 @@ for p in sys.argv[1:]:
 ```
 
 - **The production blocks**: blocks 10 and 20 change no test's code, the docstring in `test_app.py` aside:
-  `git diff -U0 <parent>...HEAD -- 'packages/*/tests'` shows that docstring's lines alone.
+  `git diff -U0 <parent>...HEAD -- 'packages/*/tests'` shows that docstring's lines alone. (Corrected: the pathspec
+  is `'packages/*/tests/*'`; `'packages/*/tests'` matches nothing, whatever the tests' diff.)
 - **The 33 coroutine tests**: after block 50, `test_amule_api_client_search_pacing.py` and
-  `test_faulthandler_exit_timer.py` call `run_until_complete` nowhere and request no `virtual_loop`; an `ast` count of
+  `test_faulthandler_exit_timer.py` call `run_until_complete` nowhere and request no `virtual_loop` (Corrected: the 33
+  request none; `test_faulthandler_exit_timer.py`'s sync test `test_an_exit_after_a_delay_sets_the_timer_to_it`, which
+  runs no coroutine, still does); an `ast` count of
   the `virtual_time` marks in them gives 33. A marked test that requests `virtual_loop` stops the run at its collection.
 - **The gate**: `uv run poe check` ends with `GATE GREEN` at every block's tip.
 
