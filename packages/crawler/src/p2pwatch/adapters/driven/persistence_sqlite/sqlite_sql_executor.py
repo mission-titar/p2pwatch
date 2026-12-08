@@ -38,6 +38,7 @@ and would propagate).
 """
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
@@ -46,6 +47,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderC
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.sql_executor import SqlExecutor
 from p2pwatch.domain.console_query import QueryAnswer, QueryFailure
+from p2pwatch.domain.monotonic_instant import MonotonicInstant
 
 
 def _stringify(cell: object) -> str:
@@ -91,6 +93,24 @@ class SqliteSqlExecutor(SqlExecutor):
             return QueryFailure(message=f"SQL error: {error}")
 
 
+@dataclass(kw_only=True)
+class _QueryBudget:
+    """The query's progress handler, aborting it once ``budget`` has passed since ``start``."""
+
+    monotonic_clock: MonotonicClock
+    start: MonotonicInstant
+    budget: timedelta
+    aborted: bool = False
+
+    def __call__(self) -> int:
+        # Abort (non-zero) once the monotonic budget is exceeded; record it so the
+        # OperationalError handler can tell a timeout abort from a genuine SQL error.
+        if self.monotonic_clock.now() - self.start > self.budget:
+            self.aborted = True
+            return 1
+        return 0
+
+
 def _run_query(
     *,
     connection: sqlite3.Connection,
@@ -106,17 +126,8 @@ def _run_query(
     and the deliberate absorption of ``sqlite3.Error`` into a ``QueryFailure``.
     """
     start = monotonic_clock.now()
-    aborted = [False]
-
-    def _progress() -> int:
-        # Abort (non-zero) once the monotonic budget is exceeded; record it so the
-        # OperationalError handler can tell a timeout abort from a genuine SQL error.
-        if monotonic_clock.now() - start > budget:
-            aborted[0] = True
-            return 1
-        return 0
-
-    connection.set_progress_handler(_progress, budget_check_instructions)
+    query_budget = _QueryBudget(monotonic_clock=monotonic_clock, start=start, budget=budget)
+    connection.set_progress_handler(query_budget, budget_check_instructions)
     try:
         # Positional rows: a query may repeat a column name, and the console keeps the order.
         cursor = connection.cursor()
@@ -131,7 +142,7 @@ def _run_query(
         rows = tuple(tuple(_stringify(cell) for cell in row) for row in kept)
         return QueryAnswer(columns=columns, rows=rows, elapsed=elapsed, truncated=truncated)
     except sqlite3.OperationalError as exc:
-        if aborted[0]:
+        if query_budget.aborted:
             seconds = budget.total_seconds()
             return QueryFailure(
                 message=f"Query aborted: it exceeded the {seconds:g} second time limit."

@@ -261,6 +261,7 @@ depends_on = [
 path = "p2pwatch.adapters.driven.threading_ticker"
 layer = "adapters"
 depends_on = [
+  "p2pwatch.domain",
   "p2pwatch.application.ports.driven.monotonic_clock",
   "p2pwatch.application.ports.driven.ticker",
 ]

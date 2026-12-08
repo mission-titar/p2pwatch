@@ -6,6 +6,7 @@ import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, timedelta
 from glob import escape
 from pathlib import Path
@@ -104,21 +105,10 @@ class SqlitePreMigrationCopier:
                 gigabytes(live_bytes),
                 partial,
             )
-
-            def report_written(*, elapsed: timedelta) -> None:
-                written_bytes = _size_or_zero(partial)
-                _logger.info(
-                    "pre-migration copy of %s: %s of %s written (%d %%)",
-                    path,
-                    gigabytes(written_bytes),
-                    gigabytes(live_bytes),
-                    written_bytes * 100 // live_bytes,
-                )
-
             self._ticker.run(
                 # Outside any transaction, which VACUUM INTO refuses.
                 lambda: connection.execute("VACUUM INTO ?", (str(partial),)),
-                tick=report_written,
+                tick=_CopyProgress(path=path, partial=partial, live_bytes=live_bytes),
                 period=_PROGRESS_PERIOD,
             )
         stamp = self._wall_clock.now().astimezone(UTC).strftime("%Y-%m-%d_%H-%M-%S")
@@ -159,15 +149,9 @@ class SqlitePreMigrationCopier:
             path,
             latest,
         )
-
-        def report_elapsed(*, elapsed: timedelta) -> None:
-            _logger.info(
-                "pre-migration copy of %s: comparing, %d s elapsed", path, elapsed.total_seconds()
-            )
-
         if not self._ticker.run(
             lambda: _same_content(connection, copy=latest, reader_connector=reader_connector),
-            tick=report_elapsed,
+            tick=_ComparisonProgress(path=path),
             period=_PROGRESS_PERIOD,
         ):
             return False
@@ -189,6 +173,39 @@ def _same_content(
         _logger.warning("pre-migration copy: %s cannot be read (%s)", copy, error)
         return False
     return candidate_digest == database_digest(connection)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _CopyProgress:
+    """The copy's progress line, the bytes ``partial`` holds of the database's ``live_bytes``."""
+
+    path: Path
+    partial: Path
+    live_bytes: int
+
+    def __call__(self, *, elapsed: timedelta) -> None:
+        written_bytes = _size_or_zero(self.partial)
+        _logger.info(
+            "pre-migration copy of %s: %s of %s written (%d %%)",
+            self.path,
+            gigabytes(written_bytes),
+            gigabytes(self.live_bytes),
+            written_bytes * 100 // self.live_bytes,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ComparisonProgress:
+    """The comparison's progress line, with the latest copy an earlier start made."""
+
+    path: Path
+
+    def __call__(self, *, elapsed: timedelta) -> None:
+        _logger.info(
+            "pre-migration copy of %s: comparing, %d s elapsed",
+            self.path,
+            elapsed.total_seconds(),
+        )
 
 
 @contextmanager

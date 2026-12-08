@@ -116,21 +116,19 @@ def _explain(
     candidates: Sequence[FileCandidate],
 ) -> Explanation:
     """Builds the explanation of ``resolved`` over ``candidates`` (cf. :class:`Explanation`)."""
-
-    def fired(matcher: Matcher) -> bool:
-        return any(matcher.matches(candidate) for candidate in candidates)
-
     matcher_by_token_name = resolved.matcher_by_token_name
     return Explanation(
         target_id=resolved.target.target_id,
         rules_fired=tuple(
-            rule.name for rule in config.rules if fired(resolved.matcher_by_rule_name[rule.name])
+            rule.name
+            for rule in config.rules
+            if _fired(resolved.matcher_by_rule_name[rule.name], candidates=candidates)
         ),
         tokens_matched=tuple(
             sorted(
                 token_name
                 for token_name, matcher in matcher_by_token_name.items()
-                if fired(matcher)
+                if _fired(matcher, candidates=candidates)
             )
         ),
         coverage_values=tuple(
@@ -142,9 +140,17 @@ def _explain(
             if isinstance(matcher, CoverageMatcher)
         ),
         vetoes_fired=tuple(
-            sorted(veto for veto in config.vetoes if fired(matcher_by_token_name[veto]))
+            sorted(
+                veto
+                for veto in config.vetoes
+                if _fired(matcher_by_token_name[veto], candidates=candidates)
+            )
         ),
     )
+
+
+def _fired(matcher: Matcher, *, candidates: Sequence[FileCandidate]) -> bool:
+    return any(matcher.matches(candidate) for candidate in candidates)
 
 
 class MatchingEngine:

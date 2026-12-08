@@ -8,7 +8,6 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
-from functools import partial
 from pathlib import Path
 
 import apprise
@@ -82,6 +81,11 @@ _LOOP_WATCHDOG_BEAT = timedelta(seconds=10)
 _STDERR_FILENO = 2
 
 
+def _dump_traceback_to_stderr_later(timeout: float, *, exit: bool) -> None:
+    # fd 2, as the stop's lines: a signal's handler arms it, whatever sys.stderr is.
+    faulthandler.dump_traceback_later(timeout, exit=exit, file=_STDERR_FILENO)
+
+
 class ProcessComposer:
     """Builds what the node keeps from its start to its exit, from its config files and the
     crawler's loop: its clocks, its databases' connector, its webui's threads, its client."""
@@ -127,8 +131,7 @@ class ProcessComposer:
         """The one owner of faulthandler's one timer: the frozen loop's exit, then the last
         resort."""
         return FaulthandlerExitTimer(
-            # fd 2, as the stop's lines: a signal's handler arms it, whatever sys.stderr is.
-            dump_traceback_later=partial(faulthandler.dump_traceback_later, file=_STDERR_FILENO),
+            dump_traceback_later=_dump_traceback_to_stderr_later,
             cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
             monotonic_clock=self.monotonic_clock,
             timeout=_LOOP_WATCHDOG_TIMEOUT,
