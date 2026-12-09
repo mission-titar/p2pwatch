@@ -1,4 +1,5 @@
-"""Catalog 0016 renames ``source_variants.contact_point`` to ``server`` (coined terms spec)."""
+"""Catalog 0016 renames ``source_variants.contact_point`` to ``server``
+(2026-12-09-coined-terms.md, appendix A, block 20)."""
 
 from datetime import UTC, datetime
 from pathlib import Path
