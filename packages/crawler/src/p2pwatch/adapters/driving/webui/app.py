@@ -26,39 +26,6 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from p2pwatch.adapters.driving.webui.displays import (
-    BackoffStateDisplay,
-    CatalogEntryDisplay,
-    ChannelLineDisplay,
-    ClientLineDisplay,
-    DbOptionDisplay,
-    DecisionCellDisplay,
-    DecisionDisplay,
-    FileHistoryDisplay,
-    FileSharingPeriodDisplay,
-    FilesSummaryDisplay,
-    FilterBarDisplay,
-    HiddenInputDisplay,
-    IntervalLinkDisplay,
-    IntervalSelectorDisplay,
-    NavItemDisplay,
-    NodeStateDisplay,
-    ObservationDisplay,
-    OpenAlertDisplay,
-    PageNavDisplay,
-    QueryAnswerDisplay,
-    QueryRowDisplay,
-    SearchBarDisplay,
-    SharingPeriodDisplay,
-    SortHeaderDisplay,
-    SortHeadersDisplay,
-    SourceDisplay,
-    SourceKeyDisplay,
-    TargetCoverageDisplay,
-    TierFacetDisplay,
-    TokenCoverageDisplay,
-    TrackedDownloadDisplay,
-)
 from p2pwatch.adapters.driving.webui.format import (
     average_rate,
     human_size,
@@ -72,6 +39,39 @@ from p2pwatch.adapters.driving.webui.format import (
 from p2pwatch.adapters.driving.webui.prometheus_text import (
     PROMETHEUS_TEXT_MEDIA_TYPE,
     prometheus_text,
+)
+from p2pwatch.adapters.driving.webui.view_models import (
+    BackoffStateViewModel,
+    CatalogEntryViewModel,
+    ChannelLineViewModel,
+    ClientLineViewModel,
+    DbOptionViewModel,
+    DecisionCellViewModel,
+    DecisionViewModel,
+    FileHistoryViewModel,
+    FileSharingPeriodViewModel,
+    FilesSummaryViewModel,
+    FilterBarViewModel,
+    HiddenInputViewModel,
+    IntervalLinkViewModel,
+    IntervalSelectorViewModel,
+    NavItemViewModel,
+    NodeStateViewModel,
+    ObservationViewModel,
+    OpenAlertViewModel,
+    PageNavViewModel,
+    QueryAnswerViewModel,
+    QueryRowViewModel,
+    SearchBarViewModel,
+    SharingPeriodViewModel,
+    SortHeadersViewModel,
+    SortHeaderViewModel,
+    SourceKeyViewModel,
+    SourceViewModel,
+    TargetCoverageViewModel,
+    TierFacetViewModel,
+    TokenCoverageViewModel,
+    TrackedDownloadViewModel,
 )
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRunner
@@ -146,10 +146,10 @@ class _NavContext:
         return {
             "nav_items": (
                 *(
-                    NavItemDisplay(label=label, link=() if path == current else (path,))
+                    NavItemViewModel(label=label, link=() if path == current else (path,))
                     for path, label in _NAV_DESTINATIONS
                 ),
-                NavItemDisplay(label="aMule", link=(self.amule_url,)),
+                NavItemViewModel(label="aMule", link=(self.amule_url,)),
             )
         }
 
@@ -160,7 +160,7 @@ def _resolve_target_display(
     """Per-decision ``(target, title)`` pairs for a catalog entry, in the entry's
     decision order (by target_id). Empty when the file has no current decision. The
     ``catalog → "unidentified"`` mask is applied per decision (``keroro_large`` is the only
-    catalog-tier rule; cf. ``displays.CatalogEntryDisplay``)."""
+    catalog-tier rule; cf. ``view_models.CatalogEntryViewModel``)."""
     resolved: list[tuple[str, str]] = []
     for decision in catalog_entry.decisions:
         if not decision.tier.identifies_target:
@@ -177,19 +177,19 @@ def _resolve_target_display(
     return resolved
 
 
-def _catalog_entry_displays(
+def _catalog_entry_view_models(
     catalog_entries: Iterable[CatalogEntry], *, segment_by_id: Mapping[TargetId, TargetSegment]
-) -> list[CatalogEntryDisplay]:
-    """Convert catalog entries into ``CatalogEntryDisplay`` view-models: one row per file, the
-    file's (usually two) segment decisions surfaced as one ``DecisionCellDisplay`` each in
-    ``decisions_display`` while ``tier_display`` still aggregates (shared tier, or per-target
+) -> list[CatalogEntryViewModel]:
+    """Convert catalog entries into ``CatalogEntryViewModel`` view models: one row per file, the
+    file's (usually two) segment decisions surfaced as one ``DecisionCellViewModel`` each in
+    ``decision_cells`` while ``tier_display`` still aggregates (shared tier, or per-target
     joined with ``" · "``). Shared by ``WebuiPages.files`` and ``WebuiPages.target``."""
     rows = []
     for catalog_entry in catalog_entries:
         if catalog_entry.decisions:
             pairs = _resolve_target_display(catalog_entry, segment_by_id=segment_by_id)
-            decisions_display = tuple(
-                DecisionCellDisplay(target=target, title=title) for target, title in pairs
+            decision_cells = tuple(
+                DecisionCellViewModel(target=target, title=title) for target, title in pairs
             )
             tier_values = {decision.tier for decision in catalog_entry.decisions}
             if len(tier_values) == 1:
@@ -199,16 +199,16 @@ def _catalog_entry_displays(
                     f"{decision.target_id}: {decision.tier}" for decision in catalog_entry.decisions
                 )
         else:
-            decisions_display = ()
+            decision_cells = ()
             tier_display = "·"
         latest = catalog_entry.latest_observation
         rows.append(
-            CatalogEntryDisplay(
+            CatalogEntryViewModel(
                 file_id_hex=catalog_entry.file.file_id.hex(),
                 short_hash=short_hash(catalog_entry.file.native_id),
                 filename=latest.reported_file.filename,
                 sources_display=str(latest.reported_file.source_count),
-                decisions_display=decisions_display,
+                decision_cells=decision_cells,
                 size_display=human_size(latest.reported_file.size_bytes),
                 latest_seen_display=short_timestamp(latest.observed_at.isoformat()),
                 tier_display=tier_display,
@@ -217,10 +217,10 @@ def _catalog_entry_displays(
     return rows
 
 
-def _observation_display(observation: FileObservation) -> ObservationDisplay:
+def _observation_view_model(observation: FileObservation) -> ObservationViewModel:
     """An observation as one timeline line, its instant in ISO-8601 to the microsecond."""
     reported_file = observation.reported_file
-    return ObservationDisplay(
+    return ObservationViewModel(
         filename=reported_file.filename,
         sources=str(reported_file.source_count),
         keyword=reported_file.keyword,
@@ -240,11 +240,11 @@ def _source_link(source: SourceKey | None) -> tuple[str, ...]:
     return () if source is None else (f"/sources/{source.source_id.hex()}",)
 
 
-def _sharing_period_display(period: SharingPeriod) -> SharingPeriodDisplay:
+def _sharing_period_view_model(period: SharingPeriod) -> SharingPeriodViewModel:
     """A sharing period as one line; its name links to the name page, its hash to the source
     page."""
     source_name, source = period.source_name, period.source
-    return SharingPeriodDisplay(
+    return SharingPeriodViewModel(
         source_name="unknown" if source_name is None else source_name,
         name_link=_name_link(source_name),
         short_hash="unknown" if source is None else short_hash(source.native_id),
@@ -289,17 +289,17 @@ def _interval_url(shown: Interval, *, path: str, kept_params: dict[str, str]) ->
 
 def _interval_selector(
     interval: Interval, *, now: datetime, path: str, kept_params: dict[str, str]
-) -> IntervalSelectorDisplay:
+) -> IntervalSelectorViewModel:
     """The selector of the page at ``path``, whose other params are ``kept_params`` (D6): the
     presets end ``now``, and Next is offered until the interval reaches it."""
-    return IntervalSelectorDisplay(
+    return IntervalSelectorViewModel(
         hidden=tuple(
-            HiddenInputDisplay(name=name, value=value) for name, value in kept_params.items()
+            HiddenInputViewModel(name=name, value=value) for name, value in kept_params.items()
         ),
         shown=f"{utc_timestamp(interval.since)} to {utc_timestamp(interval.until)}",
         notices=(_CLAMPED_NOTICE,) if interval.clamped else (),
         presets=tuple(
-            IntervalLinkDisplay(
+            IntervalLinkViewModel(
                 label=label,
                 url=_interval_url(
                     interval_ending(now, span=span), path=path, kept_params=kept_params
@@ -316,10 +316,10 @@ def _interval_selector(
     )
 
 
-def _known_source_display(known_source: KnownSource) -> SourceDisplay:
+def _known_source_view_model(known_source: KnownSource) -> SourceViewModel:
     """A source as one line of ``/sources``."""
     source_name = known_source.source_name
-    return SourceDisplay(
+    return SourceViewModel(
         source_name="unknown" if source_name is None else source_name,
         name_link=_name_link(source_name),
         short_hash=short_hash(known_source.source.native_id),
@@ -329,9 +329,9 @@ def _known_source_display(known_source: KnownSource) -> SourceDisplay:
     )
 
 
-def _source_under_name_display(source_under_name: SourceUnderName) -> SourceDisplay:
+def _source_under_name_view_model(source_under_name: SourceUnderName) -> SourceViewModel:
     """A source under one of its names, as one line of a source's or a name's page."""
-    return SourceDisplay(
+    return SourceViewModel(
         source_name=source_under_name.source_name,
         name_link=_name_link(source_under_name.source_name),
         short_hash=short_hash(source_under_name.source.native_id),
@@ -341,14 +341,14 @@ def _source_under_name_display(source_under_name: SourceUnderName) -> SourceDisp
     )
 
 
-def _file_sharing_period_display(
+def _file_sharing_period_view_model(
     period: SharingPeriod, *, best_filename: str
-) -> FileSharingPeriodDisplay:
+) -> FileSharingPeriodViewModel:
     """A period of a source's or a name's page, with the file it was read on."""
-    return FileSharingPeriodDisplay(
+    return FileSharingPeriodViewModel(
         filename=best_filename,
         file_link=f"/files/{period.file.file_id.hex()}",
-        sharing_period=_sharing_period_display(period),
+        sharing_period=_sharing_period_view_model(period),
     )
 
 
@@ -374,8 +374,8 @@ def _page_number(raw: str | None) -> int:
 
 def _page_nav(
     page: int, *, has_next_page: bool, base_path: str, kept_params: dict[str, str]
-) -> PageNavDisplay:
-    """Precompute the prev/next links for a page (W-D8: view-model, no template logic)."""
+) -> PageNavViewModel:
+    """Precompute the prev/next links for a page (W-D8: view model, no template logic)."""
     prev_urls: tuple[str, ...] = ()
     next_urls: tuple[str, ...] = ()
     if page > 1:
@@ -386,12 +386,12 @@ def _page_nav(
         nxt = dict(kept_params)
         nxt["page"] = str(page + 1)
         next_urls = (f"{base_path}?{urlencode(nxt)}",)
-    return PageNavDisplay(page=page, prev_urls=prev_urls, next_urls=next_urls)
+    return PageNavViewModel(page=page, prev_urls=prev_urls, next_urls=next_urls)
 
 
 def _files_summary(
     matched_count: int, *, total_count: int, show_unmatched: bool, kept_params: dict[str, str]
-) -> FilesSummaryDisplay:
+) -> FilesSummaryViewModel:
     """Precompute the /files summary line + matched/all toggle (W-D8: no template logic).
 
     The toggle preserves the active filters and drops ``page`` (counts differ between modes,
@@ -409,7 +409,7 @@ def _files_summary(
         toggle_label = "Show all catalogued files"
         toggle_params = {**kept_params, "show_unmatched": "1"}
     toggle_url = "/files?" + urlencode(toggle_params) if toggle_params else "/files"
-    return FilesSummaryDisplay(
+    return FilesSummaryViewModel(
         summary_text=summary_text, toggle_label=toggle_label, toggle_url=toggle_url
     )
 
@@ -466,7 +466,7 @@ def _sort_header(
     active_sort: str,
     active_direction: str,
     kept_params: dict[str, str],
-) -> SortHeaderDisplay:
+) -> SortHeaderViewModel:
     """Build one column header. Keeps every ``kept_params`` param and OVERRIDES ``sort`` and
     ``direction``: the active column flips direction and shows its indicator; an inactive column
     uses its default direction and no indicator. Params equal to the default are omitted from the
@@ -485,12 +485,12 @@ def _sort_header(
     if next_direction != _DEFAULT_DIRECTION:
         link_params["direction"] = next_direction
     url = "/files?" + urlencode(link_params) if link_params else "/files"
-    return SortHeaderDisplay(label=label, url=url, indicator=indicator)
+    return SortHeaderViewModel(label=label, url=url, indicator=indicator)
 
 
 def _sort_headers(
     *, active_sort: str, active_direction: str, kept_params: dict[str, str]
-) -> SortHeadersDisplay:
+) -> SortHeadersViewModel:
     """Precompute all five sortable headers (W-D8)."""
     built = {
         column_key: _sort_header(
@@ -502,7 +502,7 @@ def _sort_headers(
         )
         for column_key, label in _SORTABLE_COLUMNS
     }
-    return SortHeadersDisplay(
+    return SortHeadersViewModel(
         name=built["name"],
         size=built["size"],
         sources=built["sources"],
@@ -522,14 +522,14 @@ def _tier_facets(
     file_count_by_tier: Mapping[DecisionTier, int],
     active_tier: DecisionTier | None,
     kept_params: dict[str, str],
-) -> tuple[TierFacetDisplay, ...]:
+) -> tuple[TierFacetViewModel, ...]:
     """Precompute the tier facet (W-D8): an "all" reset (no count) followed by one entry per tier
     present, strongest first. ``kept_params`` are the params to preserve (the filters but
     ``tier``, plus ``sort`` and ``direction``; ``page`` already excluded); a tier entry appends
     ``tier=<t>``, the reset omits it."""
     all_url = "/files?" + urlencode(kept_params) if kept_params else "/files"
     facets = [
-        TierFacetDisplay(
+        TierFacetViewModel(
             label="all",
             count_display="",
             url=all_url,
@@ -541,7 +541,7 @@ def _tier_facets(
             continue
         link_params = {**kept_params, "tier": tier}
         facets.append(
-            TierFacetDisplay(
+            TierFacetViewModel(
                 label=_facet_label(tier),
                 count_display=f"({file_count_by_tier[tier]})",
                 url="/files?" + urlencode(link_params),
@@ -551,11 +551,11 @@ def _tier_facets(
     return tuple(facets)
 
 
-def _search_bar(*, search_text: str | None, kept_params: dict[str, str]) -> SearchBarDisplay:
+def _search_bar(*, search_text: str | None, kept_params: dict[str, str]) -> SearchBarViewModel:
     """Precompute the search form (W-D8): the ``search`` prefill (empty string when none) + hidden
     inputs from ``kept_params`` (already without ``search`` and ``page``)."""
-    hidden = tuple(HiddenInputDisplay(name=k, value=v) for k, v in kept_params.items())
-    return SearchBarDisplay(search_text=search_text or "", hidden=hidden)
+    hidden = tuple(HiddenInputViewModel(name=k, value=v) for k, v in kept_params.items())
+    return SearchBarViewModel(search_text=search_text or "", hidden=hidden)
 
 
 async def _add_security_headers(request: Request, call_next: RequestResponseEndpoint) -> Response:  # noqa: PLR0917
@@ -587,14 +587,14 @@ _CONTROL_MESSAGES: dict[str, str] = {
 _YES_NO: dict[bool | None, str] = {True: "yes", False: "no", None: "unknown"}
 
 
-def _client_lines(client_summaries: tuple[ClientSummary, ...]) -> tuple[ClientLineDisplay, ...]:
+def _client_lines(client_summaries: tuple[ClientSummary, ...]) -> tuple[ClientLineViewModel, ...]:
     """Each client's last reading, its values shown only while fresh (stage 2 D20)."""
     lines = []
     for client_summary in client_summaries:
         client_name, reading = client_summary.client_name, client_summary.reading
         if reading is None:
             lines.append(
-                ClientLineDisplay(
+                ClientLineViewModel(
                     client_name=client_name,
                     reading="No reading yet.",
                     version="unknown",
@@ -608,7 +608,7 @@ def _client_lines(client_summaries: tuple[ClientSummary, ...]) -> tuple[ClientLi
         if not client_summary.is_fresh:
             text = f"Out of date: last reading at {read_at}."
             lines.append(
-                ClientLineDisplay(
+                ClientLineViewModel(
                     client_name=client_name,
                     reading=text,
                     version="unknown",
@@ -618,7 +618,7 @@ def _client_lines(client_summaries: tuple[ClientSummary, ...]) -> tuple[ClientLi
             )
         elif client_status is None:
             lines.append(
-                ClientLineDisplay(
+                ClientLineViewModel(
                     client_name=client_name,
                     reading=f"Read at {read_at}.",
                     version="unknown",
@@ -628,7 +628,7 @@ def _client_lines(client_summaries: tuple[ClientSummary, ...]) -> tuple[ClientLi
             )
         else:
             channels = tuple(
-                ChannelLineDisplay(
+                ChannelLineViewModel(
                     channel=c.channel,
                     connected=_YES_NO[c.connected],
                     connectable=_YES_NO[c.connectable],
@@ -637,7 +637,7 @@ def _client_lines(client_summaries: tuple[ClientSummary, ...]) -> tuple[ClientLi
             )
             version = client_status.version or "unknown"
             lines.append(
-                ClientLineDisplay(
+                ClientLineViewModel(
                     client_name=client_name,
                     reading=f"Read at {read_at}.",
                     version=version,
@@ -657,12 +657,12 @@ def _reason_text(reason: StrEnum | None) -> str:
     return "" if reason is None else reason.value
 
 
-def _node_state_display(node_state: NodeState) -> NodeStateDisplay:
-    return NodeStateDisplay(
+def _node_state_view_model(node_state: NodeState) -> NodeStateViewModel:
+    return NodeStateViewModel(
         node_id=node_state.node_id or "",
         created_at=_iso_instant(node_state.created_at),
         downloads=tuple(
-            TrackedDownloadDisplay(
+            TrackedDownloadViewModel(
                 native_id=download.file.native_id,
                 target_id=download.target_id,
                 state=download.state.value,
@@ -677,22 +677,22 @@ def _node_state_display(node_state: NodeState) -> NodeStateDisplay:
     )
 
 
-def _open_alert_display(open_alert: OpenAlert) -> OpenAlertDisplay:
+def _open_alert_view_model(open_alert: OpenAlert) -> OpenAlertViewModel:
     """An alert open in the two lines its opening relays, as the operations read them, and since
     when."""
     plan = plan_observability(open_alert.alert.when_failing)
     opened_at = open_alert.opened_at.isoformat(timespec="microseconds")
     match plan.notification:
         case RelayedLogLine(message=message, detail=detail):
-            return OpenAlertDisplay(message=message, detail=detail or "", opened_at=opened_at)
+            return OpenAlertViewModel(message=message, detail=detail or "", opened_at=opened_at)
         case _:  # an opening that relays no line: its log line alone
-            return OpenAlertDisplay(message=plan.message, detail="", opened_at=opened_at)
+            return OpenAlertViewModel(message=plan.message, detail="", opened_at=opened_at)
 
 
-def _backoff_state_displays(node_state: NodeState) -> tuple[BackoffStateDisplay, ...]:
+def _backoff_state_view_models(node_state: NodeState) -> tuple[BackoffStateViewModel, ...]:
     """Each backoff and its planned retry: its start plus its delay."""
     return tuple(
-        BackoffStateDisplay(
+        BackoffStateViewModel(
             client_name=backoff_key.client_name,
             channel="whole client" if backoff_key.channel is None else backoff_key.channel,
             attempts=backoff_state.attempts,
@@ -714,11 +714,11 @@ _CONSOLE_DBS: tuple[tuple[ConsoleDatabase, str], ...] = (
 _CONSOLE_UNKNOWN_DB = "Unknown database. Choose catalog.db or local.db."
 
 
-def _console_db_options(selected: str) -> tuple[DbOptionDisplay, ...]:
+def _console_db_options(selected: str) -> tuple[DbOptionViewModel, ...]:
     """Precompute the DB picker options, marking ``selected`` (W-D8: no template logic). An
     unknown ``selected`` (e.g. a bogus form value echoed back) marks none."""
     return tuple(
-        DbOptionDisplay(
+        DbOptionViewModel(
             value=db,
             label=label,
             selected_attr="selected" if db == selected else "",
@@ -743,15 +743,15 @@ def _console_database(db_key: str) -> ConsoleDatabase | None:
     return ConsoleDatabase(db_key) if db_key in ConsoleDatabase else None
 
 
-def _to_query_answer_display(query_answer: QueryAnswer, *, row_cap: int) -> QueryAnswerDisplay:
-    """Build the query answer display from a query's answer. ``truncated`` becomes a 0-or-1
+def _to_query_answer_view_model(query_answer: QueryAnswer, *, row_cap: int) -> QueryAnswerViewModel:
+    """Build the query answer view model from a query's answer. ``truncated`` becomes a 0-or-1
     message tuple for the logic-free banner."""
     truncated = (
         (f"Results truncated to the first {row_cap:,} rows.",) if query_answer.truncated else ()
     )
-    return QueryAnswerDisplay(
+    return QueryAnswerViewModel(
         columns=query_answer.columns,
-        rows=tuple(QueryRowDisplay(cells=cells) for cells in query_answer.rows),
+        rows=tuple(QueryRowViewModel(cells=cells) for cells in query_answer.rows),
         row_count=len(query_answer.rows),
         elapsed_ms=round(query_answer.elapsed / timedelta(milliseconds=1)),
         truncated=truncated,
@@ -784,7 +784,7 @@ class WebuiPages:
     async def health(self, request: Request) -> JSONResponse:
         # MicroProfile Health's body: a check per alert open, named by its first line, each DOWN.
         checks = [
-            {"name": _open_alert_display(open_alert).message, "status": "DOWN"}
+            {"name": _open_alert_view_model(open_alert).message, "status": "DOWN"}
             for open_alert in self._health_describer.describe_health().open_alerts
         ]
         return JSONResponse(
@@ -796,7 +796,7 @@ class WebuiPages:
         summary = self._reads.crawl_summarizer.summarize_crawl()
 
         coverage_rows = [
-            TargetCoverageDisplay(
+            TargetCoverageViewModel(
                 target_id=coverage.target_id,
                 title=self._segment_by_id[coverage.target_id].title,
                 status=str(coverage.status),
@@ -815,7 +815,7 @@ class WebuiPages:
             "dashboard.html",
             {
                 "coverage_rows": coverage_rows,
-                "node_state": _node_state_display(summary.node_state),
+                "node_state": _node_state_view_model(summary.node_state),
                 "clients": _client_lines(summary.client_summaries),
                 # 0-or-1-element tuple the template iterates with {% for %} (no {% if %}, W-D8).
                 "messages": (message,) if message is not None else (),
@@ -844,7 +844,7 @@ class WebuiPages:
             page=page,
         )
 
-        display_rows = _catalog_entry_displays(
+        view_model_rows = _catalog_entry_view_models(
             file_listing.catalog_entries, segment_by_id=self._segment_by_id
         )
         # Active, non-default params (page excluded). Every URL derives from these two ordered
@@ -895,7 +895,7 @@ class WebuiPages:
         search_kept_params.update(sort_params)
         searchbar = _search_bar(search_text=search_text, kept_params=search_kept_params)
 
-        filter_bar = FilterBarDisplay(searchbar=searchbar, facets=facets)
+        filter_bar = FilterBarViewModel(searchbar=searchbar, facets=facets)
 
         nav = _page_nav(
             page,
@@ -907,7 +907,7 @@ class WebuiPages:
             request,
             "files.html",
             {
-                "rows": display_rows,
+                "rows": view_model_rows,
                 "nav": nav,
                 "headings": (),  # the nav's bold "Files" entry already names this page
                 "summaries": (summary,),
@@ -926,7 +926,7 @@ class WebuiPages:
             request,
             "sources.html",
             {
-                "rows": tuple(map(_known_source_display, source_listing.known_sources)),
+                "rows": tuple(map(_known_source_view_model, source_listing.known_sources)),
                 "nav": _page_nav(
                     page,
                     has_next_page=source_listing.has_next_page,
@@ -964,13 +964,15 @@ class WebuiPages:
             request,
             "source_history.html",
             {
-                "source": SourceKeyDisplay(
+                "source": SourceKeyViewModel(
                     network=str(source_history.source.network),
                     native_id=source_history.source.native_id,
                 ),
-                "names": tuple(map(_source_under_name_display, source_history.source_under_names)),
+                "names": tuple(
+                    map(_source_under_name_view_model, source_history.source_under_names)
+                ),
                 "periods": tuple(
-                    _file_sharing_period_display(
+                    _file_sharing_period_view_model(
                         period, best_filename=best_filename_by_file[period.file]
                     )
                     for period in source_history.sharing_periods
@@ -1016,10 +1018,10 @@ class WebuiPages:
             {
                 "source_name": source_name_history.source_name,
                 "sources": tuple(
-                    map(_source_under_name_display, source_name_history.sources_under_name)
+                    map(_source_under_name_view_model, source_name_history.sources_under_name)
                 ),
                 "periods": tuple(
-                    _file_sharing_period_display(
+                    _file_sharing_period_view_model(
                         period, best_filename=best_filename_by_file[period.file]
                     )
                     for period in source_name_history.sharing_periods
@@ -1072,7 +1074,7 @@ class WebuiPages:
         explanation_target_id: str | None = None
         explanation_rules_fired: tuple[str, ...] = ()
         explanation_tokens_matched: tuple[str, ...] = ()
-        explanation_coverage_values: tuple[TokenCoverageDisplay, ...] = ()
+        explanation_coverage_values: tuple[TokenCoverageViewModel, ...] = ()
         explanation_vetoes_fired: tuple[str, ...] = ()
         explanation_notes: tuple[str, ...] = ()
 
@@ -1081,22 +1083,22 @@ class WebuiPages:
             explanation_rules_fired = explanation.rules_fired
             explanation_tokens_matched = explanation.tokens_matched
             explanation_coverage_values = tuple(
-                TokenCoverageDisplay(token_name=token_name, value_display=f"{coverage:.2f}")
+                TokenCoverageViewModel(token_name=token_name, value_display=f"{coverage:.2f}")
                 for token_name, coverage in explanation.coverage_values
             )
             explanation_vetoes_fired = explanation.vetoes_fired
             explanation_notes = ("Evaluated against the current configuration",)
 
-        display = FileHistoryDisplay(
+        view_model = FileHistoryViewModel(
             network=file_history.file.network,
             native_id=file_history.file.native_id,
             size_bytes=latest.size_bytes,
             observations=tuple(
-                _observation_display(observation) for observation in file_history.observations
+                _observation_view_model(observation) for observation in file_history.observations
             ),
-            sharing_periods=tuple(map(_sharing_period_display, description.sharing_periods)),
+            sharing_periods=tuple(map(_sharing_period_view_model, description.sharing_periods)),
             decisions=tuple(
-                DecisionDisplay(
+                DecisionViewModel(
                     target_id=dated.decision.target_id,
                     rule_name=dated.decision.rule_name,
                     tier=dated.decision.tier,
@@ -1117,7 +1119,7 @@ class WebuiPages:
             request,
             "file_history.html",
             {
-                "file": display,
+                "file": view_model,
                 "interval": _interval_selector(
                     description.interval,
                     now=description.now,
@@ -1139,11 +1141,11 @@ class WebuiPages:
             page=1,
         )
 
-        display_rows = _catalog_entry_displays(
+        view_model_rows = _catalog_entry_view_models(
             file_listing.catalog_entries, segment_by_id=self._segment_by_id
         )
         # No pagination here (target view: we expect few). Empty nav.
-        nav = PageNavDisplay(page=1, prev_urls=(), next_urls=())
+        nav = PageNavViewModel(page=1, prev_urls=(), next_urls=())
         # files.html is shared with /files, whose matched/all summary line and filter bar are
         # meaningless on a target-scoped page: pass empty tuples so they render nothing. This
         # page is NOT a nav destination, though, so unlike /files it does carry a heading.
@@ -1151,7 +1153,7 @@ class WebuiPages:
             request,
             "files.html",
             {
-                "rows": display_rows,
+                "rows": view_model_rows,
                 "nav": nav,
                 "headings": (f"Files for target {target_id}",),
                 "summaries": (),
@@ -1168,10 +1170,11 @@ class WebuiPages:
             "node.html",
             {
                 "open_alerts": tuple(
-                    _open_alert_display(open_alert) for open_alert in node_description.open_alerts
+                    _open_alert_view_model(open_alert)
+                    for open_alert in node_description.open_alerts
                 ),
-                "node_state": _node_state_display(node_state),
-                "backoff_states": _backoff_state_displays(node_state),
+                "node_state": _node_state_view_model(node_state),
+                "backoff_states": _backoff_state_view_models(node_state),
             },
         )
 
@@ -1241,7 +1244,7 @@ class WebuiPages:
                 "sql": sql,
                 "db_options": db_options,
                 "query_answers": (
-                    _to_query_answer_display(query_answer, row_cap=console_query_run.row_cap),
+                    _to_query_answer_view_model(query_answer, row_cap=console_query_run.row_cap),
                 ),
                 "errors": (),
             },

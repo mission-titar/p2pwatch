@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from p2pwatch.adapters.driven.config.targets_schema import targets_from_document
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driving.webui.app import (
-    _catalog_entry_displays,
+    _catalog_entry_view_models,
     _normalize_direction,
     _normalize_sort,
     _resolve_target_display,
@@ -26,7 +26,7 @@ from p2pwatch.adapters.driving.webui.app import (
     _tier_facets,
     build_app,
 )
-from p2pwatch.adapters.driving.webui.displays import DecisionCellDisplay, HiddenInputDisplay
+from p2pwatch.adapters.driving.webui.view_models import DecisionCellViewModel, HiddenInputViewModel
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRun
 from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary, CrawlSummary
@@ -1538,7 +1538,7 @@ async def test_hostile_filename_is_escaped_in_ed2k_link() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Unit tests · _resolve_target_display / _catalog_entry_displays (Task 3 resolution rule)
+# Unit tests · _resolve_target_display / _catalog_entry_view_models (Task 3 resolution rule)
 # ---------------------------------------------------------------------------
 
 _SEGMENT_062A = TargetSegment(
@@ -1618,50 +1618,54 @@ def test_resolve_target_display_two_segments_returns_a_pair_each() -> None:
     ]
 
 
-def test_catalog_entry_displays_empty_decisions_all_dashes() -> None:
-    [display] = _catalog_entry_displays([_catalog_entry(decisions=())], segment_by_id=_SEGMENTS_AB)
-    assert display.decisions_display == ()
-    assert display.tier_display == "·"
+def test_catalog_entry_view_models_empty_decisions_all_dashes() -> None:
+    [view_model] = _catalog_entry_view_models(
+        [_catalog_entry(decisions=())], segment_by_id=_SEGMENTS_AB
+    )
+    assert view_model.decision_cells == ()
+    assert view_model.tier_display == "·"
 
 
-def test_catalog_entry_displays_two_segments_aggregate_cells_shared_tier() -> None:
+def test_catalog_entry_view_models_two_segments_aggregate_cells_shared_tier() -> None:
     catalog_entry = _catalog_entry(
         decisions=(
             _decision(TargetId("062A"), tier="download"),
             _decision(TargetId("062B"), tier="download"),
         )
     )
-    [display] = _catalog_entry_displays([catalog_entry], segment_by_id=_SEGMENTS_AB)
-    assert display.decisions_display == (
-        DecisionCellDisplay(target="062A / S02E11A", title="La Grenouille Cosmique"),
-        DecisionCellDisplay(target="062B / S02E11B", title="Duel Contre Giroro"),
+    [view_model] = _catalog_entry_view_models([catalog_entry], segment_by_id=_SEGMENTS_AB)
+    assert view_model.decision_cells == (
+        DecisionCellViewModel(target="062A / S02E11A", title="La Grenouille Cosmique"),
+        DecisionCellViewModel(target="062B / S02E11B", title="Duel Contre Giroro"),
     )
-    assert display.tier_display == "download"
+    assert view_model.tier_display == "download"
 
 
-def test_catalog_entry_displays_two_segments_differing_tiers_lists_per_target() -> None:
+def test_catalog_entry_view_models_two_segments_differing_tiers_lists_per_target() -> None:
     catalog_entry = _catalog_entry(
         decisions=(
             _decision(TargetId("062A"), tier="download"),
             _decision(TargetId("062B"), tier="notify"),
         )
     )
-    [display] = _catalog_entry_displays([catalog_entry], segment_by_id=_SEGMENTS_AB)
-    assert display.tier_display == "062A: download · 062B: notify"
+    [view_model] = _catalog_entry_view_models([catalog_entry], segment_by_id=_SEGMENTS_AB)
+    assert view_model.tier_display == "062A: download · 062B: notify"
 
 
-def test_catalog_entry_displays_computes_size_and_latest_seen_display() -> None:
+def test_catalog_entry_view_models_hold_the_size_and_latest_seen_texts() -> None:
     catalog_entry = _catalog_entry(
         decisions=(), observed_at=datetime(2026, 7, 3, 23, 45, 24, 104990, tzinfo=UTC)
     )
-    [display] = _catalog_entry_displays([catalog_entry], segment_by_id=_SEGMENTS_AB)
-    assert display.size_display == "1 KB"
-    assert display.latest_seen_display == "2026-07-03 23:45Z"
+    [view_model] = _catalog_entry_view_models([catalog_entry], segment_by_id=_SEGMENTS_AB)
+    assert view_model.size_display == "1 KB"
+    assert view_model.latest_seen_display == "2026-07-03 23:45Z"
 
 
-def test_catalog_entry_displays_shows_the_latest_filename_and_source_count() -> None:
-    [display] = _catalog_entry_displays([_catalog_entry(decisions=())], segment_by_id=_SEGMENTS_AB)
-    assert (display.filename, display.sources_display) == ("f.avi", "1")
+def test_catalog_entry_view_models_shows_the_latest_filename_and_source_count() -> None:
+    [view_model] = _catalog_entry_view_models(
+        [_catalog_entry(decisions=())], segment_by_id=_SEGMENTS_AB
+    )
+    assert (view_model.filename, view_model.sources_display) == ("f.avi", "1")
 
 
 # ---------------------------------------------------------------------------
@@ -1753,7 +1757,7 @@ async def test_files_nonobvious_columns_have_header_tooltips() -> None:
 
 @pytest.mark.asyncio
 async def test_target_page_resolves_title_via_segment_mapping() -> None:
-    """/targets/{id} shares _catalog_entry_displays with /files: confirm WebuiPages.target ALSO
+    """/targets/{id} shares _catalog_entry_view_models with /files: confirm WebuiPages.target ALSO
     threads the segment_by_id mapping (both call sites, per the brief)."""
     text, _ = await _files_page(
         "/targets/062A", file_listing=_one_file(_decision(TargetId("062A"), tier="download"))
@@ -2107,8 +2111,8 @@ def test_search_bar_prefill_and_hidden_excludes_search() -> None:
     bar = _search_bar(search_text="keroro", kept_params={"tier": "notify", "sort": "size"})
     assert bar.search_text == "keroro"
     assert bar.hidden == (
-        HiddenInputDisplay(name="tier", value="notify"),
-        HiddenInputDisplay(name="sort", value="size"),
+        HiddenInputViewModel(name="tier", value="notify"),
+        HiddenInputViewModel(name="sort", value="size"),
     )
 
 

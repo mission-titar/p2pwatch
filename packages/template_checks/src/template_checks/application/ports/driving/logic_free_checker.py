@@ -15,7 +15,7 @@ class LogicFreeReport:
 
 
 class LogicFreeChecker(ABC):
-    """Checks a directory's templates only read the values their displays computed."""
+    """Checks a directory's templates only read the values their view models computed."""
 
     @abstractmethod
     def check_logic_free(self, templates_directory: PurePath) -> LogicFreeReport:

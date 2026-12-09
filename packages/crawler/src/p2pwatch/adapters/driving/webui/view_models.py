@@ -1,4 +1,4 @@
-"""PRECOMPUTED view-models (webui spec W-D8): the templates only iterate and interpolate
+"""PRECOMPUTED view models (webui spec W-D8): the templates only iterate and interpolate
 these fields. No template-side logic."""
 
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 
 @dataclass(kw_only=True, frozen=True)
-class NavItemDisplay:
+class NavItemViewModel:
     """One entry of the shared top nav, precomputed (W-D8: no template logic).
 
     ``link`` is a 0-or-1 element tuple holding the href, so the template picks the rendering with
@@ -29,7 +29,7 @@ class NavItemDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class TargetCoverageDisplay:
+class TargetCoverageViewModel:
     """Dashboard row: a target's coverage."""
 
     target_id: str
@@ -40,7 +40,7 @@ class TargetCoverageDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ChannelLineDisplay:
+class ChannelLineViewModel:
     """Dashboard row: one channel of a client, each field "yes", "no" or "unknown"."""
 
     channel: str
@@ -49,14 +49,14 @@ class ChannelLineDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ClientLineDisplay:
+class ClientLineViewModel:
     """Dashboard block: one client; an old or missing reading has no channel line."""
 
     client_name: str
     reading: str
     version: str
     api_reachable: str
-    channels: tuple[ChannelLineDisplay, ...]
+    channels: tuple[ChannelLineViewModel, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ class ClientLineDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ObservationDisplay:
+class ObservationViewModel:
     """One observation of a file's timeline, precomputed."""
 
     filename: str
@@ -75,7 +75,7 @@ class ObservationDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class DecisionDisplay:
+class DecisionViewModel:
     """A current decision of a file, its instant in ISO-8601 to the microsecond."""
 
     target_id: str
@@ -90,7 +90,7 @@ class DecisionDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class TrackedDownloadDisplay:
+class TrackedDownloadViewModel:
     """One line of /node's downloads, its instants in ISO-8601 to the microsecond, an unknown
     one blank."""
 
@@ -105,7 +105,7 @@ class TrackedDownloadDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class BackoffStateDisplay:
+class BackoffStateViewModel:
     """One line of /node's backoff section (precomputed for the template)."""
 
     client_name: str
@@ -115,7 +115,7 @@ class BackoffStateDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class OpenAlertDisplay:
+class OpenAlertViewModel:
     """One alert open on /node, in its notification's two lines: "amuled unreachable for 2 min",
     then "impact: no search, no download", the second blank when it has none; since when, in UTC."""
 
@@ -125,22 +125,22 @@ class OpenAlertDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class NodeStateDisplay:
+class NodeStateViewModel:
     """The node's identity and downloads, as the dashboard and /node show them, blank until
     the node records its id."""
 
     node_id: str
     created_at: str
-    downloads: tuple[TrackedDownloadDisplay, ...]
+    downloads: tuple[TrackedDownloadViewModel, ...]
 
 
 # ---------------------------------------------------------------------------
-# File explorer: display row (precomputed)
+# File explorer: a row's view model (precomputed)
 # ---------------------------------------------------------------------------
 
 
 @dataclass(kw_only=True, frozen=True)
-class DecisionCellDisplay:
+class DecisionCellViewModel:
     """One current decision, resolved for display: the target locator and its episode title.
 
     ``target`` is the canonical id joined with its seasonal locator (``"062A / S02E11A"``), a raw
@@ -152,17 +152,17 @@ class DecisionCellDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class CatalogEntryDisplay:
+class CatalogEntryViewModel:
     """Row of the paginated file list: all fields precomputed (webui spec W-D8, Task 3/9).
 
     A file usually carries 0, 1, or 2 current decisions (``CatalogEntry.decisions``, already
     excluding retractions and the legacy ``target_id == ""`` sentinel: those never reach
-    this adapter). Each current decision becomes one ``DecisionCellDisplay`` in
-    ``decisions_display``:
+    this adapter). Each current decision becomes one ``DecisionCellViewModel`` in
+    ``decision_cells``:
 
-    - no decisions at all → ``decisions_display`` is empty and ``tier_display`` is the
+    - no decisions at all → ``decision_cells`` is empty and ``tier_display`` is the
       literal ``"·"``.
-    - per decision, ``DecisionCellDisplay.target``/``.title`` resolve via
+    - per decision, ``DecisionCellViewModel.target``/``.title`` resolve via
       ``app._resolve_target_display``: a tier that identifies no target → ``"unidentified"``
       / ``"·"`` (the ``keroro_large`` catch-all, the only catalog-tier rule); otherwise the
       target is looked up in the current catalogue: found → the canonical id joined with its
@@ -176,8 +176,8 @@ class CatalogEntryDisplay:
     short_hash: str  # of the native id
     filename: str
     sources_display: str  # the latest observation's source count
-    decisions_display: tuple[
-        DecisionCellDisplay, ...
+    decision_cells: tuple[
+        DecisionCellViewModel, ...
     ]  # one per current decision, 0..N; () when none
     size_display: str  # human_size(size_bytes)
     latest_seen_display: str  # short_timestamp(latest_seen)
@@ -185,7 +185,7 @@ class CatalogEntryDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class PageNavDisplay:
+class PageNavViewModel:
     """Paginated navigation of a list: ``prev_urls`` and ``next_urls`` hold 0 or 1 element, none
     at the list's end."""
 
@@ -195,7 +195,7 @@ class PageNavDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class FilesSummaryDisplay:
+class FilesSummaryViewModel:
     """Precomputed summary line for the /files explorer (spec W-D8: no template logic).
 
     ``summary_text`` states how many files are shown vs. catalogued; ``toggle_label`` +
@@ -208,7 +208,7 @@ class FilesSummaryDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class SortHeaderDisplay:
+class SortHeaderViewModel:
     """A sortable column header, fully precomputed (W-D8). ``url`` re-sorts by this column
     (flipping direction when it is the active one, else a per-column default direction),
     preserving every active filter; ``indicator`` is ``""``, ``"asc"``, or ``"desc"`` (the
@@ -220,19 +220,19 @@ class SortHeaderDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class SortHeadersDisplay:
+class SortHeadersViewModel:
     """The five sortable headers of the /files table, one attribute per column so the fixed
     thead can interpolate ``{{ headers.name.url }}`` etc. with no template logic (W-D8)."""
 
-    name: SortHeaderDisplay
-    size: SortHeaderDisplay
-    sources: SortHeaderDisplay
-    latest_seen: SortHeaderDisplay
-    tier: SortHeaderDisplay
+    name: SortHeaderViewModel
+    size: SortHeaderViewModel
+    sources: SortHeaderViewModel
+    latest_seen: SortHeaderViewModel
+    tier: SortHeaderViewModel
 
 
 @dataclass(kw_only=True, frozen=True)
-class TierFacetDisplay:
+class TierFacetViewModel:
     """One tier-filter option with its live count, precomputed (W-D8). ``label`` is the display
     tier (``catalog`` masked to ``"unidentified"``, or the literal ``"all"`` reset);
     ``count_display`` is ``"(<n>)"`` for a tier and ``""`` for the reset; ``url`` selects (or, for
@@ -246,7 +246,7 @@ class TierFacetDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class HiddenInputDisplay:
+class HiddenInputViewModel:
     """One hidden form field carried by a GET form (name/value already stringified)."""
 
     name: str
@@ -254,16 +254,16 @@ class HiddenInputDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class SearchBarDisplay:
+class SearchBarViewModel:
     """The filename search form, precomputed (W-D8): ``search_text`` prefills the text input,
     ``hidden`` carries every active param except ``search`` and ``page``, which a search keeps."""
 
     search_text: str
-    hidden: tuple[HiddenInputDisplay, ...]
+    hidden: tuple[HiddenInputViewModel, ...]
 
 
 @dataclass(kw_only=True, frozen=True)
-class IntervalLinkDisplay:
+class IntervalLinkViewModel:
     """A preset of the interval selector: its label and its href."""
 
     label: str
@@ -271,15 +271,15 @@ class IntervalLinkDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class IntervalSelectorDisplay:
+class IntervalSelectorViewModel:
     """A page's interval selector (2026-10-13-append-only-source-points.md, D6), precomputed
     (W-D8): ``hidden`` carries the page's other params, ``notices`` and ``next_urls`` hold 0 or 1
     element."""
 
-    hidden: tuple[HiddenInputDisplay, ...]
+    hidden: tuple[HiddenInputViewModel, ...]
     shown: str
     notices: tuple[str, ...]
-    presets: tuple[IntervalLinkDisplay, ...]
+    presets: tuple[IntervalLinkViewModel, ...]
     from_value: str
     to_value: str
     previous_url: str
@@ -287,12 +287,12 @@ class IntervalSelectorDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class FilterBarDisplay:
+class FilterBarViewModel:
     """The /files filter bar: the search form + the tier facet. Passed as a 0-or-1-element tuple
     so ``WebuiPages.target`` can reuse ``files.html`` with an empty bar (like ``summaries``)."""
 
-    searchbar: SearchBarDisplay
-    facets: tuple[TierFacetDisplay, ...]
+    searchbar: SearchBarViewModel
+    facets: tuple[TierFacetViewModel, ...]
 
 
 # ---------------------------------------------------------------------------
@@ -301,14 +301,14 @@ class FilterBarDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class QueryRowDisplay:
+class QueryRowViewModel:
     """One row of a query's answer: its cells already text (NULL as the literal "NULL")."""
 
     cells: tuple[str, ...]
 
 
 @dataclass(kw_only=True, frozen=True)
-class QueryAnswerDisplay:
+class QueryAnswerViewModel:
     """A query's answer, all fields precomputed for the template (W-D8).
 
     ``truncated`` is a 0-or-1 element message tuple so the template can render the truncation
@@ -316,14 +316,14 @@ class QueryAnswerDisplay:
     """
 
     columns: tuple[str, ...]
-    rows: tuple[QueryRowDisplay, ...]
+    rows: tuple[QueryRowViewModel, ...]
     row_count: int
     elapsed_ms: int
     truncated: tuple[str, ...]  # 0 or 1 message: the truncation banner text
 
 
 @dataclass(kw_only=True, frozen=True)
-class DbOptionDisplay:
+class DbOptionViewModel:
     """One ``<select>`` option for the console DB picker. ``selected_attr`` is precomputed as the
     literal ``"selected"`` or ``""`` so the template renders ``{{ o.selected_attr }}`` with no
     logic."""
@@ -334,7 +334,7 @@ class DbOptionDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class SharingPeriodDisplay:
+class SharingPeriodViewModel:
     """One line of a file's "Source history" (stage 4 spec, D12), precomputed for the template.
 
     ``name_link`` and ``source_link`` hold 0 or 1 href, empty when the period has no name or no
@@ -356,7 +356,7 @@ class SharingPeriodDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class SourceKeyDisplay:
+class SourceKeyViewModel:
     """The source a source's page describes: its network and its user hash."""
 
     network: str
@@ -364,8 +364,8 @@ class SourceKeyDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class SourceDisplay:
-    """One line of ``/sources`` (stage 4 spec, D13), its links as ``SharingPeriodDisplay``'s."""
+class SourceViewModel:
+    """One line of ``/sources`` (stage 4 spec, D13), its links as ``SharingPeriodViewModel``'s."""
 
     source_name: str
     name_link: tuple[str, ...]
@@ -376,16 +376,16 @@ class SourceDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class FileSharingPeriodDisplay:
+class FileSharingPeriodViewModel:
     """One period of a source's or a name's page (D13): the file it was read on, then the period."""
 
     filename: str  # the file's best filename
     file_link: str
-    sharing_period: SharingPeriodDisplay
+    sharing_period: SharingPeriodViewModel
 
 
 @dataclass(kw_only=True, frozen=True)
-class TokenCoverageDisplay:
+class TokenCoverageViewModel:
     """One coverage token of an explanation and its best value over the file's names."""
 
     token_name: str
@@ -393,7 +393,7 @@ class TokenCoverageDisplay:
 
 
 @dataclass(kw_only=True, frozen=True)
-class FileHistoryDisplay:
+class FileHistoryViewModel:
     """Full view of a file: all fields precomputed for the template.
 
     ``decisions`` holds 0..N current decisions (latest per target, excluding retractions and
@@ -406,14 +406,14 @@ class FileHistoryDisplay:
     network: str
     native_id: str
     size_bytes: int
-    observations: tuple[ObservationDisplay, ...]  # one row per observation, oldest first
-    sharing_periods: tuple[SharingPeriodDisplay, ...]  # one row per source period, newest first
-    decisions: tuple[DecisionDisplay, ...]  # 0..N elements: for template iteration
+    observations: tuple[ObservationViewModel, ...]  # one row per observation, oldest first
+    sharing_periods: tuple[SharingPeriodViewModel, ...]  # one row per source period, newest first
+    decisions: tuple[DecisionViewModel, ...]  # 0..N elements: for template iteration
     ed2k_link: str  # precomputed from the latest observation
     # Explanation fields (None if no explanation available)
     explanation_target_id: str | None
     explanation_rules_fired: tuple[str, ...]
     explanation_tokens_matched: tuple[str, ...]
-    explanation_coverage_values: tuple[TokenCoverageDisplay, ...]
+    explanation_coverage_values: tuple[TokenCoverageViewModel, ...]
     explanation_vetoes_fired: tuple[str, ...]
     explanation_notes: tuple[str, ...]  # 0 or 1 element: the text note itself
