@@ -35,8 +35,8 @@ jobs:
         with:
           save-cache: 'false'  # restore only; validate is the x86 cache writer
 
-      - name: Gate that our source never reaches the exempted code paths
-        run: uv run poe vex-source-claims
+      - name: Gate that our code never reaches the exempted code paths
+        run: uv run poe vex-code-claims
 
       - name: Gate that every VEX claim maps to a premise and back
         run: uv run poe vex-claim-coverage

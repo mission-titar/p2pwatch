@@ -73,7 +73,7 @@ class ArgparseCommandLine:
         _add_image_options(applied_claims, under_cwd=self._under_cwd)
         subparsers.add_parser(
             "claim-coverage",
-            help="check that every claim maps to one image premise or source rule, and back",
+            help="check that every claim maps to one image premise or code rule, and back",
         )
         args = parser.parse_args(argv)
         try:

@@ -1,16 +1,16 @@
 from pathlib import Path
 
-from vex_checks.application.ports.driven.source_rule_reader import SourceRuleReader
+from vex_checks.application.ports.driven.code_rule_reader import CodeRuleReader
 from vex_checks.domain.broken_input_error import BrokenInputError
 
 
-class FilesystemSourceRuleReader(SourceRuleReader):
+class FilesystemCodeRuleReader(CodeRuleReader):
     """The rules of a directory, one ``<id>.yml`` file each: a rule's id is its file's name."""
 
     def __init__(self, *, rules_directory: Path) -> None:
         self._rules_directory = rules_directory
 
-    def read_source_rule_ids(self) -> set[str]:
+    def read_code_rule_ids(self) -> set[str]:
         # iterdir, not glob: an absent directory raises instead of reading no rule.
         try:
             rule_paths = [path for path in self._rules_directory.iterdir() if path.suffix == ".yml"]

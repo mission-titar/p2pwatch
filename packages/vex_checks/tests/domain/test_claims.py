@@ -39,7 +39,7 @@ def test_merge_claims_keeps_both_justifications_of_one_advisory() -> None:
     }
 
 
-def test_claims_each_backed_by_its_image_premise_or_source_rule_are_no_problem() -> None:
+def test_claims_each_backed_by_its_image_premise_or_code_rule_are_no_problem() -> None:
     justifications_by_advisory_id = {
         "CVE-IMAGE": frozenset({NOT_PRESENT}),
         "CVE-SOURCE": frozenset({NOT_IN_EXECUTE_PATH}),
@@ -49,27 +49,27 @@ def test_claims_each_backed_by_its_image_premise_or_source_rule_are_no_problem()
         evaluate_claim_coverage(
             justifications_by_advisory_id,
             image_premise_ids={"CVE-IMAGE"},
-            source_rule_ids={"CVE-SOURCE"},
+            code_rule_ids={"CVE-SOURCE"},
         )
         == []
     )
 
 
-def test_a_claim_with_neither_an_image_premise_nor_a_source_rule_is_a_problem() -> None:
+def test_a_claim_with_neither_an_image_premise_nor_a_code_rule_is_a_problem() -> None:
     assert evaluate_claim_coverage(
-        {"CVE-A": frozenset({NOT_PRESENT})}, image_premise_ids=set(), source_rule_ids=set()
-    ) == [ClaimProblem(advisory_id="CVE-A", message="claim has no premise or source rule")]
+        {"CVE-A": frozenset({NOT_PRESENT})}, image_premise_ids=set(), code_rule_ids=set()
+    ) == [ClaimProblem(advisory_id="CVE-A", message="claim has no premise or code rule")]
 
 
 def test_an_image_premise_without_a_claim_is_a_problem() -> None:
-    assert evaluate_claim_coverage({}, image_premise_ids={"CVE-A"}, source_rule_ids=set()) == [
+    assert evaluate_claim_coverage({}, image_premise_ids={"CVE-A"}, code_rule_ids=set()) == [
         ClaimProblem(advisory_id="CVE-A", message="premise has no claim")
     ]
 
 
-def test_a_source_rule_without_a_claim_is_a_problem() -> None:
-    assert evaluate_claim_coverage({}, image_premise_ids=set(), source_rule_ids={"CVE-A"}) == [
-        ClaimProblem(advisory_id="CVE-A", message="source rule has no claim")
+def test_a_code_rule_without_a_claim_is_a_problem() -> None:
+    assert evaluate_claim_coverage({}, image_premise_ids=set(), code_rule_ids={"CVE-A"}) == [
+        ClaimProblem(advisory_id="CVE-A", message="code rule has no claim")
     ]
 
 
@@ -82,7 +82,7 @@ def test_a_justification_other_than_its_backing_s_is_a_problem() -> None:
     assert evaluate_claim_coverage(
         justifications_by_advisory_id,
         image_premise_ids={"CVE-IMAGE"},
-        source_rule_ids={"CVE-SOURCE"},
+        code_rule_ids={"CVE-SOURCE"},
     ) == [
         ClaimProblem(
             advisory_id="CVE-IMAGE",
@@ -97,17 +97,17 @@ def test_a_justification_other_than_its_backing_s_is_a_problem() -> None:
     ]
 
 
-def test_an_id_with_both_an_image_premise_and_a_source_rule_is_a_problem() -> None:
+def test_an_id_with_both_an_image_premise_and_a_code_rule_is_a_problem() -> None:
     assert evaluate_claim_coverage(
-        {"CVE-A": frozenset({NOT_PRESENT})}, image_premise_ids={"CVE-A"}, source_rule_ids={"CVE-A"}
-    ) == [ClaimProblem(advisory_id="CVE-A", message="has both an image premise and a source rule")]
+        {"CVE-A": frozenset({NOT_PRESENT})}, image_premise_ids={"CVE-A"}, code_rule_ids={"CVE-A"}
+    ) == [ClaimProblem(advisory_id="CVE-A", message="has both an image premise and a code rule")]
 
 
 def test_an_advisory_justified_differently_across_vex_files_is_a_problem() -> None:
     justifications_by_advisory_id = {"CVE-IMAGE": frozenset({NOT_IN_EXECUTE_PATH, NOT_PRESENT})}
 
     assert evaluate_claim_coverage(
-        justifications_by_advisory_id, image_premise_ids={"CVE-IMAGE"}, source_rule_ids=set()
+        justifications_by_advisory_id, image_premise_ids={"CVE-IMAGE"}, code_rule_ids=set()
     ) == [
         ClaimProblem(
             advisory_id="CVE-IMAGE",
@@ -125,9 +125,9 @@ def test_the_problems_are_in_the_order_of_their_advisory_ids_then_messages() -> 
     }
 
     assert evaluate_claim_coverage(
-        justifications_by_advisory_id, image_premise_ids=set(), source_rule_ids=set()
+        justifications_by_advisory_id, image_premise_ids=set(), code_rule_ids=set()
     ) == [
-        ClaimProblem(advisory_id="CVE-A", message="claim has no premise or source rule"),
+        ClaimProblem(advisory_id="CVE-A", message="claim has no premise or code rule"),
         ClaimProblem(advisory_id="CVE-A", message="justified differently across VEX files"),
-        ClaimProblem(advisory_id="CVE-B", message="claim has no premise or source rule"),
+        ClaimProblem(advisory_id="CVE-B", message="claim has no premise or code rule"),
     ]

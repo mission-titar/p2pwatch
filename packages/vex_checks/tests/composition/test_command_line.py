@@ -73,7 +73,7 @@ def test_image_claims_locates_a_vex_outside_the_cwd_at_its_path_as_given(
     assert capsys.readouterr().out.splitlines()[0].endswith(f"is below 2.1.2 ({vex})")
 
 
-def test_claim_coverage_reads_the_claims_premises_and_source_rules_under_the_cwd(
+def test_claim_coverage_reads_the_claims_premises_and_code_rules_under_the_cwd(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert _run(["claim-coverage"], env={}, cwd=_REPOSITORY_ROOT) == 0
