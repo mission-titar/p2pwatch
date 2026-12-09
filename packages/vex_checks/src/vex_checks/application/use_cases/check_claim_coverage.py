@@ -1,4 +1,4 @@
-"""Checks the claims of the VEX files against what backs them: the image premises, the source
+"""Checks the claims of the VEX files against what backs them: the image premises, the code
 rules."""
 
 from collections.abc import Mapping, Sequence

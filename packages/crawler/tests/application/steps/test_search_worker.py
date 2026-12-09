@@ -408,7 +408,7 @@ async def test_a_refused_password_fails_the_search_and_backs_nothing_off(
         backoff=registry,
         fake_time=fake_time,
     )
-    with pytest.raises(ClientAuthError):  # no wait repairs a password: the next turn tries again
+    with pytest.raises(ClientAuthError):  # no wait repairs a password: the next iteration retries
         await worker.search(Keyword("k"), channel=Channel("ed2k"))
     assert registry.snapshot() == {}
 

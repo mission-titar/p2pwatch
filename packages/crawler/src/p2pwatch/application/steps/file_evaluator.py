@@ -9,7 +9,7 @@ and the startup catalogue re-evaluation, so the writes, the wake and the event a
 The file is evaluated on EVERY filename the catalog knows for it (``engine.evaluate_file``, spec
 amuleapi-migration §8.4), so its filenames no longer retract each other. The domain's
 ``records_to_write`` decides the rows (spec §7); a download decision also wakes the download
-loop. Returns the number of rows written (0..N; a decision OR a retraction each counts as one).
+job. Returns the number of rows written (0..N; a decision OR a retraction each counts as one).
 The rows written are dispatched once, as one ``DecisionsRecorded`` for the file (spec
 researcher-notifications §2).
 """
