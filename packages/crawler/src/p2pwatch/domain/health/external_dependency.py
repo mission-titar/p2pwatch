@@ -20,8 +20,8 @@ class HealthAlert:
 
 @dataclass(kw_only=True, frozen=True)
 class HealthTransition:
-    """A change of one part's state under one rule, such as the aMule client going from healthy to
-    failing, with that rule's alert."""
+    """A change of one dependency's state under one rule, such as the aMule client going from
+    healthy to failing, with that rule's alert."""
 
     alert: HealthAlert
     previous: HealthState
@@ -42,7 +42,7 @@ class ExternalDependency:
     ) -> None:
         self.name = name  # "client amuled", as the log names it
         self.client_name = client_name  # "amuled"; None for the notification services
-        self.channel = channel  # "kad" for a part of one channel
+        self.channel = channel  # "kad" for a dependency of one channel
         self._alerts = dict(rules)
         self._latest_detected: dict[HealthRule, tuple[bool, ...]] = dict.fromkeys(rules, ())
         self._states = dict.fromkeys(rules, HealthState.HEALTHY)

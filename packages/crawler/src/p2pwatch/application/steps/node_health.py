@@ -1,4 +1,4 @@
-"""The node's health, which every check of every part goes through, and every alert opens and
+"""The node's health, which every check of every dependency goes through, and every alert opens and
 ends through."""
 
 from p2pwatch.application.ports.driven.logger import Logger
@@ -11,8 +11,9 @@ from p2pwatch.domain.health.open_alert import OpenAlert
 
 
 class NodeHealth:
-    """The node's health: every part's checks come here, each change logged and its rule's alert
-    opened or ended, such as "amuled unreachable for 2 min"; it keeps and publishes those open."""
+    """The node's health: every dependency's checks come here, each change logged and its rule's
+    alert opened or ended, such as "amuled unreachable for 2 min"; it keeps and publishes those
+    open."""
 
     def __init__(
         self,

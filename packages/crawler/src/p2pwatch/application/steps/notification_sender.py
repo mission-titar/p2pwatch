@@ -80,7 +80,7 @@ class NotificationSender(Work):
 
     async def _end_of_send(self, entry: PendingNotification) -> _SendEnd | Exception:
         """How the send of ``entry`` ended, a failed one logged in one line, a bug returned."""
-        part_name = self._service_dependency.name
+        dependency_name = self._service_dependency.name
         try:
             raised = await asyncio.wait_for(
                 self._raised_by(entry), timeout=self._notification_timeout_seconds
@@ -88,12 +88,12 @@ class NotificationSender(Work):
         except TimeoutError:
             seconds = self._notification_timeout_seconds
             message = "%s: notification not sent: past its timeout of %g s"
-            self._logger.warning(message, part_name, seconds)
+            self._logger.warning(message, dependency_name, seconds)
             return "failed"
         if raised is None:
             return "sent"
         if isinstance(raised, NotificationRefusedError):
-            self._logger.warning("%s: notification not sent: %s", part_name, raised)
+            self._logger.warning("%s: notification not sent: %s", dependency_name, raised)
             return "failed"
         return raised
 

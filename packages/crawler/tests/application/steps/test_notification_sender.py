@@ -1,6 +1,6 @@
 """The notifier's work, one per service: each turn sends the oldest notification left for its
 service within the notification timeout and removes it, a refusal or a timeout a failed send
-recorded on its service's part, any other error a bug of the turn; a cancelled send keeps its
+recorded on its service's dependency, any other error a bug of the turn; a cancelled send keeps its
 entry. At the shutdown, every service's is sent at once."""
 
 import asyncio
@@ -84,7 +84,7 @@ def _sender_over(
     notifier: Notifier,
     service: NotificationService,
     node_health: NodeHealth,
-    service_parts: Mapping[NotificationService, ExternalDependency],
+    service_dependencies: Mapping[NotificationService, ExternalDependency],
 ) -> NotificationSender:
     """A sender over ``outbox``, whose alerts ``node_health`` dispatches."""
     return NotificationSender(
@@ -93,7 +93,7 @@ def _sender_over(
         notifier=notifier,
         notification_timeout_seconds=5.0,
         node_health=node_health,
-        service_dependencies=service_parts,
+        service_dependencies=service_dependencies,
         logger=FakeLogger(),
     )
 
@@ -290,14 +290,14 @@ async def test_emptying_the_outbox_sends_what_a_send_left_for_a_service_already_
         services=ONE_SERVICE_PER_AUDIENCE,
     )
     node_health = build_node_health(dispatch=dispatcher.dispatch)
-    parts = notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID)
+    dependencies = notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID)
     senders = [
         _sender_over(
             outbox,
             notifier=notifier,
             service=service,
             node_health=node_health,
-            service_parts=parts,
+            service_dependencies=dependencies,
         )
         for service in (_OPERATIONS, _COMMUNITY)
     ]
@@ -335,14 +335,14 @@ async def test_two_services_one_refusing_the_other_sent_once_the_refused_tried_o
 async def test_a_community_service_refusing_is_alerted_then_ended() -> None:
     outbox, dispatch = _empty_outbox(), FakeEventDispatch()
     node_health = build_node_health(dispatch=dispatch)
-    parts = notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID)
+    dependencies = notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID)
     refusing, taking = (
         _sender_over(
             outbox,
             notifier=notifier,
             service=_COMMUNITY,
             node_health=node_health,
-            service_parts=parts,
+            service_dependencies=dependencies,
         )
         for notifier in (FakeNotifier(refusing=[_COMMUNITY]), FakeNotifier())
     )
@@ -366,7 +366,7 @@ async def test_two_operations_services_one_refusing_its_alert_names_it() -> None
         notifier=FakeNotifier((refused, taking), refusing=[refused]),
         service=refused,
         node_health=build_node_health(dispatch=dispatch),
-        service_parts=notification_service_dependencies((refused, taking), node_id=_NODE_ID),
+        service_dependencies=notification_service_dependencies((refused, taking), node_id=_NODE_ID),
     )
     for _ in range(3):
         outbox.leave(_ONLINE, services=[refused])
@@ -377,14 +377,18 @@ async def test_two_operations_services_one_refusing_its_alert_names_it() -> None
     assert dispatch.events == [SendsFailedAlert(notification_service=refused, node_id=_NODE_ID)]
 
 
-async def test_the_one_operations_service_refusing_every_send_turns_its_part_failing() -> None:
+async def test_the_one_operations_service_refusing_every_send_turns_its_dependency_failing() -> (
+    None
+):
     outbox, dispatch, health_logger = _empty_outbox(), FakeEventDispatch(), FakeLogger()
     sender = _sender_over(
         outbox,
         notifier=FakeNotifier(refusing=[_OPERATIONS]),
         service=_OPERATIONS,
         node_health=build_node_health(dispatch=dispatch, logger=health_logger),
-        service_parts=notification_service_dependencies(ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID),
+        service_dependencies=notification_service_dependencies(
+            ONE_SERVICE_PER_AUDIENCE, node_id=_NODE_ID
+        ),
     )
     for _ in range(3):
         outbox.leave(_ONLINE, services=[_OPERATIONS])

@@ -24,15 +24,18 @@ def _changes(rule: HealthRule, *detected: bool, on: ExternalDependency) -> list[
     return [None if transition is None else transition.current for transition in transitions]
 
 
-def _discord_part() -> ExternalDependency:
+def _discord_dependency() -> ExternalDependency:
     return notification_service_dependencies([_DISCORD], node_id=_NODE_ID)[_DISCORD]
 
 
-def test_each_service_has_a_part_of_its_own_named_after_it_and_by_no_client() -> None:
-    parts = notification_service_dependencies([_DISCORD, _NTFY, _SECOND_DISCORD], node_id=_NODE_ID)
+def test_each_service_has_a_dependency_of_its_own_named_after_it_and_by_no_client() -> None:
+    dependencies = notification_service_dependencies(
+        [_DISCORD, _NTFY, _SECOND_DISCORD], node_id=_NODE_ID
+    )
 
     named = [
-        (service, part.name, part.client_name, part.channel) for service, part in parts.items()
+        (service, dependency.name, dependency.client_name, dependency.channel)
+        for service, dependency in dependencies.items()
     ]
     assert named == [
         (_DISCORD, "notifier discord community", None, None),
@@ -42,22 +45,22 @@ def test_each_service_has_a_part_of_its_own_named_after_it_and_by_no_client() ->
 
 
 def test_a_service_s_sends_fail_at_3_failed_in_a_row_and_heal_at_3_that_worked_in_a_row() -> None:
-    changes = _changes(SENDS_FAILED, *[True] * 3, *[False] * 3, on=_discord_part())
+    changes = _changes(SENDS_FAILED, *[True] * 3, *[False] * 3, on=_discord_dependency())
 
     assert changes == [None, None, HealthState.FAILING, None, None, HealthState.HEALTHY]
 
 
 def test_two_failed_sends_in_a_row_between_sends_that_worked_never_fail() -> None:
     changes = _changes(
-        SENDS_FAILED, False, True, True, False, True, True, False, on=_discord_part()
+        SENDS_FAILED, False, True, True, False, True, True, False, on=_discord_dependency()
     )
 
     assert changes == [None] * 7
 
 
 def test_a_service_alerts_its_sends_failed_and_ends_once_they_pass_again() -> None:
-    part = _discord_part()
-    *_, failing = [part.record(rule=SENDS_FAILED, detected=True) for _ in range(3)]
+    dependency = _discord_dependency()
+    *_, failing = [dependency.record(rule=SENDS_FAILED, detected=True) for _ in range(3)]
     assert failing is not None
     assert failing.alert == HealthAlert(
         when_failing=SendsFailedAlert(notification_service=_DISCORD, node_id=_NODE_ID),

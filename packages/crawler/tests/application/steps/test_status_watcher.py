@@ -281,7 +281,7 @@ async def test_amuled_down_3_min_then_answering_3_min_over_and_over_alerts_and_e
 
 
 @pytest.mark.asyncio
-async def test_a_start_with_every_part_healthy_logs_no_change_of_health() -> None:
+async def test_a_start_with_every_dependency_healthy_logs_no_change_of_health() -> None:
     dispatched = await _run(*[_status(ed2k=_UP, kad=_UP)] * 10)
     assert dispatched.health_logger.lines == []
 
@@ -375,7 +375,7 @@ async def test_each_reading_is_published_with_its_wall_and_monotonic_instants(
     *, reading: _Reading, published: ClientStatus | None
 ) -> None:
     fake_time = FakeTime()
-    fake_time.step_wall(timedelta(hours=1))  # the two clocks part: each instant shows its clock
+    fake_time.step_wall(timedelta(hours=1))  # the two clocks diverge: each instant shows its clock
     status_reading_store = InMemoryStatusReadingStore((ClientName("amuled"),))
     dispatched = _Dispatched(fake_time)
     watcher = _status_watcher(

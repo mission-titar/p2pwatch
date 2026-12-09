@@ -1,5 +1,5 @@
 """The sends of the notifications: the services the notifier sends to, a notification left to send
-to one, the error a refused send raises, and each service's part, judged on its sends that
+to one, the error a refused send raises, and each service's dependency, judged on its sends that
 failed."""
 
 from collections.abc import Iterable
@@ -37,7 +37,7 @@ SENDS_FAILED = HealthRule(name="sends failed", in_a_row=3)
 def notification_service_dependencies(
     services: Iterable[NotificationService], *, node_id: NodeId
 ) -> dict[NotificationService, ExternalDependency]:
-    """A part per service, judged on its sends that failed: "notifier discord community"."""
+    """A dependency per service, judged on its sends that failed: "notifier discord community"."""
     return {service: _service_dependency(service, node_id=node_id) for service in services}
 
 
