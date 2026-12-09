@@ -61,7 +61,7 @@ The spec's section 6 (the operator's choices, 2026-12-09, and block 40's):
 | 10 | #922 | `refactor/coined-terms-renamed` | every rename but server and condition, no text the operator reads; the spec; past both bounds, approved on its row | 3 179, 196 (2 130, 285 at most) |
 | 20 | #923 | `refactor/what-the-operator-sees` | server and condition, with the catalog's column and `matcher.yml`'s keys; the log's and the notifications' texts; past both bounds, approved on its row | 867, 80 (700, 70 at most) |
 | 30 | #925 | `docs/glossary-entry-rule` | the workflow's adjacent defects, the glossary cut down, the Naming rule, the reviews, the backlog; this draft | 96, 6 (97, 6) |
-| 40 | not opened | `docs/coined-terms-wrap` | closing block: the holistic findings, the spec's appendix B corrected, this handoff; past the 20-file bound, held for the operator | 206, 24 (40, 3) |
+| 40 | this one | `docs/coined-terms-wrap` | closing block: the holistic findings, the spec's appendix B corrected, this handoff; past the 20-file bound, kept whole by the operator's choice | 206, 24 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5. The lot at block 40's tip: 232 files, +3 748 / -3 232 outside `agents/`
@@ -161,10 +161,10 @@ The spec's section 6 (the operator's choices, 2026-12-09, and block 40's):
   **Runs re-triggered**: none.
 - **Runs**, one `pull_request` run per pull request, each green at its first try, `build-and-verify` on amd64 and arm64
   included (`gh run list --branch <head>`, 2026-12-09): #922 `48337729992`, #923 `48344041910`, #925 `48347403125`;
-  block 40's not started, its pull request held.
+  block 40's started when this was written.
 - **Friction**: block 40 passed the 20-file bound, 24 files and 206 lines against the spec's 3 and 40: the findings
   reach 17 files of code and tests, and F11's reflow four pages of the site. Its teammate stopped before opening the
-  pull request, for the operator to decide.
+  pull request; the operator kept it one closing block (answer "A", 2026-12-09).
 - No body called unreadable so far.
 
 ## Pitfalls learned
@@ -212,8 +212,7 @@ spec's section 6: no other change, each adjacent item keeping its text (stage 5'
 
 ## Next step
 
-The operator decides on block 40, past the 20-file bound, then reads the stack and merges it with
-`gh stack merge --rebase`, the lead first rebasing it onto `main` if it moved. The lot changes what the image ships
-and two surfaces v5 may break, `matcher.yml`'s keys and the catalog's column; a release is the operator's decision,
-v5 planned after lots 5 to 7. The backlog's next lot is v5's lot 5, the webui, which starts from block 10's view
-models and block 20's sources' server.
+The operator reads the stack and merges it with `gh stack merge --rebase`, the lead first rebasing it onto `main` if it
+moved. The lot changes what the image ships and two surfaces v5 may break, `matcher.yml`'s keys and the catalog's
+column; a release is the operator's decision, v5 planned after lots 5 to 7. The backlog's next lot is v5's lot 5, the
+webui, which starts from block 10's view models and block 20's sources' server.
