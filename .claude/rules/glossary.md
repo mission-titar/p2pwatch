@@ -55,7 +55,7 @@ never called. A threshold, a text or a procedure is no meaning: the code and the
 | `node state` | `NodeState`, what a node holds of its own: its identity, its tracked downloads, its search backoffs | `node info` |
 | `query answer` | `QueryAnswer`, a console query's columns and first rows, each cell as text; `QueryFailure` when it gave none | `result` |
 | `response model` | what a driving port returns, named from its use case's verb: `FileListing`, `NodeDescription` | `result`, `view` |
-| `display` | a `<Thing>Display`, the view model a webui template renders, its values already text | `view` |
+| `view model` | a `<Thing>ViewModel`, what a webui template renders, its values already text | `view` |
 | `wake` | `Waker` wakes the job waiting on a `WakeSubject` | `signal`, `nudge`, a string subject |
 | `shutdown request` | whether the crawler's shutdown was requested: `ShutdownRequestWriter` requests it, `ShutdownRequestReader` reads it and waits until it is | `control` |
 | `fake` | a double that behaves as its port promises: a store reads back what it was written, a clock moves | a stub or a spy, which keep the `Fake` prefix for now |
