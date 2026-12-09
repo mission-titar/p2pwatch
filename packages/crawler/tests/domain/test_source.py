@@ -8,16 +8,16 @@ import pytest
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.source import (
-    ContactPoint,
     EarlierSourceObservations,
     LatestSourceObservation,
     SourceKey,
     SourceReading,
     SourceRole,
+    SourceServer,
     SourceUsefulness,
     carried_role,
     carried_role_max_age,
-    parse_contact_point,
+    parse_source_server,
 )
 from tests.support.domain.value_bounds import (
     NOT_QUANTITIES,
@@ -81,7 +81,7 @@ def test_a_reading_in_a_passing_state_has_no_role_and_may_have_no_identity() -> 
         source_name="AnimuseeFMR",
         software="emule 0.50a",
         role=None,
-        contact_point=None,
+        server=None,
         connectable=None,
         raw_metadata=JsonObjectText(text='{"protocol_extensions": [], "source_origin": "kad"}'),
         session_received_bytes=0,
@@ -98,7 +98,7 @@ def _reading() -> SourceReading:
         source_name="AnimuseeFMR",
         software="emule 0.50a",
         role=SourceRole.QUEUED,
-        contact_point=None,
+        server=None,
         connectable=True,
         raw_metadata=JsonObjectText.from_object(
             {"protocol_extensions": ["a"], "source_origin": "kad", "shared_files_browsable": True}
@@ -156,7 +156,7 @@ def _passing(session_received_bytes: int) -> SourceReading:
         source_name="AnimuseeFMR",
         software=None,
         role=None,
-        contact_point=None,
+        server=None,
         connectable=None,
         raw_metadata=JsonObjectText(text="{}"),
         session_received_bytes=session_received_bytes,
@@ -251,9 +251,9 @@ def test_earlier_observations_tell_a_useful_observation_and_the_latest_known_one
 
 
 @pytest.mark.parametrize("server", ["176.103.48.36:4184", "0.0.0.0:1", "1.2.3.4:65535"])
-def test_an_ed2k_contact_point_is_an_ipv4_address_and_a_port(server: str) -> None:
-    assert parse_contact_point(Network.ED2K, server=server) == ContactPoint(
-        network=Network.ED2K, server=server
+def test_an_ed2k_source_server_is_an_ipv4_address_and_a_port(server: str) -> None:
+    assert parse_source_server(Network.ED2K, address=server) == SourceServer(
+        network=Network.ED2K, address=server
     )
 
 
@@ -274,7 +274,7 @@ def test_an_ed2k_contact_point_is_an_ipv4_address_and_a_port(server: str) -> Non
         "176.103.48.36:\u0664\u0661",
     ],
 )
-def test_anything_else_is_not_an_ed2k_contact_point(server: str) -> None:
-    assert parse_contact_point(Network.ED2K, server=server) is None
-    with pytest.raises(ValueError, match="a ed2k contact point is an IPv4 address and a port"):
-        ContactPoint(network=Network.ED2K, server=server)
+def test_anything_else_is_not_an_ed2k_source_server(server: str) -> None:
+    assert parse_source_server(Network.ED2K, address=server) is None
+    with pytest.raises(ValueError, match="a ed2k server is an IPv4 address and a port"):
+        SourceServer(network=Network.ED2K, address=server)

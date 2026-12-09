@@ -346,7 +346,7 @@ class SharingPeriodViewModel:
     short_hash: str
     source_link: tuple[str, ...]
     role: str
-    contact_point: str
+    server: str
     connectable: str  # "yes", "no" or "unknown"
     first_seen: str
     last_seen: str

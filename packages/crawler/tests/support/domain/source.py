@@ -9,11 +9,11 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.source import (
-    ContactPoint,
     SourceKey,
     SourceObservation,
     SourceReading,
     SourceRole,
+    SourceServer,
 )
 from tests.support.draws import draw_quantity, draw_text
 
@@ -31,22 +31,22 @@ def draw_source_reading(
     source_name: str | None = None,
 ) -> SourceReading:
     """A connectable reading of ``source`` with ``role``: its texts, ``source_name`` unless given,
-    its contact point and its session's received bytes drawn."""
+    its server and its session's received bytes drawn."""
     return SourceReading(
         source=source,
         source_name=draw_text(randomness) if source_name is None else source_name,
         software=draw_text(randomness),
         role=role,
-        contact_point=_draw_contact_point(randomness),
+        server=_draw_source_server(randomness),
         connectable=True,
         raw_metadata=JsonObjectText.from_object({draw_text(randomness): draw_text(randomness)}),
         session_received_bytes=draw_quantity(randomness),
     )
 
 
-def _draw_contact_point(randomness: Random) -> ContactPoint:
+def _draw_source_server(randomness: Random) -> SourceServer:
     octets = ".".join(str(randomness.randrange(256)) for _ in range(4))
-    return ContactPoint(network=Network.ED2K, server=f"{octets}:{randomness.randrange(1, 65536)}")
+    return SourceServer(network=Network.ED2K, address=f"{octets}:{randomness.randrange(1, 65536)}")
 
 
 def draw_source_observation(

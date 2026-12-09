@@ -92,7 +92,7 @@ def _clean_catalog(path: Path) -> Path:
         source_name="AnimuseeFMR",
         software="eMule v0.50a",
         role=SourceRole.SENDING,
-        contact_point=None,
+        server=None,
         connectable=None,
         raw_metadata=JsonObjectText.from_object({"ports": ["4662", "4672"], "ecid": 7}),
         session_received_bytes=0,

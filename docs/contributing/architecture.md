@@ -660,7 +660,7 @@ valide d'abord, car son erreur nomme la valeur fautive, là où celle du `CHECK`
 expression. Le `CHECK`
 arrête les écrivains qui contournent le domaine : `merge`, une migration. Par exemple,
 `sources.native_id` en 32 caractères hexadécimaux minuscules sur eD2k en a un (une majuscule ferait
-une seconde identité de la même source), mais pas `source_variants.contact_point`, dont le format
+une seconde identité de la même source), mais pas `source_variants.server`, dont le format
 dépend d'un réseau que la ligne ne porte pas.
 
 ### 8.3 L'historique des sources
@@ -676,7 +676,7 @@ suivante dès sa fin. `SourceWatcher` tient cet instant en mémoire, sur l'horlo
 
 ```mermaid
 flowchart LR
-  s["sources<br/>network, native_id"] --> v["source_variants<br/>file_id, name, software, role,<br/>contact_point, connectable,<br/>raw_metadata, node_id"]
+  s["sources<br/>network, native_id"] --> v["source_variants<br/>file_id, name, software, role,<br/>server, connectable,<br/>raw_metadata, node_id"]
   v --> o["source_observations<br/>observed_at_micros, session_received_bytes"]
 ```
 
@@ -687,7 +687,7 @@ flowchart LR
   dédupliqué par `content_hash`, comme `observation_variants`. `source_id` est `NULL` sans user
   hash. `raw_metadata` ne garde que les clés stables que l'adaptateur choisit : une vitesse, un rang
   de file ou un compteur ferait une variante à chaque lecture. Aucune colonne ne porte l'adresse d'un
-  pair ; `contact_point` est celle du serveur eD2k de la source.
+  pair ; `server` est celle du serveur eD2k où la source est connectée.
 - **`source_observations`**, une observation par variante et par lecture, en microsecondes, avec
   `session_received_bytes`, le compteur d'octets qu'aMule tient pour ce client (reçus de lui tous
   fichiers confondus, remis à zéro quand aMule recrée le client). La clé primaire

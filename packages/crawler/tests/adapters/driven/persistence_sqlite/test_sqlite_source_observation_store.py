@@ -117,7 +117,7 @@ def _passing() -> SourceReading:
         source_name="AnimuseeFMR",
         software=None,
         role=None,
-        contact_point=None,
+        server=None,
         connectable=None,
         raw_metadata=JsonObjectText(text="{}"),
         session_received_bytes=0,

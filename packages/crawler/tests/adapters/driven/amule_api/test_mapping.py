@@ -21,7 +21,7 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, Keyword
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.observation import ReportedFile
-from p2pwatch.domain.source import ContactPoint, SourceKey, SourceReading, SourceRole
+from p2pwatch.domain.source import SourceKey, SourceReading, SourceRole, SourceServer
 from p2pwatch.domain.status_reading import ChannelStatus, ClientStatus
 
 _HASH = "8b54a3c20fae9e4b9f7e0c2c8c01b6b1"
@@ -587,7 +587,7 @@ def test_a_source_maps_to_a_reading_of_its_row_and_its_detail() -> None:
         source_name="AnimuseeFMR",
         software="emule 0.50a",
         role=SourceRole.QUEUED,
-        contact_point=ContactPoint(network=Network.ED2K, server="176.103.48.36:4184"),
+        server=SourceServer(network=Network.ED2K, address="176.103.48.36:4184"),
         connectable=True,
         raw_metadata=JsonObjectText(
             text='{"client_mod_name": null, "ident_state": "identified",'
@@ -738,7 +738,7 @@ def test_a_sparse_row_and_detail_keep_the_meta_keys_they_carry_and_read_unknown(
     )
 
     assert (reading.source_name, reading.software) == (None, None)
-    assert (reading.contact_point, reading.connectable) == (None, None)
+    assert (reading.server, reading.connectable) == (None, None)
     assert reading.raw_metadata == JsonObjectText(text='{"ident_state": "unknown"}')
     assert reading.session_received_bytes == 0
 
@@ -784,9 +784,9 @@ def test_a_meta_value_is_kept_in_a_shape_the_catalog_stores(
 
 
 @pytest.mark.parametrize(
-    ("server_ip", "server_port", "contact_point"),
+    ("server_ip", "server_port", "server"),
     [
-        ("176.103.48.36", 4184, ContactPoint(network=Network.ED2K, server="176.103.48.36:4184")),
+        ("176.103.48.36", 4184, SourceServer(network=Network.ED2K, address="176.103.48.36:4184")),
         (None, None, None),
         ("176.103.48.36", None, None),
         (None, 4184, None),
@@ -795,13 +795,13 @@ def test_a_meta_value_is_kept_in_a_shape_the_catalog_stores(
         ("2001:db8::1", 4184, None),
     ],
 )
-def test_a_sources_contact_point_is_its_server_as_ip_and_port(
-    *, server_ip: str | None, server_port: object, contact_point: ContactPoint | None
+def test_a_sources_server_is_its_ip_and_port(
+    *, server_ip: str | None, server_port: object, server: SourceServer | None
 ) -> None:
     """D3: anything but an eD2k ``ip:port`` reads unknown."""
     detail = _client_detail(server_ip=server_ip, server_port=server_port)
 
-    assert map_source(_client_row(), detail=detail).contact_point == contact_point
+    assert map_source(_client_row(), detail=detail).server == server
 
 
 def test_the_server_name_is_kept_unknown_when_the_server_is() -> None:
@@ -842,7 +842,7 @@ def _reading(
         source_name=name,
         software=None,
         role=role,
-        contact_point=None,
+        server=None,
         connectable=None,
         raw_metadata=JsonObjectText(text="{}"),
         session_received_bytes=counter,
@@ -892,7 +892,7 @@ def test_rows_with_neither_hash_nor_name_are_never_merged() -> None:
         source_name=None,
         software=None,
         role=SourceRole.QUEUED,
-        contact_point=None,
+        server=None,
         connectable=None,
         raw_metadata=JsonObjectText(text="{}"),
         session_received_bytes=0,

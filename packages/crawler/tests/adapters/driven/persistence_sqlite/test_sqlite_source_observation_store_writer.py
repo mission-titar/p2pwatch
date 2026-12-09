@@ -20,11 +20,11 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.source import (
-    ContactPoint,
     SourceKey,
     SourceObservation,
     SourceReading,
     SourceRole,
+    SourceServer,
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
@@ -45,7 +45,7 @@ def _reading(role: SourceRole | None = _Q, *, counter: int = 0) -> SourceReading
         source_name="AnimuseeFMR",
         software="emule 0.50a",
         role=role,
-        contact_point=None,
+        server=None,
         connectable=None,
         raw_metadata=JsonObjectText(text="{}"),
         session_received_bytes=counter,
@@ -207,7 +207,7 @@ def test_the_variant_and_the_source_are_written_as_d2_states(
 ) -> None:
     reading = dataclasses.replace(
         _reading(),
-        contact_point=ContactPoint(network=Network.ED2K, server="176.103.48.36:4184"),
+        server=SourceServer(network=Network.ED2K, address="176.103.48.36:4184"),
         connectable=True,
         raw_metadata=JsonObjectText.from_object(
             {
@@ -235,7 +235,7 @@ def test_the_variant_and_the_source_are_written_as_d2_states(
     canonical = json.dumps(columns, ensure_ascii=False, separators=(",", ":")).encode()
     assert rows(
         catalog,
-        sql="SELECT file_id, source_id, name, software, role, contact_point, connectable,"
+        sql="SELECT file_id, source_id, name, software, role, server, connectable,"
         " raw_metadata, node_id, content_hash FROM source_variants",
     ) == [
         {
@@ -244,7 +244,7 @@ def test_the_variant_and_the_source_are_written_as_d2_states(
             "name": "AnimuseeFMR",
             "software": "emule 0.50a",
             "role": "queued",
-            "contact_point": "176.103.48.36:4184",
+            "server": "176.103.48.36:4184",
             "connectable": 1,
             "raw_metadata": raw_metadata,
             "node_id": "n1",

@@ -250,7 +250,7 @@ def _sharing_period_view_model(period: SharingPeriod) -> SharingPeriodViewModel:
         short_hash="unknown" if source is None else short_hash(source.native_id),
         source_link=_source_link(source),
         role=period.role,
-        contact_point=period.contact_point or "unknown",
+        server=period.server or "unknown",
         connectable=_YES_NO[period.connectable],
         first_seen=utc_timestamp(period.first_seen_at),
         last_seen=utc_timestamp(period.last_seen_at),

@@ -27,7 +27,7 @@ class SharingPeriod:
     source: SourceKey | None  # None for a source without a user hash, known by its name
     source_name: str | None
     role: SourceRole
-    contact_point: str | None
+    server: str | None
     connectable: bool | None
     first_seen_at: datetime
     last_seen_at: datetime

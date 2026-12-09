@@ -91,26 +91,26 @@ def carried_role_max_age(time_between_reads: timedelta) -> timedelta:
 
 
 @dataclass(kw_only=True, frozen=True)
-class ContactPoint:
+class SourceServer:
     """The server a source connects through, as its network names one: for ``ED2K``, ``ip:port``."""
 
     network: Network
-    server: str
+    address: str
 
     def __post_init__(self) -> None:
-        is_server, shape = _CONTACT_POINTS[self.network]
-        if not is_server(self.server):
-            raise ValueError(f"a {self.network} contact point is {shape}")
+        is_server, shape = _SOURCE_SERVERS[self.network]
+        if not is_server(self.address):
+            raise ValueError(f"a {self.network} server is {shape}")
 
 
-def parse_contact_point(network: Network, *, server: str) -> ContactPoint | None:
-    """``server`` as ``network``'s contact point, ``None`` when it names none."""
-    is_server, _ = _CONTACT_POINTS[network]
-    return ContactPoint(network=network, server=server) if is_server(server) else None
+def parse_source_server(network: Network, *, address: str) -> SourceServer | None:
+    """``address`` as ``network``'s source server, ``None`` when it names none."""
+    is_server, _ = _SOURCE_SERVERS[network]
+    return SourceServer(network=network, address=address) if is_server(address) else None
 
 
-def _is_ed2k_server(server: str) -> bool:
-    host, _, port = server.rpartition(":")
+def _is_ed2k_server(address: str) -> bool:
+    host, _, port = address.rpartition(":")
     try:
         ipaddress.IPv4Address(host)
     except ValueError:
@@ -118,7 +118,7 @@ def _is_ed2k_server(server: str) -> bool:
     return _PORT.fullmatch(port) is not None and int(port) <= 65535
 
 
-_CONTACT_POINTS = {Network.ED2K: (_is_ed2k_server, "an IPv4 address and a port")}
+_SOURCE_SERVERS = {Network.ED2K: (_is_ed2k_server, "an IPv4 address and a port")}
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -130,7 +130,7 @@ class SourceReading:
     source_name: str | None
     software: str | None
     role: SourceRole | None
-    contact_point: ContactPoint | None
+    server: SourceServer | None
     connectable: bool | None
     raw_metadata: JsonObjectText
     session_received_bytes: int
