@@ -11,7 +11,7 @@ from p2pwatch.domain.source import SourceKey
 
 
 @dataclass(kw_only=True, frozen=True)
-class SourceNaming:
+class SourceUnderName:
     """A source under one name it carried: its latest reading and its files under that name."""
 
     source: SourceKey
@@ -26,7 +26,9 @@ class SourceHistory:
     filenames, of the most sourced observation, then the latest."""
 
     source: SourceKey
-    source_namings: tuple[SourceNaming, ...]  # last seen first, then on source_name ascending
+    source_under_names: tuple[
+        SourceUnderName, ...
+    ]  # last seen first, then on source_name ascending
     sharing_periods: tuple[SharingPeriod, ...]  # the latest started first
     best_filename_by_file: Mapping[FileKey, str]  # every period's file has its best filename
 
@@ -37,6 +39,6 @@ class SourceNameHistory:
     best filenames, of the most sourced observation, then the latest."""
 
     source_name: str
-    source_namings: tuple[SourceNaming, ...]  # last seen first, then on source_id ascending
+    sources_under_name: tuple[SourceUnderName, ...]  # last seen first, then on source_id ascending
     sharing_periods: tuple[SharingPeriod, ...]  # the latest started first
     best_filename_by_file: Mapping[FileKey, str]  # every period's file has its best filename

@@ -43,7 +43,7 @@ class DescribeSource(SourceDescriber):
         return SourceDescription(
             source_history=source_history,
             # A full page offers the next one, even when it turns out empty.
-            has_next_page=len(source_history.source_namings) >= PAGE_SIZE,
+            has_next_page=len(source_history.source_under_names) >= PAGE_SIZE,
             interval=interval,
             now=now,
         )

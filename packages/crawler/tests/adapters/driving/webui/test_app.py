@@ -69,7 +69,7 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.sharing_period import SharingPeriod
 from p2pwatch.domain.source import SourceKey, SourceRole
-from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceNaming
+from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceUnderName
 from p2pwatch.domain.status_reading import ChannelStatus, ClientStatus, StatusReading
 from p2pwatch.domain.watched_function import WatchedCrawl
 from tests.fakes.adapters.driven.fake_time import FakeTime
@@ -850,14 +850,14 @@ _OTHER_FILE = FileKey(network=Network.ED2K, native_id="c" * 32)
 _OTHER_FILE_LINK = f'<a href="/files/{_OTHER_FILE.file_id.hex()}">keroro_s2e62b_vf.avi</a>'
 _8PM = datetime(2026, 10, 13, 20, tzinfo=UTC)
 _8PM_30 = _8PM + timedelta(seconds=30)
-_NAMING = SourceNaming(
+_SOURCE_UNDER_NAME = SourceUnderName(
     source=_SOURCE, source_name="AnimuseeFMR", latest_seen_at=_8PM_30, file_count=2
 )
 # _USER as AnimuseeFMR, on _FILE, then on _OTHER_FILE.
 _SOURCE_DESCRIPTION = SourceDescription(
     source_history=SourceHistory(
         source=_SOURCE,
-        source_namings=(_NAMING,),
+        source_under_names=(_SOURCE_UNDER_NAME,),
         sharing_periods=(
             SharingPeriod(
                 file=_FILE,
@@ -897,9 +897,9 @@ _SOURCE_DESCRIPTION = SourceDescription(
 _SOURCE_NAME_DESCRIPTION = SourceNameDescription(
     source_name_history=SourceNameHistory(
         source_name="AnimuseeFMR",
-        source_namings=(
-            _NAMING,
-            SourceNaming(
+        sources_under_name=(
+            _SOURCE_UNDER_NAME,
+            SourceUnderName(
                 source=_OTHER_SOURCE, source_name="AnimuseeFMR", latest_seen_at=_8PM, file_count=1
             ),
         ),
@@ -1127,7 +1127,7 @@ async def test_a_source_without_a_name_reads_unknown_unlinked_on_its_page() -> N
     )
     history = SourceHistory(
         source=_SOURCE,
-        source_namings=(),
+        source_under_names=(),
         sharing_periods=(period,),
         best_filename_by_file={_FILE: "keroro_s2e62a_vf.avi"},
     )
@@ -1157,7 +1157,7 @@ async def test_source_and_name_pages_with_nothing_read_say_so() -> None:
         replace(
             _SOURCE_DESCRIPTION,
             source_history=SourceHistory(
-                source=_SOURCE, source_namings=(), sharing_periods=(), best_filename_by_file={}
+                source=_SOURCE, source_under_names=(), sharing_periods=(), best_filename_by_file={}
             ),
         )
     )
@@ -1166,7 +1166,7 @@ async def test_source_and_name_pages_with_nothing_read_say_so() -> None:
             _SOURCE_NAME_DESCRIPTION,
             source_name_history=SourceNameHistory(
                 source_name="AnimuseeFMR",
-                source_namings=(),
+                sources_under_name=(),
                 sharing_periods=(),
                 best_filename_by_file={},
             ),

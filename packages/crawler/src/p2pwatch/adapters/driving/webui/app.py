@@ -100,7 +100,7 @@ from p2pwatch.domain.observability.policy import plan_observability
 from p2pwatch.domain.observation import FileObservation
 from p2pwatch.domain.sharing_period import SharingPeriod
 from p2pwatch.domain.source import SourceKey
-from p2pwatch.domain.source_history import SourceNaming
+from p2pwatch.domain.source_history import SourceUnderName
 
 # A file's or a source's page path segment: its file_id or source_id as 32 lowercase hex.
 _HEX_ID = re.compile(r"[0-9a-f]{32}")
@@ -329,15 +329,15 @@ def _known_source_display(known_source: KnownSource) -> SourceDisplay:
     )
 
 
-def _source_naming_display(source_naming: SourceNaming) -> SourceDisplay:
+def _source_under_name_display(source_under_name: SourceUnderName) -> SourceDisplay:
     """A source under one of its names, as one line of a source's or a name's page."""
     return SourceDisplay(
-        source_name=source_naming.source_name,
-        name_link=_name_link(source_naming.source_name),
-        short_hash=short_hash(source_naming.source.native_id),
-        source_link=_source_link(source_naming.source),
-        latest_seen=utc_timestamp(source_naming.latest_seen_at),
-        files=str(source_naming.file_count),
+        source_name=source_under_name.source_name,
+        name_link=_name_link(source_under_name.source_name),
+        short_hash=short_hash(source_under_name.source.native_id),
+        source_link=_source_link(source_under_name.source),
+        latest_seen=utc_timestamp(source_under_name.latest_seen_at),
+        files=str(source_under_name.file_count),
     )
 
 
@@ -968,7 +968,7 @@ class WebuiPages:
                     network=str(source_history.source.network),
                     native_id=source_history.source.native_id,
                 ),
-                "names": tuple(map(_source_naming_display, source_history.source_namings)),
+                "names": tuple(map(_source_under_name_display, source_history.source_under_names)),
                 "periods": tuple(
                     _file_sharing_period_display(
                         period, best_filename=best_filename_by_file[period.file]
@@ -1015,7 +1015,9 @@ class WebuiPages:
             "source_name.html",
             {
                 "source_name": source_name_history.source_name,
-                "sources": tuple(map(_source_naming_display, source_name_history.source_namings)),
+                "sources": tuple(
+                    map(_source_under_name_display, source_name_history.sources_under_name)
+                ),
                 "periods": tuple(
                     _file_sharing_period_display(
                         period, best_filename=best_filename_by_file[period.file]
