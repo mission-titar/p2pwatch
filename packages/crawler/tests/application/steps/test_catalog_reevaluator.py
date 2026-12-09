@@ -276,7 +276,7 @@ async def test_unchanged_row_is_evaluated_but_not_written(
     candidate = _reported_file(_HASH_CAT, filename=_CAT_NAME).to_candidate()
     decisions = engine.evaluate_file((candidate,))
     assert decisions  # non-empty
-    # pre-seed the "already correct" verdict
+    # pre-seed the "already correct" decision
     decision_store.record_decisions(
         [
             DatedDecision(

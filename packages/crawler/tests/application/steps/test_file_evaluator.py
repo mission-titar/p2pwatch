@@ -599,7 +599,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    # Regression (spec amuleapi-migration §8.4): names of one hash used to alternate verdicts.
+    # Regression (spec amuleapi-migration §8.4): names of one hash used to alternate decisions.
     dispatch, waker = FakeEventDispatch(), FakeWaker()
     written = [
         await _record(
@@ -619,7 +619,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
 
 
 @pytest.mark.asyncio
-async def test_a_weaker_name_seen_again_does_not_downgrade_the_verdict(
+async def test_a_weaker_name_seen_again_does_not_downgrade_the_decision(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,

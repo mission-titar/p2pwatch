@@ -144,7 +144,7 @@ async def test_the_observation_carries_the_clocks_instant(
 
 
 @pytest.mark.asyncio
-async def test_new_verdict_is_persisted_and_nudged(
+async def test_new_decision_is_persisted_and_nudged(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -178,7 +178,7 @@ async def test_new_verdict_is_persisted_and_nudged(
 
 
 @pytest.mark.asyncio
-async def test_unchanged_verdict_is_not_reappended_or_nudged(
+async def test_unchanged_decision_is_not_reappended_or_nudged(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -206,7 +206,7 @@ async def test_unchanged_verdict_is_not_reappended_or_nudged(
         )
         == 1
     )
-    # Second observation of the SAME file a minute later: same catalog verdict → no re-append.
+    # Second observation of the SAME file a minute later: same catalog decision → no re-append.
     fake_time.advance(timedelta(minutes=1))
     assert (
         await _cataloguer(
@@ -231,7 +231,7 @@ async def test_unchanged_verdict_is_not_reappended_or_nudged(
 
 
 @pytest.mark.asyncio
-async def test_changed_verdict_is_reappended_and_nudged_again(
+async def test_changed_decision_is_reappended_and_nudged_again(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -254,7 +254,7 @@ async def test_changed_verdict_is_reappended_and_nudged_again(
         client_name=ClientName("amuled"),
         channel=Channel("ed2k"),
     )
-    # 2nd view of the SAME hash, DOWNLOAD name → verdict changes → re-append + wake.
+    # 2nd view of the SAME hash, DOWNLOAD name → decision changes → re-append + wake.
     changed = await _cataloguer(
         observation_store,
         decision_store=decision_store,
@@ -351,14 +351,14 @@ async def test_signal_consumer_awaits_the_nudge(
 
 
 @pytest.mark.asyncio
-async def test_download_tier_verdict_also_nudges_the_download_subject(
+async def test_download_tier_decision_also_nudges_the_download_subject(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    # a NEW "download"-tier verdict wakes the "download" subject (the download job, DECISION DV9).
+    # a NEW "download"-tier decision wakes the "download" subject (the download job, DECISION DV9).
     dispatch = FakeEventDispatch()
     waker = FakeWaker()
     changed = await _cataloguer(
@@ -379,14 +379,14 @@ async def test_download_tier_verdict_also_nudges_the_download_subject(
 
 
 @pytest.mark.asyncio
-async def test_non_download_tier_verdict_does_not_nudge_the_download_subject(
+async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    # a "catalog"-tier verdict NEVER wakes the "download" subject.
+    # a "catalog"-tier decision NEVER wakes the "download" subject.
     dispatch = FakeEventDispatch()
     waker = FakeWaker()
     changed = await _cataloguer(

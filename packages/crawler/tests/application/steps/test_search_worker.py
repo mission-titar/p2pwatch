@@ -242,7 +242,7 @@ async def test_multiple_observations_some_unchanged_are_all_processed(
         keyword=Keyword("keroro"),
     )
     # Two observations in the same readout: the 1st is discarded (False → loop back), the 2nd
-    # changes a verdict. Covers the "if False → next observation" edge.
+    # changes a decision. Covers the "if False → next observation" edge.
     client = FakeSearchClient(results=[(discarded, _reported_file())])
     worker = _worker(
         client,

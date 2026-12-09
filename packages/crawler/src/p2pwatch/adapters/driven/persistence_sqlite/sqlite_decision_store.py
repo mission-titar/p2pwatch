@@ -1,4 +1,4 @@
-"""``SqliteDecisionStore``: the matcher's verdicts, appended per target, and their latest reads."""
+"""``SqliteDecisionStore``: the matcher's decisions, appended per target, and their latest reads."""
 
 import sqlite3
 from collections.abc import Sequence
@@ -29,7 +29,7 @@ INSERT INTO match_decisions (file_id, target_id, rule_name, tier, decided_at_mic
 VALUES (?, ?, ?, ?, ?, ?)
 """
 
-# Latest verdict per (file_id, target_id) for one file (set-diff anti-redundancy, spec §7).
+# Latest decision per (file_id, target_id) for one file (set-diff anti-redundancy, spec §7).
 # ROW_NUMBER per target, order (decided_at_micros, id) DESCENDING (most recent = rank 1); keep
 # rank 1. INCLUDES a target whose latest tier is 'retracted' (no tier filter); EXCLUDES the legacy
 # target_id='' sentinel (not a real target). The idx_match_decisions_file_target_decided_at_micros
@@ -44,7 +44,7 @@ SELECT target_id, rule_name, tier FROM (
 ) WHERE rn = 1
 """
 
-# Latest verdict per (file_id, target_id), kept when tier=download (download spec §5,
+# Latest decision per (file_id, target_id), kept when tier=download (download spec §5,
 # multi-target §6). Window: ROW_NUMBER per (file_id, target_id), order (decided_at_micros, id)
 # DESCENDING (most recent = rank 1); keep rank 1 AND tier='download'. PARTITION BY the FULL
 # key so a whole-episode file with BOTH segments in download yields BOTH candidates. Sorted
@@ -86,7 +86,7 @@ class SqliteDecisionStore(DecisionWriter, DecisionReader):
             )
 
     def read_latest_decisions(self, file: FileKey) -> dict[TargetId, FileTargetDecision]:
-        """Latest verdict per target for this file (set-diff anti-redundancy, spec §7), READ.
+        """Latest decision per target for this file (set-diff anti-redundancy, spec §7), READ.
 
         Maps ``target_id`` → its latest decision. INCLUDES a target whose latest decision is a
         :class:`Retraction` (the application's set-diff skips re-retracting it); EXCLUDES the
@@ -104,7 +104,7 @@ class SqliteDecisionStore(DecisionWriter, DecisionReader):
         return {decision.target_id: decision for decision in decisions}
 
     def read_download_candidates(self) -> tuple[DownloadCandidate, ...]:
-        """``(file, target_id)`` whose LATEST verdict is tier=download, to replay (download §5).
+        """``(file, target_id)`` whose LATEST decision is tier=download, to replay (download §5).
 
         Keyed per ``(file, target_id)``: a whole-episode file matching both segments now yields
         MULTIPLE :class:`DownloadCandidate` for the SAME file (one per target). READ.

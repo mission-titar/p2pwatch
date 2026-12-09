@@ -59,7 +59,7 @@ class DecisionRecord:
 
     This is exactly what ``match_decisions`` stores (§11), ``target_id``/``rule_name``/
     ``tier``, read back for anti-redundancy (orchestration spec §3: only re-``record_decisions``
-    if the verdict CHANGES). Deliberately distinct from :class:`MatchDecision`: the read
+    if the decision CHANGES). Deliberately distinct from :class:`MatchDecision`: the read
     cannot reconstruct the ``explanation`` (not persisted), and two ``DecisionRecord``s are
     equal iff their three fields are equal (frozen dataclass → field-by-field ``==``).
     """
@@ -72,7 +72,7 @@ class DecisionRecord:
 def to_record(decision: MatchDecision) -> DecisionRecord:
     """Projects a :class:`MatchDecision` (just reached) onto its comparable form.
 
-    Lets the application compare the FRESH verdict against the last known ``DecisionRecord``
+    Lets the application compare the FRESH decision against the last known ``DecisionRecord``
     without handling the ``explanation`` (orchestration spec §3, anti-redundancy).
     """
     return DecisionRecord(
