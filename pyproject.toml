@@ -116,8 +116,8 @@ architecture-check = { help = "Check the imports between circles, adapters and h
 template-check = { cmd = "python -m template_checks logic-free packages/crawler/src/p2pwatch/adapters/driving/webui/templates", help = "Assert webui templates carry no logic" }
 _template-attributes = { cmd = "python -m template_checks template-attributes packages/crawler/src/p2pwatch/adapters/driving/webui/templates" }
 dead-code-check = { shell = 'vulture --ignore-names "$TEMPLATE_ATTRIBUTES"', uses = { TEMPLATE_ATTRIBUTES = "_template-attributes" }, help = "Find code no production path reaches (vulture on src, the templates' attributes ignored)" }
-vex-source-claims  = { cmd = "ast-grep scan --config packages/vex_checks/ast-grep/sgconfig.yml", help = "Assert our source never reaches code the not_in_execute_path VEX claims exempt (ast-grep, one source rule per claim)" }
-vex-claim-coverage = { cmd = "python -m vex_checks claim-coverage", help = "Assert every VEX not_affected claim maps to exactly one image premise or source rule, and back" }
+vex-code-claims    = { cmd = "ast-grep scan --config packages/vex_checks/ast-grep/sgconfig.yml", help = "Assert our code never reaches the code the not_in_execute_path VEX claims exempt (ast-grep, one code rule per claim)" }
+vex-claim-coverage = { cmd = "python -m vex_checks claim-coverage", help = "Assert every VEX not_affected claim maps to exactly one image premise or code rule, and back" }
 lint-fix       = { cmd = "ruff check --fix .", help = "Auto-fix ruff lint violations" }
 format-fix     = { cmd = "ruff format .", help = "Apply ruff formatting" }
 sql-fix        = { cmd = "sqlfluff fix packages/crawler/src", help = "Auto-fix the SQLite migrations" }
@@ -197,7 +197,7 @@ sequence = [
 # stays isolated: a single root pytest run would mix coverage and break --cov-fail-under=100.
 # It stops at the first failing suite: `_unit-coverage-check` reads a complete `.coverage`.
 [tool.poe.tasks.test]
-help = "Run every package's unit suite (per-package 100% branch coverage) and the VEX source rules' tests, then each module's by its own tests"
+help = "Run every package's unit suite (per-package 100% branch coverage) and the VEX code rules' tests, then each module's by its own tests"
 sequence = [
   { cmd = "pytest", cwd = "packages/crawler" },
   { cmd = "pytest", cwd = "packages/amule" },

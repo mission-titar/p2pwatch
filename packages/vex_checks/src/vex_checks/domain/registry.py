@@ -1,5 +1,5 @@
 """The image premise each claim about an image's packages rests on, by advisory id (CVE or GHSA).
-A claim about our code rests on a source rule instead."""
+A claim about our code rests on a code rule instead."""
 
 from vex_checks.domain.descriptors import DeclaredMinVersion, ImagePremise
 

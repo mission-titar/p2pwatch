@@ -12,9 +12,9 @@ class ClaimCoverageReport:
 
 
 class ClaimCoverageChecker(ABC):
-    """Checks every claim of the VEX files is backed by one image premise or one source rule,
+    """Checks every claim of the VEX files is backed by one image premise or one code rule,
     with its justification, and that each of them backs a claim."""
 
     @abstractmethod
     def check_claim_coverage(self) -> ClaimCoverageReport:
-        """The claims, image premises and source rules out of the bijection."""
+        """The claims, image premises and code rules out of the bijection."""

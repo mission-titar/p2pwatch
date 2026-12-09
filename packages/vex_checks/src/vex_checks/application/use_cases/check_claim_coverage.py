@@ -4,7 +4,7 @@ rules."""
 from collections.abc import Mapping, Sequence
 from pathlib import PurePath
 
-from vex_checks.application.ports.driven.source_rule_reader import SourceRuleReader
+from vex_checks.application.ports.driven.code_rule_reader import CodeRuleReader
 from vex_checks.application.ports.driven.vex_reader import VexReader
 from vex_checks.application.ports.driving.claim_coverage_checker import (
     ClaimCoverageChecker,
@@ -15,7 +15,7 @@ from vex_checks.domain.descriptors import ImagePremise
 
 
 class CheckClaimCoverage(ClaimCoverageChecker):
-    """Over the registry's image premises and the source rules."""
+    """Over the registry's image premises and the code rules."""
 
     def __init__(
         self,
@@ -23,12 +23,12 @@ class CheckClaimCoverage(ClaimCoverageChecker):
         premises: Mapping[str, ImagePremise],
         vex_paths: Sequence[PurePath],
         vex_reader: VexReader,
-        source_rule_reader: SourceRuleReader,
+        code_rule_reader: CodeRuleReader,
     ) -> None:
         self._premises = premises
         self._vex_paths = vex_paths
         self._vex_reader = vex_reader
-        self._source_rule_reader = source_rule_reader
+        self._code_rule_reader = code_rule_reader
 
     def check_claim_coverage(self) -> ClaimCoverageReport:
         justifications_by_advisory_id = merge_claims(
@@ -37,6 +37,6 @@ class CheckClaimCoverage(ClaimCoverageChecker):
         problems = evaluate_claim_coverage(
             justifications_by_advisory_id,
             image_premise_ids=self._premises.keys(),
-            source_rule_ids=self._source_rule_reader.read_source_rule_ids(),
+            code_rule_ids=self._code_rule_reader.read_code_rule_ids(),
         )
         return ClaimCoverageReport(problems=tuple(problems))

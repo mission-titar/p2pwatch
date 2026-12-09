@@ -193,7 +193,7 @@ def test_claim_coverage_prints_each_problem_as_an_error_and_returns_one(
 ) -> None:
     checks = _Checks(
         claim_coverage_problems=[
-            ClaimProblem(advisory_id="CVE-A", message="claim has no premise or source rule"),
+            ClaimProblem(advisory_id="CVE-A", message="claim has no premise or code rule"),
             ClaimProblem(advisory_id="CVE-B", message="premise has no claim"),
         ]
     )
@@ -201,8 +201,7 @@ def test_claim_coverage_prints_each_problem_as_an_error_and_returns_one(
     assert checks.command_line().run(["claim-coverage"]) == 1
 
     assert capsys.readouterr().out == (
-        "::error::CVE-A: claim has no premise or source rule\n"
-        "::error::CVE-B: premise has no claim\n"
+        "::error::CVE-A: claim has no premise or code rule\n::error::CVE-B: premise has no claim\n"
     )
     assert checks.claim_coverage_checker.check_count == 1
     assert checks.image_claims_checker.checks == []

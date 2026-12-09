@@ -1138,9 +1138,9 @@ layer = "adapters"
 depends_on = ["vex_checks.domain", "vex_checks.application.ports.driven.code_scanning_reporter"]
 
 [[modules]]
-path = "vex_checks.adapters.driven.filesystem_source_rule_reader"
+path = "vex_checks.adapters.driven.filesystem_code_rule_reader"
 layer = "adapters"
-depends_on = ["vex_checks.domain", "vex_checks.application.ports.driven.source_rule_reader"]
+depends_on = ["vex_checks.domain", "vex_checks.application.ports.driven.code_rule_reader"]
 
 [[modules]]
 path = "vex_checks.adapters.driven.grype_vulnerability_scanner"
@@ -1174,7 +1174,7 @@ visibility = ["*.composition"]
 depends_on = [
   "vex_checks.application.ports.driven.code_scanning_reporter",
   "vex_checks.application.ports.driven.sbom_reader",
-  "vex_checks.application.ports.driven.source_rule_reader",
+  "vex_checks.application.ports.driven.code_rule_reader",
   "vex_checks.application.ports.driven.vex_reader",
   "vex_checks.application.ports.driven.vulnerability_scanner",
   "vex_checks.application.ports.driving.applied_claims_checker",
@@ -1188,7 +1188,7 @@ path = "vex_checks.composition"
 layer = "composition"
 depends_on = [
   "vex_checks.adapters.driven.filesystem_code_scanning_reporter",
-  "vex_checks.adapters.driven.filesystem_source_rule_reader",
+  "vex_checks.adapters.driven.filesystem_code_rule_reader",
   "vex_checks.adapters.driven.grype_vulnerability_scanner",
   "vex_checks.adapters.driven.open_vex_reader",
   "vex_checks.adapters.driven.syft_sbom_reader",
@@ -1213,7 +1213,7 @@ layer = "ports"
 depends_on = ["vex_checks.domain"]
 
 [[modules]]
-path = "vex_checks.application.ports.driven.source_rule_reader"
+path = "vex_checks.application.ports.driven.code_rule_reader"
 layer = "ports"
 depends_on = []
 

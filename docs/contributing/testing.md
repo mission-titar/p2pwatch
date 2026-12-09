@@ -411,7 +411,7 @@ Déjà en CI :
     dynamiques aux attributs et imports du cœur hors de sa liste refusés par ast-grep, imports
     entre cercles et entre hexagones vérifiés par tach, code mort par vulture, mypy, imports
     résolus par pyrefly, sqlfluff, vérification des templates) ;
-  - `test` : `uv run poe test` (les 8 suites unitaires par paquet, 100 % de branches chacune, et les tests des règles ast-grep des claims de source de `packages/vex_checks/ast-grep/`, puis `_unit-coverage-check`) ;
+  - `test` : `uv run poe test` (les 8 suites unitaires par paquet, 100 % de branches chacune, et les tests des règles ast-grep des claims de code de `packages/vex_checks/ast-grep/`, puis `_unit-coverage-check`) ;
   - `build-and-verify` : un job **par architecture sur son runner natif** (`amd64` sur
     `ubuntu-latest`, `arm64` sur `ubuntu-24.04-arm`). Chacun construit les **deux images**, le cœur
     et `p2pwatch-amule` (caches `crawler-<arch>` et `amule-<arch>`). Sur l'image d'aMule, il vérifie
@@ -425,7 +425,7 @@ Déjà en CI :
     runner sait créer un veth, donc la défaillance réseau qui bloque ces suites sur certaines
     machines de développement ne s'applique pas ;
   - `gate` : l'unique check d'agrégation exigé par la protection de branche.
-- `.github/workflows/pr.yml` lance aussi le job `vex-checks` (`poe vex-source-claims` +
+- `.github/workflows/pr.yml` lance aussi le job `vex-checks` (`poe vex-code-claims` +
   `poe vex-claim-coverage`).
 - `.github/workflows/grype-scan.yml` scanne quotidiennement une image publiée avec sa VEX attestée,
   et remonte dans Code scanning : l'image unique de la v4, `mulewatch`, jusqu'à la sortie de la v5,

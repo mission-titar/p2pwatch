@@ -4,10 +4,10 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from vex_checks.adapters.driven.filesystem_code_rule_reader import FilesystemCodeRuleReader
 from vex_checks.adapters.driven.filesystem_code_scanning_reporter import (
     FilesystemCodeScanningReporter,
 )
-from vex_checks.adapters.driven.filesystem_source_rule_reader import FilesystemSourceRuleReader
 from vex_checks.adapters.driven.grype_vulnerability_scanner import GrypeVulnerabilityScanner
 from vex_checks.adapters.driven.open_vex_reader import OpenVexReader
 from vex_checks.adapters.driven.syft_sbom_reader import SyftSbomReader
@@ -48,7 +48,7 @@ def build_command_line(*, env: Mapping[str, str], cwd: Path) -> ArgparseCommandL
                 cwd / "security" / f"{image}.vex.openvex.json" for image in ("crawler", "amule")
             ),
             vex_reader=vex_reader,
-            source_rule_reader=FilesystemSourceRuleReader(
+            code_rule_reader=FilesystemCodeRuleReader(
                 rules_directory=cwd / "packages" / "vex_checks" / "ast-grep" / "rules"
             ),
         ),
