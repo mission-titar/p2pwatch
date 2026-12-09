@@ -1,117 +1,172 @@
-"""The command line: one subcommand per driving port of the container."""
+"""The command line: each subcommand parsed, its refusals turned into lines and exit codes."""
 
 import logging
+from typing import Protocol
 
 import pytest
 
-from p2pwatch_amule.adapters.driving.cli.argparse_command_line import ArgparseCommandLine
+from p2pwatch_amule.adapters.driving.cli.argparse_command_line import (
+    ArgparseCommandLine,
+    BootArguments,
+    HealthArguments,
+    PortSyncArguments,
+)
+from p2pwatch_amule.domain.identifiers import Gid, Uid
+from p2pwatch_amule.domain.listen_port_error import ListenPortError
+from p2pwatch_amule.domain.settings import BootSettings
 from p2pwatch_amule.domain.settings_error import SettingsError
 from tests.fakes.application.use_cases.fake_api_health_checker import FakeApiHealthChecker
-from tests.fakes.composition.fake_container_booter import FakeContainerBooter
-from tests.fakes.composition.fake_port_sync_loop_runner import FakePortSyncLoopRunner
+from tests.fakes.application.use_cases.fake_container_booter import FakeContainerBooter
+
+_ENV = {
+    "PUID": "1000",
+    "PGID": "1001",
+    "AMULE_EC_PASSWORD": "hunter2",
+    "AMULE_API_PASSWORD": "s3cret",
+}
 
 
-class _DrivingPorts:
-    """The three driving ports, each recording what it was asked."""
+def _command_line(root_logger: logging.Logger | None = None) -> ArgparseCommandLine:
+    return ArgparseCommandLine(root_logger=root_logger or logging.Logger("root"))
 
-    def __init__(self) -> None:
-        self.container_booter = FakeContainerBooter()
-        self.port_sync_loop_runner = FakePortSyncLoopRunner()
-        self.api_health_checker = FakeApiHealthChecker()
 
-    def command_line(self, root_logger: logging.Logger | None = None) -> ArgparseCommandLine:
-        return ArgparseCommandLine(
-            container_booter=self.container_booter,
-            port_sync_loop_runner=self.port_sync_loop_runner,
-            api_health_checker=self.api_health_checker,
-            root_logger=root_logger or logging.Logger("root"),
+@pytest.mark.parametrize(
+    ("argv", "arguments"),
+    [
+        (["boot"], BootArguments()),
+        (["port-sync"], PortSyncArguments()),
+        (["health"], HealthArguments()),
+    ],
+)
+def test_each_subcommand_is_parsed_alone(
+    *, argv: list[str], arguments: BootArguments | PortSyncArguments | HealthArguments
+) -> None:
+    assert _command_line().parse_arguments(argv) == arguments
+
+
+def test_boot_hands_the_booter_the_settings_its_variables_give() -> None:
+    container_booter = FakeContainerBooter()
+
+    exit_code = _command_line().boot({**_ENV, "PORT_SYNC": "on"}, container_booter=container_booter)
+
+    assert exit_code == 0
+    assert container_booter.boot_settings == [
+        BootSettings(
+            uid=Uid(1000),
+            gid=Gid(1001),
+            ec_password="hunter2",
+            api_password="s3cret",
+            port_sync_enabled=True,
         )
+    ]
 
 
-def test_boot_boots_the_container_only() -> None:
-    driving_ports = _DrivingPorts()
-
-    assert driving_ports.command_line().run(["boot"]) == 0
-
-    assert driving_ports.container_booter.boots == 1
-    assert driving_ports.port_sync_loop_runner.runs == 0
-    assert driving_ports.api_health_checker.checks == 0
-
-
-def test_port_sync_runs_its_loop_only() -> None:
-    driving_ports = _DrivingPorts()
-
-    assert driving_ports.command_line().run(["port-sync"]) == 0
-
-    assert driving_ports.port_sync_loop_runner.runs == 1
-    assert driving_ports.container_booter.boots == 0
-    assert driving_ports.api_health_checker.checks == 0
-
-
-@pytest.mark.parametrize(("is_healthy", "exit_code"), [(True, 0), (False, 1)])
-def test_health_checks_amuleapi_only_and_exits_zero_when_healthy(
-    *, is_healthy: bool, exit_code: int
+@pytest.mark.parametrize(
+    ("variables", "line"),
+    [
+        ({"PUID": ""}, "PUID is required"),
+        (
+            {"AMULE_API_PASSWORD": "s3cret\n"},
+            "AMULE_API_PASSWORD must not contain a control character",
+        ),
+        (
+            {"PORT_SYNC": "on", "GLUETUN_CONTROL_URL": "gluetun"},
+            "GLUETUN_CONTROL_URL must be an http or https URL with a host, got 'gluetun'",
+        ),
+    ],
+)
+def test_a_refused_boot_variable_is_printed_alone_returns_one_and_boots_nothing(
+    *, variables: dict[str, str], line: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    driving_ports = _DrivingPorts()
-    driving_ports.api_health_checker.is_healthy = is_healthy
+    container_booter = FakeContainerBooter()
 
-    assert driving_ports.command_line().run(["health"]) == exit_code
+    exit_code = _command_line().boot({**_ENV, **variables}, container_booter=container_booter)
 
-    assert driving_ports.api_health_checker.checks == 1
-    assert driving_ports.container_booter.boots == 0
-    assert driving_ports.port_sync_loop_runner.runs == 0
+    assert exit_code == 1
+    assert capsys.readouterr().err == f"{line}\n"
+    assert container_booter.boot_settings == []
 
 
-def test_a_variable_the_booter_refuses_is_printed_alone_and_returns_one(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    driving_ports = _DrivingPorts()
-    driving_ports.container_booter.error = SettingsError("PUID is required")
+def test_port_sync_exits_zero_once_its_block_ends() -> None:
+    with _command_line().exit_status_of_port_sync() as exit_status:
+        pass
 
-    assert driving_ports.command_line().run(["boot"]) == 1
-
-    assert capsys.readouterr().err == "PUID is required\n"
+    assert exit_status.code == 0
 
 
 def test_a_variable_port_sync_refuses_is_printed_alone_and_returns_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    driving_ports = _DrivingPorts()
-    driving_ports.port_sync_loop_runner.error = SettingsError(
-        "PORT_SYNC_POLL_SECONDS must be a positive integer, got '0'"
-    )
+    with _command_line().exit_status_of_port_sync() as exit_status:
+        raise SettingsError("PORT_SYNC_POLL_SECONDS must be a positive integer, got '0'")
 
-    assert driving_ports.command_line().run(["port-sync"]) == 1
-
+    assert exit_status.code == 1
     assert capsys.readouterr().err == "PORT_SYNC_POLL_SECONDS must be a positive integer, got '0'\n"
+
+
+def test_port_sync_lets_another_error_escape_as_a_crash() -> None:
+    with (
+        pytest.raises(ListenPortError, match="amuleapi answered 500"),
+        _command_line().exit_status_of_port_sync(),
+    ):
+        raise ListenPortError("amuleapi answered 500")
+
+
+@pytest.mark.parametrize(("is_healthy", "exit_code"), [(True, 0), (False, 1)])
+def test_health_checks_amuleapi_and_exits_zero_when_healthy(
+    *, is_healthy: bool, exit_code: int
+) -> None:
+    api_health_checker = FakeApiHealthChecker()
+    api_health_checker.is_healthy = is_healthy
+
+    assert _command_line().health(api_health_checker) == exit_code
+
+    assert api_health_checker.checks == 1
 
 
 def test_the_bare_invocation_is_refused_with_a_usage_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    driving_ports = _DrivingPorts()
-
     with pytest.raises(SystemExit) as exit_info:
-        driving_ports.command_line().run([])
+        _command_line().parse_arguments([])
 
     assert exit_info.value.code == 2
     assert capsys.readouterr().err.startswith("usage: p2pwatch_amule ")
-    assert driving_ports.port_sync_loop_runner.runs == 0
 
 
 def test_the_help_lists_the_subcommands(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
-        _DrivingPorts().command_line().run(["--help"])
+        _command_line().parse_arguments(["--help"])
 
     assert exit_info.value.code == 0
     assert "{boot,port-sync,health}" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("command", ["boot", "port-sync", "health"])
-def test_every_subcommand_logs_at_info_with_its_logger_name(command: str) -> None:
+class _Subcommand(Protocol):
+    def __call__(self, command_line: ArgparseCommandLine, /) -> object: ...
+
+
+def _boot(command_line: ArgparseCommandLine) -> int:
+    return command_line.boot(_ENV, container_booter=FakeContainerBooter())
+
+
+def _sync_nothing(command_line: ArgparseCommandLine) -> None:
+    with command_line.exit_status_of_port_sync():
+        pass
+
+
+_SUBCOMMANDS: dict[str, _Subcommand] = {
+    "boot": _boot,
+    "port-sync": _sync_nothing,
+    "health": lambda command_line: command_line.health(FakeApiHealthChecker()),
+}
+
+
+@pytest.mark.parametrize("subcommand", _SUBCOMMANDS.values(), ids=list(_SUBCOMMANDS))
+def test_every_subcommand_logs_at_info_with_its_logger_name(subcommand: _Subcommand) -> None:
     root_logger = logging.Logger("root")
 
-    _DrivingPorts().command_line(root_logger).run([command])
+    subcommand(_command_line(root_logger))
 
     [handler] = root_logger.handlers
     assert handler.formatter is not None
@@ -127,7 +182,7 @@ def test_a_root_logger_with_a_handler_is_left_as_it_is() -> None:
     handler = logging.NullHandler()
     root_logger.addHandler(handler)
 
-    _DrivingPorts().command_line(root_logger).run(["boot"])
+    _boot(_command_line(root_logger))
 
     assert root_logger.handlers == [handler]
     assert root_logger.level == logging.WARNING

@@ -14,12 +14,11 @@ from p2pwatch_amule.domain.settings import BootSettings
 
 
 class BootContainer(ContainerBooter):
-    """Prepares the container from ``boot_settings``, which hold every variable refused first."""
+    """Prepares the container from the boot settings each boot receives."""
 
     def __init__(
         self,
         *,
-        boot_settings: BootSettings,
         account_provisioner: AccountProvisioner,
         amuled_directory_preparer: AmuledDirectoryPreparer,
         amule_conf_reader: AmuleConfReader,
@@ -27,7 +26,6 @@ class BootContainer(ContainerBooter):
         admin_password_setter: AdminPasswordSetter,
         service_supervisor: ServiceSupervisor,
     ) -> None:
-        self._boot_settings = boot_settings
         self._account_provisioner = account_provisioner
         self._amuled_directory_preparer = amuled_directory_preparer
         self._amule_conf_reader = amule_conf_reader
@@ -35,8 +33,7 @@ class BootContainer(ContainerBooter):
         self._admin_password_setter = admin_password_setter
         self._service_supervisor = service_supervisor
 
-    def boot_container(self) -> None:
-        boot_settings = self._boot_settings
+    def boot_container(self, boot_settings: BootSettings) -> None:
         self._account_provisioner.find_or_create_amule_account(
             boot_settings.uid, gid=boot_settings.gid
         )
