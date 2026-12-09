@@ -1,6 +1,6 @@
 """Matching-engine config model: tagged union of frozen dataclasses.
 
-Represents the §8.3 grammar (named leaf + composite tokens, operands at point of use,
+Represents the §8.3 grammar (named leaf + composite conditions, operands at point of use,
 rules). PURE domain: no I/O, no YAML library import. Built from ``matcher.yml`` by the config
 adapter.
 """
@@ -11,7 +11,7 @@ from typing import Literal
 
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 
-# --- LEAF token definitions (4 types, cf. spec §8.2) ---
+# --- LEAF condition definitions (4 types, cf. spec §8.2) ---
 
 DEFAULT_REGEX_FLAGS = "i"
 DEFAULT_MIN_SIMILARITY = 0.85
@@ -55,14 +55,14 @@ class AttributeBetweenDefinition:
     max_bound: float | None = None
 
 
-# --- COMPOSITE defs / token expressions (cf. spec §8.3: all/any/not) ---
-# Reused in three contexts: named composite token, rule body, inline token expression
-# `{expression}`. Operands mix bare names, TokenReference, and inline token expressions.
+# --- COMPOSITE defs / condition expressions (cf. spec §8.3: all/any/not) ---
+# Reused in three contexts: named composite condition, rule body, inline condition expression
+# `{expression}`. Operands mix bare names, ConditionReference, and inline condition expressions.
 
-# PEP 695 type alias (`type ...`), lazily evaluated: referencing TokenReference, AllDefinition,
+# PEP 695 type alias (`type ...`), lazily evaluated: referencing ConditionReference, AllDefinition,
 # AnyDefinition and NotDefinition (defined below and mutually recursive) is therefore valid,
 # and mypy --strict resolves the recursion.
-type Operand = str | TokenReference | AllDefinition | AnyDefinition | NotDefinition
+type Operand = str | ConditionReference | AllDefinition | AnyDefinition | NotDefinition
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -87,11 +87,11 @@ class NotDefinition:
 
 
 @dataclass(kw_only=True, frozen=True)
-class TokenReference:
-    """Operand at point of use ``{ token: name, min_coverage?, min_similarity? }`` (EBNF §8.3).
+class ConditionReference:
+    """Operand at point of use ``{ condition: name, min_coverage?, min_similarity? }`` (EBNF §8.3).
 
-    References a named token; non-null ``min_coverage``/``min_similarity`` override the ones of a
-    ``coverage`` token (and ONLY coverage, validated at load time).
+    References a named condition; non-null ``min_coverage``/``min_similarity`` override the ones
+    of a ``coverage`` condition (and ONLY coverage, validated at load time).
     """
 
     name: str
@@ -99,8 +99,8 @@ class TokenReference:
     min_similarity: float | None = None
 
 
-# Union of token definitions nameable in the `tokens` table.
-TokenDefinition = (
+# Union of condition definitions nameable in the `conditions` table.
+ConditionDefinition = (
     KeywordDefinition
     | RegexDefinition
     | CoverageDefinition
@@ -110,8 +110,8 @@ TokenDefinition = (
     | NotDefinition
 )
 
-# A rule body / inline operand `{expression}` is a token expression.
-TokenExpression = AllDefinition | AnyDefinition | NotDefinition
+# A rule body / inline operand `{expression}` is a condition expression.
+ConditionExpression = AllDefinition | AnyDefinition | NotDefinition
 
 # What a rule's win pins: one segment, the whole episode, nothing.
 type Scope = Literal["segment", "episode", "unattributed"]
@@ -124,13 +124,14 @@ class Rule:
     name: str
     tier: DecisionTier
     scope: Scope
-    expression: TokenExpression
+    expression: ConditionExpression
 
 
 @dataclass(kw_only=True, frozen=True)
 class MatcherConfig:
-    """Validated matcher config: named tokens, file-level vetoes (token names), ordered rules."""
+    """Validated matcher config: named conditions, file-level vetoes (condition names), ordered
+    rules."""
 
-    tokens: Mapping[str, TokenDefinition] = field(default_factory=dict)
+    conditions: Mapping[str, ConditionDefinition] = field(default_factory=dict)
     rules: tuple[Rule, ...] = ()
     vetoes: tuple[str, ...] = ()

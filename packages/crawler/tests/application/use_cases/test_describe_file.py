@@ -94,7 +94,7 @@ _MAX_FILENAME_LENGTH = 4096
 _MATCHER_FILE = PurePath("matcher.yml")
 _MATCHER = matcher_config_from_document(
     {
-        "tokens": {"keroro": {"keyword": "keroro"}, "ita": {"regex": r"\bITA\b"}},
+        "conditions": {"keroro": {"keyword": "keroro"}, "ita": {"regex": r"\bITA\b"}},
         "vetoes": ["ita"],
         "rules": [
             {"name": "catalog", "tier": "catalog", "scope": "unattributed", "any": ["keroro"]}
@@ -219,21 +219,21 @@ def test_the_first_decision_is_explained_over_every_known_filename() -> None:
     assert description.explanation == Explanation(
         target_id=TargetId("062A"),
         rules_fired=("catalog",),
-        tokens_matched=("ita", "keroro"),
+        conditions_matched=("ita", "keroro"),
         coverage_values=(),
         vetoes_fired=("ita",),
     )
 
 
 def test_the_explanation_evaluates_the_latest_observations_duration_and_bitrate() -> None:
-    # Each token holds only on the latest observation's exact value (1300 s, 900 kbps).
-    media_tokens = {
+    # Each condition holds only on the latest observation's exact value (1300 s, 900 kbps).
+    media_conditions = {
         "long": {"attr_between": "duration_seconds", "min": 1300.0, "max": 1300.0},
         "dense": {"attr_between": "bitrate_kbps", "min": 900.0, "max": 900.0},
     }
     matcher_config = matcher_config_from_document(
         {
-            "tokens": {"keroro": {"keyword": "keroro"}, **media_tokens},
+            "conditions": {"keroro": {"keyword": "keroro"}, **media_conditions},
             "rules": [
                 {"name": "media", "tier": "catalog", "scope": "unattributed", "all": ["long"]}
             ],
@@ -245,7 +245,7 @@ def test_the_explanation_evaluates_the_latest_observations_duration_and_bitrate(
     )
     assert description is not None
     assert description.explanation is not None
-    assert description.explanation.tokens_matched == ("dense", "keroro", "long")
+    assert description.explanation.conditions_matched == ("dense", "keroro", "long")
 
 
 def test_a_file_without_a_decision_has_no_explanation() -> None:

@@ -52,7 +52,7 @@ def test_prod_targets_absolute_numbering_is_contiguous_1_to_103() -> None:
 
 def test_prod_targets_seasonal_relationship_holds() -> None:
     # seasonal_number is load-bearing for the seasonal forms (S2E11A / 2x11A) and the
-    # bare-number mono token: we lock the relation absolute = offset + seasonal and the
+    # bare-number condition: we lock the relation absolute = offset + seasonal and the
     # seasonal contiguity, so that a mistranscribed seasonal_number (with a valid
     # absolute) does not silently route the seasonal form to the wrong episode.
     targets = read_targets(_TARGETS)

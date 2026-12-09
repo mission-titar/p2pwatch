@@ -32,7 +32,7 @@ def test_keyword_multiword_non_contiguous_absent() -> None:
     assert matcher.matches(candidate) is False
 
 
-def test_keyword_accent_and_case_insensitive_via_tokenize() -> None:
+def test_keyword_accent_and_case_insensitive_via_split_words() -> None:
     matcher = KeywordMatcher("teletoon")
     assert matcher.matches(FileCandidate(filename="Keroro TÉLÉTOON.avi")) is True
 
@@ -92,7 +92,7 @@ def test_coverage_unrelated_is_zero_and_no_match() -> None:
 
 
 def test_coverage_empty_reference_is_zero() -> None:
-    # Reference made only of stopwords -> no significant token -> 0.0.
+    # Reference made only of stopwords -> no significant word -> 0.0.
     matcher = CoverageMatcher("les des un une", min_coverage=0.6)
     candidate = FileCandidate(filename="les demoiselles.avi")
     assert matcher.coverage(candidate) == 0.0

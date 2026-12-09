@@ -201,7 +201,7 @@ def test_every_unset_variable_is_listed_beside_the_parses_problem(tmp_path: Path
     [
         ("crawler.yml", "search: [unclosed\n", None, "invalid YAML: "),  # a broken file
         ("targets.yml", "episodes: nope\n", "episodes", "Input should be a valid list"),
-        ("matcher.yml", "tokens: {}\nrules: {}\n", "rules", "Input should be a valid list"),
+        ("matcher.yml", "conditions: {}\nrules: {}\n", "rules", "Input should be a valid list"),
     ],
 )
 def test_an_invalid_file_is_an_invalid_config(
@@ -232,7 +232,7 @@ def test_every_wrong_file_is_listed_in_the_crawls_order(tmp_path: Path) -> None:
     config_path = _write_crawler_config(tmp_path, keywords="[]")
     targets_path = tmp_path / "absent.yml"
     matcher_path = tmp_path / "matcher.yml"
-    matcher_path.write_text("tokens: {}\nrules: {}\n", encoding="utf-8")
+    matcher_path.write_text("conditions: {}\nrules: {}\n", encoding="utf-8")
 
     with pytest.raises(InvalidConfigError) as raised:
         load_config(config_path, targets_path=targets_path, matcher_path=matcher_path, env=_env())

@@ -31,7 +31,7 @@ def coverage_of(target_id: TargetId, *, tiers: Sequence[DecisionTier]) -> Target
     """``tiers``: the tier of each file's latest decision for this target.
 
     Catalog-tier decisions are the ``keroro_large`` catch-all: any keroro file with no numeric
-    token resolves to the smallest ``target_id`` (``001A``) via the engine tie-break, so counting
+    word resolves to the smallest ``target_id`` (``001A``) via the engine tie-break, so counting
     them would make one episode look partially recovered while the catalog has identified nothing.
     """
     identified = [tier for tier in tiers if tier.identifies_target]

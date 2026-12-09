@@ -9,6 +9,7 @@ from p2pwatch.domain.matching.config import (
     AllDefinition,
     AnyDefinition,
     AttributeBetweenDefinition,
+    ConditionReference,
     CoverageDefinition,
     KeywordDefinition,
     MatcherConfig,
@@ -16,7 +17,6 @@ from p2pwatch.domain.matching.config import (
     RegexDefinition,
     Rule,
     Scope,
-    TokenReference,
 )
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.matchers import READERS_BY_ATTR
@@ -32,13 +32,13 @@ def _problems(document: dict[str, Any]) -> list[tuple[str | None, str]]:
     return [(problem.key, problem.message) for problem in raised.value.problems]
 
 
-def _token_problems(token: object) -> list[tuple[str | None, str]]:
-    return _problems({"tokens": {"t": token}})
+def _condition_problems(condition: object) -> list[tuple[str | None, str]]:
+    return _problems({"conditions": {"t": condition}})
 
 
 def test_a_document_gives_its_matcher_config() -> None:
     document = {
-        "tokens": {"titar": {"keyword": "mission titar"}, "keroro": {"keyword": "keroro"}},
+        "conditions": {"titar": {"keyword": "mission titar"}, "keroro": {"keyword": "keroro"}},
         "rules": [{"name": "r", "tier": "notify", "scope": "episode", "any": ["titar"]}],
         "vetoes": ["titar", "keroro"],
     }
@@ -49,7 +49,7 @@ def test_a_document_gives_its_matcher_config() -> None:
         expression=AnyDefinition(operands=("titar",)),
     )
     assert matcher_config_from_document(document, file_path=_FILE) == MatcherConfig(
-        tokens={
+        conditions={
             "titar": KeywordDefinition(phrase="mission titar"),
             "keroro": KeywordDefinition(phrase="keroro"),
         },
@@ -61,10 +61,10 @@ def test_a_document_gives_its_matcher_config() -> None:
 def test_a_regex_holds_the_fragments_it_cites() -> None:
     document = {
         "fragments": {"marker": "(?:n°|#)\\s*"},
-        "tokens": {"own_id": {"regex": "{marker}0*{absolute_number}"}},
+        "conditions": {"own_id": {"regex": "{marker}0*{absolute_number}"}},
     }
     config = matcher_config_from_document(document, file_path=_FILE)
-    assert config.tokens["own_id"] == RegexDefinition(pattern="(?:n°|#)\\s*0*{absolute_number}")
+    assert config.conditions["own_id"] == RegexDefinition(pattern="(?:n°|#)\\s*0*{absolute_number}")
 
 
 def test_every_problem_of_the_fragments_is_listed() -> None:
@@ -76,10 +76,10 @@ def test_every_problem_of_the_fragments_is_listed() -> None:
 
 
 def test_a_placeholder_neither_fragment_nor_target_field_is_refused() -> None:
-    document = {"fragments": {"known": "x"}, "tokens": {"t": {"regex": "{unknown}"}}}
+    document = {"fragments": {"known": "x"}, "conditions": {"t": {"regex": "{unknown}"}}}
     assert _problems(document) == [
         (
-            "tokens.t.regex",
+            "conditions.t.regex",
             "cites the placeholder '{unknown}', neither a fragment nor a target field",
         )
     ]
@@ -88,16 +88,16 @@ def test_a_placeholder_neither_fragment_nor_target_field_is_refused() -> None:
 def test_a_fragment_problem_hides_the_regex_checks_alone() -> None:
     document = {
         "fragments": {"outer": "a{inner}", "inner": "b"},
-        "tokens": {"r": {"regex": "{outer}"}, "t": {"any": ["ghost"]}},
+        "conditions": {"r": {"regex": "{outer}"}, "t": {"any": ["ghost"]}},
     }
     assert _problems(document) == [
         ("fragments.outer", "references fragment 'inner'"),
-        ("tokens.t.any[0]", "references the unknown token 'ghost'"),
+        ("conditions.t.any[0]", "references the unknown condition 'ghost'"),
     ]
 
 
-def test_each_token_shape_gives_its_definition() -> None:
-    tokens = {
+def test_each_condition_shape_gives_its_definition() -> None:
+    conditions = {
         "keroro": {"keyword": "keroro"},
         "teletoon": {"regex": "t[eé]l[eé]toon"},
         "video": {"regex": "\\.(avi|mkv)$", "flags": ""},
@@ -107,8 +107,8 @@ def test_each_token_shape_gives_its_definition() -> None:
         "long": {"attr_between": "duration_seconds", "min": 600},
         "either": {"any": ["keroro", "teletoon"]},
     }
-    config = matcher_config_from_document({"tokens": tokens}, file_path=_FILE)
-    assert config.tokens == {
+    config = matcher_config_from_document({"conditions": conditions}, file_path=_FILE)
+    assert config.conditions == {
         "keroro": KeywordDefinition(phrase="keroro"),
         "teletoon": RegexDefinition(pattern="t[eé]l[eé]toon", flags="i"),
         "video": RegexDefinition(pattern="\\.(avi|mkv)$", flags=""),
@@ -120,16 +120,16 @@ def test_each_token_shape_gives_its_definition() -> None:
     }
 
 
-def test_every_problem_of_the_fragments_and_tokens_is_listed() -> None:
+def test_every_problem_of_the_fragments_and_conditions_is_listed() -> None:
     document = {
         "fragments": {"marker": 3},
-        "tokens": {"a": {"keyword": 62}, "b": {"regex": "x", "flagz": "i"}},
+        "conditions": {"a": {"keyword": 62}, "b": {"regex": "x", "flagz": "i"}},
         "rule": [],
     }
     assert _problems(document) == [
         ("fragments.marker", "Input should be a valid string"),
-        ("tokens.a.keyword", "Input should be a valid string"),
-        ("tokens.b.flagz", "Extra inputs are not permitted"),
+        ("conditions.a.keyword", "Input should be a valid string"),
+        ("conditions.b.flagz", "Extra inputs are not permitted"),
         ("rule", "Extra inputs are not permitted"),
     ]
 
@@ -138,13 +138,13 @@ def test_every_problem_of_the_fragments_and_tokens_is_listed() -> None:
     ("document", "key", "message"),
     [
         ({"fragments": ["x"]}, "fragments", "Input should be a valid dictionary"),
-        ({"tokens": ["x"]}, "tokens", "Input should be a valid dictionary"),
-        ({"tokens": {"t": "keroro"}}, "tokens.t", "Input should be a valid dictionary"),
+        ({"conditions": ["x"]}, "conditions", "Input should be a valid dictionary"),
+        ({"conditions": {"t": "keroro"}}, "conditions.t", "Input should be a valid dictionary"),
         ({"rules": {}}, "rules", "Input should be a valid list"),
         ({"vetoes": "a"}, "vetoes", "Input should be a valid list"),
         ({"vetoes": [3]}, "vetoes[0]", "Input should be a valid string"),
     ],
-    ids=["fragments", "tokens", "token", "rules", "vetoes", "veto"],
+    ids=["fragments", "conditions", "condition", "rules", "vetoes", "veto"],
 )
 def test_a_section_of_the_wrong_type_is_refused(
     *, document: dict[str, Any], key: str, message: str
@@ -153,118 +153,120 @@ def test_a_section_of_the_wrong_type_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("token", "message"),
+    ("condition", "message"),
     [
-        ({"frobnicate": "y", "other": 1}, "unknown token shape: keys ['frobnicate', 'other']"),
+        ({"frobnicate": "y", "other": 1}, "unknown condition shape: keys ['frobnicate', 'other']"),
         (
             {"regex": "b", "keyword": "a"},
-            "a leaf token has exactly one type-key, got ['keyword', 'regex']",
+            "a leaf condition has exactly one type-key, got ['keyword', 'regex']",
         ),
     ],
     ids=["none", "two"],
 )
-def test_a_token_of_no_shape_or_two_is_refused_naming_its_keys(
-    *, token: dict[str, Any], message: str
+def test_a_condition_of_no_shape_or_two_is_refused_naming_its_keys(
+    *, condition: dict[str, Any], message: str
 ) -> None:
-    assert _token_problems(token) == [("tokens.t", message)]
+    assert _condition_problems(condition) == [("conditions.t", message)]
 
 
-def test_a_token_of_no_shape_is_listed_beside_the_other_problems() -> None:
-    document = {"tokens": {"a": {"keyword": "x", "regex": "y"}, "b": {"keyword": 3}}}
+def test_a_condition_of_no_shape_is_listed_beside_the_other_problems() -> None:
+    document = {"conditions": {"a": {"keyword": "x", "regex": "y"}, "b": {"keyword": 3}}}
     assert _problems(document) == [
-        ("tokens.a", "a leaf token has exactly one type-key, got ['keyword', 'regex']"),
-        ("tokens.b.keyword", "Input should be a valid string"),
+        ("conditions.a", "a leaf condition has exactly one type-key, got ['keyword', 'regex']"),
+        ("conditions.b.keyword", "Input should be a valid string"),
     ]
 
 
 @pytest.mark.parametrize(
-    ("token", "key", "message"),
+    ("condition", "key", "message"),
     [
-        ({"keyword": "a", "flags": "i"}, "tokens.t.flags", "Extra inputs are not permitted"),
-        ({"regex": 3}, "tokens.t.regex", "Input should be a valid string"),
-        ({"regex": "x", "flags": True}, "tokens.t.flags", "Input should be a valid string"),
+        ({"keyword": "a", "flags": "i"}, "conditions.t.flags", "Extra inputs are not permitted"),
+        ({"regex": 3}, "conditions.t.regex", "Input should be a valid string"),
+        ({"regex": "x", "flags": True}, "conditions.t.flags", "Input should be a valid string"),
         (
             {"coverage": 1, "min_coverage": 0.5},
-            "tokens.t.coverage",
+            "conditions.t.coverage",
             "Input should be a valid string",
         ),
-        ({"coverage": "title"}, "tokens.t.min_coverage", "Field required"),
+        ({"coverage": "title"}, "conditions.t.min_coverage", "Field required"),
         (
             {"coverage": "title", "min_coverage": "0.6"},
-            "tokens.t.min_coverage",
+            "conditions.t.min_coverage",
             "Input should be a valid number",
         ),
         (
             {"coverage": "title", "min_coverage": 5.0},
-            "tokens.t.min_coverage",
+            "conditions.t.min_coverage",
             "Input should be less than or equal to 1",
         ),
         (
             {"coverage": "title", "min_coverage": -0.1},
-            "tokens.t.min_coverage",
+            "conditions.t.min_coverage",
             "Input should be greater than or equal to 0",
         ),
         (
             {"coverage": "title", "min_coverage": 0.5, "min_similarity": 99},
-            "tokens.t.min_similarity",
+            "conditions.t.min_similarity",
             "Input should be less than or equal to 1",
         ),
         (
             {"attr_between": "codec", "min": 1},
-            "tokens.t.attr_between",
+            "conditions.t.attr_between",
             "Input should be 'size_mib', 'duration_seconds' or 'bitrate_kbps'",
         ),
         (
             {"attr_between": "size_mib", "min": "big"},
-            "tokens.t.min",
+            "conditions.t.min",
             "Input should be a valid number",
         ),
         (
             {"attr_between": "size_mib", "max": float("inf")},
-            "tokens.t.max",
+            "conditions.t.max",
             "Input should be a finite number",
         ),
     ],
 )
 def test_a_wrong_leaf_value_is_refused_by_its_key(
-    *, token: dict[str, Any], key: str, message: str
+    *, condition: dict[str, Any], key: str, message: str
 ) -> None:
-    assert _token_problems(token) == [(key, message)]
+    assert _condition_problems(condition) == [(key, message)]
 
 
 # The refusal of an unknown attribute lists the accepted ones: together, exactly the engine's.
 @pytest.mark.parametrize("attribute", sorted(READERS_BY_ATTR))
 def test_every_attribute_the_engine_reads_is_accepted(attribute: str) -> None:
-    token = {"attr_between": attribute, "max": 1}
-    config = matcher_config_from_document({"tokens": {"t": token}}, file_path=_FILE)
-    assert config.tokens["t"] == AttributeBetweenDefinition(attr=attribute, max_bound=1.0)
+    condition = {"attr_between": attribute, "max": 1}
+    config = matcher_config_from_document({"conditions": {"t": condition}}, file_path=_FILE)
+    assert config.conditions["t"] == AttributeBetweenDefinition(attr=attribute, max_bound=1.0)
 
 
 def test_an_empty_size_range_is_refused() -> None:
-    token = {"attr_between": "size_mib", "min": 600, "max": 30}
-    assert _token_problems(token) == [("tokens.t", "'min' is above 'max', an empty range")]
+    condition = {"attr_between": "size_mib", "min": 600, "max": 30}
+    assert _condition_problems(condition) == [
+        ("conditions.t", "'min' is above 'max', an empty range")
+    ]
 
 
 def test_a_range_of_one_value_is_accepted() -> None:
-    token = {"attr_between": "size_mib", "min": 30, "max": 30}
-    config = matcher_config_from_document({"tokens": {"t": token}}, file_path=_FILE)
-    assert config.tokens["t"] == AttributeBetweenDefinition(
+    condition = {"attr_between": "size_mib", "min": 30, "max": 30}
+    config = matcher_config_from_document({"conditions": {"t": condition}}, file_path=_FILE)
+    assert config.conditions["t"] == AttributeBetweenDefinition(
         attr="size_mib", min_bound=30.0, max_bound=30.0
     )
 
 
 @pytest.mark.parametrize(
-    ("token", "key", "new_key"),
+    ("condition", "key", "new_key"),
     [
         ({"coverage": "title", "min": 0.6}, "min", "min_coverage"),
         ({"coverage": "title", "min_coverage": 0.6, "fuzz": 0.9}, "fuzz", "min_similarity"),
     ],
 )
-def test_a_coverage_tokens_4x_key_is_one_problem_naming_its_new_name(
-    *, token: dict[str, Any], key: str, new_key: str
+def test_a_coverage_conditions_4x_key_is_one_problem_naming_its_new_name(
+    *, condition: dict[str, Any], key: str, new_key: str
 ) -> None:
     message = f"was renamed '{new_key}', rename it in matcher.yml"
-    assert _token_problems(token) == [(f"tokens.t.{key}", message)]
+    assert _condition_problems(condition) == [(f"conditions.t.{key}", message)]
 
 
 @pytest.mark.parametrize(
@@ -275,8 +277,8 @@ def test_a_4x_attribute_is_refused_naming_its_new_name(
     *, old_attribute: str, new_attribute: str
 ) -> None:
     message = f"'{old_attribute}' was renamed '{new_attribute}', rename it in matcher.yml"
-    token = {"attr_between": old_attribute, "min": 1}
-    assert _token_problems(token) == [("tokens.t.attr_between", message)]
+    condition = {"attr_between": old_attribute, "min": 1}
+    assert _condition_problems(condition) == [("conditions.t.attr_between", message)]
 
 
 _SEGMENT_RENAMED = "placeholder '{segment}' was renamed '{letter}', rename it in matcher.yml"
@@ -285,24 +287,24 @@ _SEGMENT_RENAMED = "placeholder '{segment}' was renamed '{letter}', rename it in
 def test_the_4x_segment_placeholder_is_refused_in_a_regex_and_a_fragment() -> None:
     document = {
         "fragments": {"letter_mark": "\\s*{segment}"},
-        "tokens": {"seg": {"regex": "n°{absolute_number}{segment}"}},
+        "conditions": {"seg": {"regex": "n°{absolute_number}{segment}"}},
     }
     assert _problems(document) == [
         ("fragments.letter_mark", _SEGMENT_RENAMED),
-        ("tokens.seg.regex", _SEGMENT_RENAMED),
+        ("conditions.seg.regex", _SEGMENT_RENAMED),
     ]
 
 
 def test_every_problem_across_values_is_listed_once_the_shape_holds() -> None:
     document = {
-        "tokens": {"a": {"keyword": "a"}, "t": {"any": ["a", "ghost"]}},
-        "rules": [_rule(all=[{"token": "a", "min_coverage": 0.5}])],
+        "conditions": {"a": {"keyword": "a"}, "t": {"any": ["a", "ghost"]}},
+        "rules": [_rule(all=[{"condition": "a", "min_coverage": 0.5}])],
         "vetoes": ["t", "t"],
     }
     assert _problems(document) == [
-        ("tokens.t.any[1]", "references the unknown token 'ghost'"),
-        ("rules[0].all[0].min_coverage", "can only override a coverage token"),
-        ("vetoes[1]", "same token as vetoes[0]"),
+        ("conditions.t.any[1]", "references the unknown condition 'ghost'"),
+        ("rules[0].all[0].min_coverage", "can only override a coverage condition"),
+        ("vetoes[1]", "same condition as vetoes[0]"),
     ]
 
 
@@ -311,30 +313,30 @@ def _rule(**keys: object) -> dict[str, object]:
 
 
 def _rule_problems(rule: object) -> list[tuple[str | None, str]]:
-    return _problems({"tokens": {"a": {"keyword": "a"}}, "rules": [rule]})
+    return _problems({"conditions": {"a": {"keyword": "a"}}, "rules": [rule]})
 
 
 @pytest.mark.parametrize("tier", list(DecisionTier))
 def test_every_tier_is_accepted(tier: DecisionTier) -> None:
-    document = {"tokens": {"a": {"keyword": "a"}}, "rules": [_rule(tier=str(tier), any=["a"])]}
+    document = {"conditions": {"a": {"keyword": "a"}}, "rules": [_rule(tier=str(tier), any=["a"])]}
     [rule] = matcher_config_from_document(document, file_path=_FILE).rules
     assert rule.tier is tier
 
 
 @pytest.mark.parametrize("scope", get_args(Scope.__value__))
 def test_every_scope_is_accepted(scope: Scope) -> None:
-    document = {"tokens": {"a": {"keyword": "a"}}, "rules": [_rule(scope=scope, any=["a"])]}
+    document = {"conditions": {"a": {"keyword": "a"}}, "rules": [_rule(scope=scope, any=["a"])]}
     [rule] = matcher_config_from_document(document, file_path=_FILE).rules
     assert rule.scope == scope
 
 
 def test_a_rule_name_beyond_ascii_that_is_no_control_character_is_accepted() -> None:
-    document = {"tokens": {"a": {"keyword": "a"}}, "rules": [_rule(name="\xe9\xa0", any=["a"])]}
+    document = {"conditions": {"a": {"keyword": "a"}}, "rules": [_rule(name="\xe9\xa0", any=["a"])]}
     [rule] = matcher_config_from_document(document, file_path=_FILE).rules
     assert rule.name == "\xe9\xa0"
 
 
-_ONE_EXPRESSION = "exactly one token expression (all/any/not) expected, got {keys}"
+_ONE_EXPRESSION = "exactly one condition expression (all/any/not) expected, got {keys}"
 
 
 @pytest.mark.parametrize(
@@ -378,7 +380,7 @@ def test_a_control_character_in_a_rule_name_is_refused_without_its_value(name: s
 
 def test_every_problem_of_the_rules_is_listed() -> None:
     rules = [_rule(name=3, tier="bogus", any=["a"]), _rule(any=["a"], extra=True), "x"]
-    assert _problems({"tokens": {"a": {"keyword": "a"}}, "rules": rules}) == [
+    assert _problems({"conditions": {"a": {"keyword": "a"}}, "rules": rules}) == [
         ("rules[0].name", "Input should be a valid string"),
         ("rules[0].tier", "Input should be 'catalog', 'notify' or 'download'"),
         ("rules[1].extra", "Extra inputs are not permitted"),
@@ -386,12 +388,12 @@ def test_every_problem_of_the_rules_is_listed() -> None:
     ]
 
 
-def test_a_failing_token_cited_by_two_rules_is_its_definitions_problem_alone() -> None:
+def test_a_failing_condition_cited_by_two_rules_is_its_definitions_problem_alone() -> None:
     document = {
-        "tokens": {"t": {"keyword": 3}},
+        "conditions": {"t": {"keyword": 3}},
         "rules": [_rule(name="one", any=["t"]), _rule(name="two", all=["t"])],
     }
-    assert _problems(document) == [("tokens.t.keyword", "Input should be a valid string")]
+    assert _problems(document) == [("conditions.t.keyword", "Input should be a valid string")]
 
 
 def test_no_message_of_the_rules_prints_the_value_received() -> None:
@@ -402,17 +404,17 @@ def test_no_message_of_the_rules_prints_the_value_received() -> None:
 
 def test_a_rule_gives_its_expression_operands_and_references() -> None:
     title_hit = {"coverage": "title", "min_coverage": 0.6}
-    reference = {"token": "title_hit", "min_coverage": 0.5, "min_similarity": 0.9}
+    reference = {"condition": "title_hit", "min_coverage": 0.5, "min_similarity": 0.9}
     document = {
-        "tokens": {"a": {"keyword": "a"}, "title_hit": title_hit, "not_a": {"not": "a"}},
-        "rules": [_rule(all=["a", reference, {"not": {"any": ["not_a", {"token": "a"}]}}])],
+        "conditions": {"a": {"keyword": "a"}, "title_hit": title_hit, "not_a": {"not": "a"}},
+        "rules": [_rule(all=["a", reference, {"not": {"any": ["not_a", {"condition": "a"}]}}])],
     }
     [rule] = matcher_config_from_document(document, file_path=_FILE).rules
     assert rule.expression == AllDefinition(
         operands=(
             "a",
-            TokenReference(name="title_hit", min_coverage=0.5, min_similarity=0.9),
-            NotDefinition(operand=AnyDefinition(operands=("not_a", TokenReference(name="a")))),
+            ConditionReference(name="title_hit", min_coverage=0.5, min_similarity=0.9),
+            NotDefinition(operand=AnyDefinition(operands=("not_a", ConditionReference(name="a")))),
         )
     )
 
@@ -427,24 +429,24 @@ _AT_LEAST_ONE = "List should have at least 1 item after validation, not 0"
         (_rule(any=[]), "rules[0].any", _AT_LEAST_ONE),
         (_rule(all="a"), "rules[0].all", "Input should be a valid list"),
         (_rule(all=[123]), "rules[0].all[0]", "Input should be a valid string or dictionary"),
-        (_rule(**{"not": {"min_coverage": 0.5}}), "rules[0].not.token", "Field required"),
+        (_rule(**{"not": {"min_coverage": 0.5}}), "rules[0].not.condition", "Field required"),
         (
-            _rule(all=[{"token": "a", "min_coverage": "0.5"}]),
+            _rule(all=[{"condition": "a", "min_coverage": "0.5"}]),
             "rules[0].all[0].min_coverage",
             "Input should be a valid number",
         ),
         (
-            _rule(all=[{"token": "a", "min_similarity": float("nan")}]),
+            _rule(all=[{"condition": "a", "min_similarity": float("nan")}]),
             "rules[0].all[0].min_similarity",
             "Input should be a finite number",
         ),
         (
-            _rule(all=[{"token": "a", "min_coverage": 5.0}]),
+            _rule(all=[{"condition": "a", "min_coverage": 5.0}]),
             "rules[0].all[0].min_coverage",
             "Input should be less than or equal to 1",
         ),
         (
-            _rule(all=[{"token": "a", "weight": 1}]),
+            _rule(all=[{"condition": "a", "weight": 1}]),
             "rules[0].all[0].weight",
             "Extra inputs are not permitted",
         ),
@@ -462,38 +464,38 @@ def test_a_wrong_expression_of_a_rule_is_refused_by_its_key(
 
 
 @pytest.mark.parametrize(
-    ("token", "key", "message"),
+    ("condition", "key", "message"),
     [
-        ({"all": ["a"], "keyword": "a"}, "tokens.t.keyword", "Extra inputs are not permitted"),
-        ({"any": ["a"], "not": "a"}, "tokens.t", _ONE_EXPRESSION.format(keys=["any", "not"])),
-        ({"not": 3}, "tokens.t.not", "Input should be a valid string or dictionary"),
+        ({"all": ["a"], "keyword": "a"}, "conditions.t.keyword", "Extra inputs are not permitted"),
+        ({"any": ["a"], "not": "a"}, "conditions.t", _ONE_EXPRESSION.format(keys=["any", "not"])),
+        ({"not": 3}, "conditions.t.not", "Input should be a valid string or dictionary"),
     ],
 )
-def test_a_wrong_expression_token_is_refused_by_its_key(
-    *, token: dict[str, Any], key: str, message: str
+def test_a_wrong_expression_condition_is_refused_by_its_key(
+    *, condition: dict[str, Any], key: str, message: str
 ) -> None:
-    assert _token_problems(token) == [(key, message)]
+    assert _condition_problems(condition) == [(key, message)]
 
 
 @pytest.mark.parametrize(
     ("old_key", "new_key"), [("min", "min_coverage"), ("fuzz", "min_similarity")]
 )
-def test_a_token_references_4x_key_is_one_problem_naming_its_new_name(
+def test_a_condition_references_4x_key_is_one_problem_naming_its_new_name(
     *, old_key: str, new_key: str
 ) -> None:
-    rule = _rule(all=[{"token": "a", old_key: 0.5}])
+    rule = _rule(all=[{"condition": "a", old_key: 0.5}])
     message = f"was renamed '{new_key}', rename it in matcher.yml"
     assert _rule_problems(rule) == [(f"rules[0].all[0].{old_key}", message)]
 
 
 def test_every_problem_of_the_expressions_is_listed() -> None:
     document = {
-        "tokens": {"a": {"keyword": "a"}, "t": {"any": [3, {"not": []}]}},
-        "rules": [_rule(all=[{"token": "a", "min": 0.5}, {"any": []}])],
+        "conditions": {"a": {"keyword": "a"}, "t": {"any": [3, {"not": []}]}},
+        "rules": [_rule(all=[{"condition": "a", "min": 0.5}, {"any": []}])],
     }
     assert _problems(document) == [
-        ("tokens.t.any[0]", "Input should be a valid string or dictionary"),
-        ("tokens.t.any[1].not", "Input should be a valid string or dictionary"),
+        ("conditions.t.any[0]", "Input should be a valid string or dictionary"),
+        ("conditions.t.any[1].not", "Input should be a valid string or dictionary"),
         ("rules[0].all[0].min", "was renamed 'min_coverage', rename it in matcher.yml"),
         ("rules[0].all[1].any", _AT_LEAST_ONE),
     ]

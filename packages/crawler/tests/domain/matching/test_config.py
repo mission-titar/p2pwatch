@@ -6,13 +6,13 @@ from p2pwatch.domain.matching.config import (
     AllDefinition,
     AnyDefinition,
     AttributeBetweenDefinition,
+    ConditionReference,
     CoverageDefinition,
     KeywordDefinition,
     MatcherConfig,
     NotDefinition,
     RegexDefinition,
     Rule,
-    TokenReference,
 )
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 
@@ -49,12 +49,12 @@ def test_composite_defs_hold_operands() -> None:
     assert NotDefinition(operand="keroro").operand == "keroro"
 
 
-def test_token_reference_overrides_default_to_none() -> None:
-    ref = TokenReference(name="title_hit")
+def test_condition_reference_overrides_default_to_none() -> None:
+    ref = ConditionReference(name="title_hit")
     assert ref.name == "title_hit"
     assert ref.min_coverage is None
     assert ref.min_similarity is None
-    assert TokenReference(name="title_hit", min_coverage=0.4).min_coverage == 0.4
+    assert ConditionReference(name="title_hit", min_coverage=0.4).min_coverage == 0.4
 
 
 def test_rule_holds_name_tier_scope_expression() -> None:
@@ -70,9 +70,9 @@ def test_rule_holds_name_tier_scope_expression() -> None:
     assert isinstance(rule.expression, AnyDefinition)
 
 
-def test_matcher_config_holds_tokens_and_rules() -> None:
+def test_matcher_config_holds_conditions_and_rules() -> None:
     config = MatcherConfig(
-        tokens={"keroro": KeywordDefinition(phrase="keroro")},
+        conditions={"keroro": KeywordDefinition(phrase="keroro")},
         rules=(
             Rule(
                 name="r",
@@ -82,7 +82,7 @@ def test_matcher_config_holds_tokens_and_rules() -> None:
             ),
         ),
     )
-    assert config.tokens["keroro"] == KeywordDefinition(phrase="keroro")
+    assert config.conditions["keroro"] == KeywordDefinition(phrase="keroro")
     assert len(config.rules) == 1
 
 

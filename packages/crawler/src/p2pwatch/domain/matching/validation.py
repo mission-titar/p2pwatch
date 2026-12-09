@@ -10,13 +10,13 @@ from p2pwatch.domain.config_problem import ConfigProblem, key_path
 from p2pwatch.domain.matching.config import (
     AllDefinition,
     AnyDefinition,
+    ConditionDefinition,
+    ConditionReference,
     CoverageDefinition,
     MatcherConfig,
     NotDefinition,
     Operand,
     RegexDefinition,
-    TokenDefinition,
-    TokenReference,
 )
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.matching.interpolation import PLACEHOLDER, TARGET_PLACEHOLDERS, interpolate
@@ -66,7 +66,7 @@ _PROBE_TARGET = TargetSegment(
     title="probe",
 )
 
-type _Citation = tuple[str, str | TokenReference]
+type _Citation = tuple[str, str | ConditionReference]
 type _Edge = tuple[str, str]
 
 
@@ -81,12 +81,12 @@ def cross_value_problems(
     shows: fragments, references, vetoes, overrides, cycles, the depth when no cycle, then the
     regexes, which a fragment problem leaves unchecked since they hold the fragments."""
     problems_of_fragments = fragment_problems(fragments, file_path=file_path)
-    token_citations = {
-        name: tuple(_citations(definition, key=key_path("tokens", name)))
-        for name, definition in config.tokens.items()
+    condition_citations = {
+        name: tuple(_citations(definition, key=key_path("conditions", name)))
+        for name, definition in config.conditions.items()
     }
     citations = (
-        *(citation for cited in token_citations.values() for citation in cited),
+        *(citation for cited in condition_citations.values() for citation in cited),
         *(
             citation
             for index, rule in enumerate(config.rules)
@@ -95,23 +95,23 @@ def cross_value_problems(
     )
     edges = {
         name: [(_name_key(citation), _cited_name(citation)) for citation in cited]
-        for name, cited in token_citations.items()
+        for name, cited in condition_citations.items()
     }
     problems = (
-        *_reference_problems(citations, tokens=config.tokens),
-        *_veto_problems(config.vetoes, tokens=config.tokens),
+        *_reference_problems(citations, conditions=config.conditions),
+        *_veto_problems(config.vetoes, conditions=config.conditions),
         *_graph_problems(edges, max_depth=max_depth),
-        *(() if problems_of_fragments else _regex_problems(config.tokens)),
+        *(() if problems_of_fragments else _regex_problems(config.conditions)),
     )
     return problems_of_fragments + tuple(
         ConfigProblem(file_path=file_path, key=key, message=message) for key, message in problems
     )
 
 
-def _citations(operand: Operand | TokenDefinition, *, key: str) -> Iterator[_Citation]:
-    """Each token name ``operand`` cites, at its key in the file."""
+def _citations(operand: Operand | ConditionDefinition, *, key: str) -> Iterator[_Citation]:
+    """Each condition name ``operand`` cites, at its key in the file."""
     match operand:
-        case str() | TokenReference():
+        case str() | ConditionReference():
             yield key, operand
         case NotDefinition():
             yield from _citations(operand.operand, key=f"{key}.not")
@@ -130,39 +130,41 @@ def _cited_name(citation: _Citation) -> str:
 
 def _name_key(citation: _Citation) -> str:
     key, cited = citation
-    return key if isinstance(cited, str) else f"{key}.token"
+    return key if isinstance(cited, str) else f"{key}.condition"
 
 
 def _reference_problems(
-    citations: Sequence[_Citation], *, tokens: Mapping[str, TokenDefinition]
+    citations: Sequence[_Citation], *, conditions: Mapping[str, ConditionDefinition]
 ) -> Iterator[tuple[str, str]]:
     for citation in citations:
         key, cited = citation
-        definition = tokens.get(_cited_name(citation))
+        definition = conditions.get(_cited_name(citation))
         if definition is None:
-            yield _name_key(citation), _unknown_token(_cited_name(citation))
-        elif isinstance(cited, TokenReference) and not isinstance(definition, CoverageDefinition):
+            yield _name_key(citation), _unknown_condition(_cited_name(citation))
+        elif isinstance(cited, ConditionReference) and not isinstance(
+            definition, CoverageDefinition
+        ):
             overrides = {"min_coverage": cited.min_coverage, "min_similarity": cited.min_similarity}
             for field_name, value in overrides.items():
                 if value is not None:
-                    yield f"{key}.{field_name}", "can only override a coverage token"
+                    yield f"{key}.{field_name}", "can only override a coverage condition"
 
 
 def _veto_problems(
-    vetoes: Sequence[str], *, tokens: Mapping[str, TokenDefinition]
+    vetoes: Sequence[str], *, conditions: Mapping[str, ConditionDefinition]
 ) -> Iterator[tuple[str, str]]:
     first_indexes: dict[str, int] = {}
     for index, name in enumerate(vetoes):
-        if name not in tokens:
-            yield f"vetoes[{index}]", _unknown_token(name)
+        if name not in conditions:
+            yield f"vetoes[{index}]", _unknown_condition(name)
         if (first_index := first_indexes.setdefault(name, index)) != index:
-            yield f"vetoes[{index}]", f"same token as vetoes[{first_index}]"
+            yield f"vetoes[{index}]", f"same condition as vetoes[{first_index}]"
 
 
 def _graph_problems(
     edges: Mapping[str, Sequence[_Edge]], *, max_depth: int
 ) -> Iterator[tuple[str, str]]:
-    """Each citation closing a cycle, else the deepest token past ``max_depth``: the walk keeps
+    """Each citation closing a cycle, else the deepest condition past ``max_depth``: the walk keeps
     its own stack, so a long chain never reaches the interpreter's recursion limit."""
     depths: dict[str, int] = {}
     cycles: list[tuple[str, str]] = []
@@ -190,18 +192,20 @@ def _graph_problems(
     yield from cycles
     deepest = max(depths, key=depths.__getitem__, default=None)
     if not cycles and deepest is not None and depths[deepest] > max_depth:
-        message = f"resolves through {depths[deepest]} levels of tokens, past the bound {max_depth}"
-        yield key_path("tokens", deepest), message
+        message = (
+            f"resolves through {depths[deepest]} levels of conditions, past the bound {max_depth}"
+        )
+        yield key_path("conditions", deepest), message
 
 
-def _unknown_token(name: str) -> str:
-    return f"references the unknown token {name!r}"
+def _unknown_condition(name: str) -> str:
+    return f"references the unknown condition {name!r}"
 
 
-def _regex_problems(tokens: Mapping[str, TokenDefinition]) -> Iterator[tuple[str, str]]:
+def _regex_problems(conditions: Mapping[str, ConditionDefinition]) -> Iterator[tuple[str, str]]:
     """Each placeholder a regex cites that no target fills, else each regex that does not
     compile under ``re`` as the engine's."""
-    for name, definition in tokens.items():
+    for name, definition in conditions.items():
         if not isinstance(definition, RegexDefinition):
             continue
         cited = dict.fromkeys(PLACEHOLDER.findall(definition.pattern))
@@ -210,7 +214,7 @@ def _regex_problems(tokens: Mapping[str, TokenDefinition]) -> Iterator[tuple[str
         ]:
             for placeholder in unknown:
                 yield (
-                    key_path("tokens", name, "regex"),
+                    key_path("conditions", name, "regex"),
                     f"cites the placeholder '{{{placeholder}}}', neither a fragment nor a target "
                     "field",
                 )
@@ -218,7 +222,7 @@ def _regex_problems(tokens: Mapping[str, TokenDefinition]) -> Iterator[tuple[str
         try:
             re.compile(interpolate(definition.pattern, target=_PROBE_TARGET), re.ASCII)
         except re.error as error:
-            yield key_path("tokens", name, "regex"), f"does not compile as a regex: {error}"
+            yield key_path("conditions", name, "regex"), f"does not compile as a regex: {error}"
 
 
 @dataclass(kw_only=True, frozen=True)

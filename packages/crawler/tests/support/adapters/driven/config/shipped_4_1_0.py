@@ -34,10 +34,6 @@ PROBLEMS = (
     (CRAWLER_PATH, "search_poll_budget_seconds", _REMOVED),
     (CRAWLER_PATH, "search_poll_interval_seconds", _REMOVED),
     (CRAWLER_PATH, "backoff", "moved to 'search.backoff', move it in crawler.yml"),
-    (
-        MATCHER_PATH,
-        "tokens.segment_id.regex",
-        "placeholder '{segment}' was renamed '{letter}', rename it in matcher.yml",
-    ),
-    (MATCHER_PATH, "tokens.title_hit.min", "was renamed 'min_coverage', rename it in matcher.yml"),
+    # Refused whole: '{segment}' and 'min' under it show once it is renamed.
+    (MATCHER_PATH, "tokens", "was renamed 'conditions', rename it in matcher.yml"),
 )

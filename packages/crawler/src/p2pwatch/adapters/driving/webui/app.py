@@ -45,6 +45,7 @@ from p2pwatch.adapters.driving.webui.view_models import (
     CatalogEntryViewModel,
     ChannelLineViewModel,
     ClientLineViewModel,
+    ConditionCoverageViewModel,
     DbOptionViewModel,
     DecisionCellViewModel,
     DecisionViewModel,
@@ -70,7 +71,6 @@ from p2pwatch.adapters.driving.webui.view_models import (
     SourceViewModel,
     TargetCoverageViewModel,
     TierFacetViewModel,
-    TokenCoverageViewModel,
     TrackedDownloadViewModel,
 )
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
@@ -1073,18 +1073,20 @@ class WebuiPages:
         # Explanation from the current config
         explanation_target_id: str | None = None
         explanation_rules_fired: tuple[str, ...] = ()
-        explanation_tokens_matched: tuple[str, ...] = ()
-        explanation_coverage_values: tuple[TokenCoverageViewModel, ...] = ()
+        explanation_conditions_matched: tuple[str, ...] = ()
+        explanation_coverage_values: tuple[ConditionCoverageViewModel, ...] = ()
         explanation_vetoes_fired: tuple[str, ...] = ()
         explanation_notes: tuple[str, ...] = ()
 
         if explanation is not None:
             explanation_target_id = explanation.target_id
             explanation_rules_fired = explanation.rules_fired
-            explanation_tokens_matched = explanation.tokens_matched
+            explanation_conditions_matched = explanation.conditions_matched
             explanation_coverage_values = tuple(
-                TokenCoverageViewModel(token_name=token_name, value_display=f"{coverage:.2f}")
-                for token_name, coverage in explanation.coverage_values
+                ConditionCoverageViewModel(
+                    condition_name=condition_name, value_display=f"{coverage:.2f}"
+                )
+                for condition_name, coverage in explanation.coverage_values
             )
             explanation_vetoes_fired = explanation.vetoes_fired
             explanation_notes = ("Evaluated against the current configuration",)
@@ -1109,7 +1111,7 @@ class WebuiPages:
             ed2k_link=ed2k_link,
             explanation_target_id=explanation_target_id,
             explanation_rules_fired=explanation_rules_fired,
-            explanation_tokens_matched=explanation_tokens_matched,
+            explanation_conditions_matched=explanation_conditions_matched,
             explanation_coverage_values=explanation_coverage_values,
             explanation_vetoes_fired=explanation_vetoes_fired,
             explanation_notes=explanation_notes,

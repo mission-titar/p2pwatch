@@ -26,12 +26,12 @@ def test_explanation_is_frozen_and_holds_fields() -> None:
     explanation = Explanation(
         target_id=TargetId("062A"),
         rules_fired=("id_segment_exact", "keroro_large"),
-        tokens_matched=("is_video", "keroro", "segment_id"),
+        conditions_matched=("is_video", "keroro", "segment_id"),
         coverage_values=(("title_hit", 1.0),),
     )
     assert explanation.target_id == "062A"
     assert explanation.rules_fired == ("id_segment_exact", "keroro_large")
-    assert explanation.tokens_matched == ("is_video", "keroro", "segment_id")
+    assert explanation.conditions_matched == ("is_video", "keroro", "segment_id")
     assert explanation.coverage_values == (("title_hit", 1.0),)
     assert explanation.vetoes_fired == ()
     with pytest.raises(dataclasses.FrozenInstanceError):
@@ -42,7 +42,7 @@ def test_match_decision_is_frozen_and_holds_persisted_columns_plus_explanation()
     explanation = Explanation(
         target_id=TargetId("062A"),
         rules_fired=("id_segment_exact",),
-        tokens_matched=("keroro",),
+        conditions_matched=("keroro",),
         coverage_values=(),
     )
     decision = MatchDecision(
@@ -71,7 +71,7 @@ _TARGET_62A = TargetSegment(
 
 # Minimal config with two rules of distinct index to exercise "1st true" and "loop".
 _TWO_RULE_RAW: dict[str, object] = {
-    "tokens": {
+    "conditions": {
         "is_video": {"regex": r"\.(avi|mkv)$"},
         "seg": {"regex": r"n[°o]?\s*0*{absolute_number}\s*{letter}"},
         "keroro": {"keyword": "keroro"},
@@ -206,7 +206,7 @@ def test_evaluate_tiebreak_same_tier_lowest_target_id_wins() -> None:
 # Two download rules; the target with the LARGER target_id matches the rule with the
 # SMALLER index. If only target_id broke ties, the wrong target would win; index must prevail.
 _INDEX_TIEBREAK_RAW: dict[str, object] = {
-    "tokens": {
+    "conditions": {
         "is_video": {"regex": r"\.(avi|mkv)$"},
         "seg": {"regex": r"n[°o]?\s*0*{absolute_number}\s*{letter}"},
         "title_hit": {"coverage": "title", "min_coverage": 0.6},
@@ -222,7 +222,7 @@ _INDEX_TIEBREAK_RAW: dict[str, object] = {
             "name": "by_title",
             "tier": "download",
             "scope": "unattributed",
-            "all": ["is_video", {"token": "title_hit", "min_coverage": 0.6}],
+            "all": ["is_video", {"condition": "title_hit", "min_coverage": 0.6}],
         },
     ],
 }
@@ -271,7 +271,7 @@ def test_evaluate_accepts_filename_at_or_below_max_length() -> None:
 
 def test_engine_resolves_each_target_once_at_construction() -> None:
     # A pattern no target fills, which validation would refuse, fails each target's resolution.
-    config = MatcherConfig(tokens={"unfilled": RegexDefinition(pattern="{bogus}")})
+    config = MatcherConfig(conditions={"unfilled": RegexDefinition(pattern="{bogus}")})
     with pytest.raises(InterpolationError, match="bogus"):
         MatchingEngine(config, targets=(_TARGET_62A,), max_filename_length=_MAX_FILENAME_LENGTH)
     engine = MatchingEngine(config, targets=(), max_filename_length=_MAX_FILENAME_LENGTH)
@@ -285,10 +285,10 @@ def test_evaluate_explanation_lists_coverage_value_even_below_threshold() -> Non
     assert len(decisions) == 1
     coverage_names = [name for name, _ in decisions[0].explanation.coverage_values]
     assert "title_hit" in coverage_names
-    assert "title_hit" not in decisions[0].explanation.tokens_matched
+    assert "title_hit" not in decisions[0].explanation.conditions_matched
 
 
-def test_explanation_on_real_62a_lists_fired_rules_tokens_and_coverage() -> None:
+def test_explanation_on_real_62a_lists_fired_rules_conditions_and_coverage() -> None:
     decisions = _canonical_engine().evaluate_file((FileCandidate(filename=_REAL_62A_FILENAME),))
     assert len(decisions) == 1
     explanation = decisions[0].explanation
@@ -303,16 +303,16 @@ def test_explanation_on_real_62a_lists_fired_rules_tokens_and_coverage() -> None
         "title_review",
         "keroro_large",
     )
-    assert "title_hit" in explanation.tokens_matched
-    assert "keroro" in explanation.tokens_matched
-    assert "segment_id" in explanation.tokens_matched
-    assert explanation.tokens_matched == tuple(sorted(explanation.tokens_matched))
+    assert "title_hit" in explanation.conditions_matched
+    assert "keroro" in explanation.conditions_matched
+    assert "segment_id" in explanation.conditions_matched
+    assert explanation.conditions_matched == tuple(sorted(explanation.conditions_matched))
     assert explanation.coverage_values == (("title_hit", 1.0),)
 
 
-def test_explanation_single_rule_fired_and_no_coverage_token() -> None:
+def test_explanation_single_rule_fired_and_no_coverage_condition() -> None:
     raw: dict[str, object] = {
-        "tokens": {
+        "conditions": {
             "is_video": {"regex": r"\.(avi|mkv)$"},
             "seg": {"regex": r"n[°o]?\s*0*{absolute_number}\s*{letter}"},
         },
@@ -334,7 +334,7 @@ def test_explanation_single_rule_fired_and_no_coverage_token() -> None:
     assert len(decisions) == 1
     assert decisions[0].explanation.rules_fired == ("only",)
     assert decisions[0].explanation.coverage_values == ()
-    assert decisions[0].explanation.tokens_matched == ("is_video", "seg")
+    assert decisions[0].explanation.conditions_matched == ("is_video", "seg")
 
 
 # --- Multi-target fan-out (spec §3/§4/§11) ------------------------------------------------
@@ -493,7 +493,7 @@ def test_evaluate_all_of_no_name_is_a_discard() -> None:
 
 # --- The rule's scope drives the fan-out, whatever the rule is called ---
 _SCOPE_RAW: dict[str, object] = {
-    "tokens": {
+    "conditions": {
         "is_video": {"regex": r"\.(avi|mkv)$"},
         "lettered": {"regex": r"n°0*{absolute_number}{letter}"},
         "bare": {"regex": r"\b0*{absolute_number}\b"},
@@ -541,7 +541,7 @@ def test_unattributed_scope_yields_a_single_winner() -> None:
 
 # --- Vetoes: one name is enough to exclude a target for the whole file ---
 _VETO_RAW: dict[str, object] = {
-    "tokens": {
+    "conditions": {
         "keroro": {"keyword": "keroro"},
         "foreign": {"regex": r"\bITA\b"},
         "marked": {"regex": r"n°\d"},

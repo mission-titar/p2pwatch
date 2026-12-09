@@ -1,1 +1,1 @@
-"""Config adapters: reading the YAML files (tokens/rules, targets)."""
+"""Config adapters: reading the YAML files (conditions/rules, targets)."""

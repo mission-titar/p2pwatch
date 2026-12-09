@@ -384,21 +384,22 @@ flowchart LR
   dec -->|None| a4["discard"]
 ```
 
-- **Deux natures de tokens** : les *identifiants d'épisode* (spécifiques à une cible : numéro de
+- **Deux natures de conditions** : les *identifiants d'épisode* (spécifiques à une cible : numéro de
   segment, couverture du titre) face aux *marqueurs de source* (agnostiques : `teletoon`, `idf1`,
   `vf`). Un marqueur seul n'identifie aucun épisode, donc il ne fait que **rehausser** une
   identification faible (`notify -> download`), il n'en porte jamais une à lui seul.
-- **Vetos : ce que le fichier n'est pas.** La section `vetoes:` liste des tokens évalués sur **tous**
-  les noms connus d'un fichier : un seul nom qui déclenche un veto exclut la cible pour tout le
-  fichier, à tous les tiers. `foreign_lang` (version étrangère, écritures chinoise, japonaise ou
+- **Vetos : ce que le fichier n'est pas.** La section `vetoes:` liste des conditions évaluées sur
+  **tous** les noms connus d'un fichier : un seul nom qui déclenche un veto exclut la cible pour tout
+  le fichier, à tous les tiers. `foreign_lang` (version étrangère, écritures chinoise, japonaise ou
   coréenne) et `not_episode` (film, générique, extrait) excluent toutes les cibles ; `other_episode`
   (un numéro d'épisode explicite de 1 à 3 chiffres, comme `N°065A`, `#065`, `ep 65` ou `S02E14`, qui
   n'est pas celui de la cible) n'exclut que les autres épisodes. Le nom de la série n'annonce pas de
   numéro : `Titar 2008` ou `keroro 1080p` n'excluent rien. Les règles restent positives : elles
   disent ce que le fichier **est**.
 - **Fragments** : `fragments:` nomme des morceaux de regex bruts (le repère d'un numéro d'épisode,
-  la garde contre les dates), substitués en `{nom}` dans les tokens `regex` au chargement. Un fragment
-  ne peut ni porter le nom d'un champ de cible (`absolute_number`, `title`…) ni en citer un autre.
+  la garde contre les dates), substitués en `{nom}` dans les conditions `regex` au chargement. Un
+  fragment ne peut ni porter le nom d'un champ de cible (`absolute_number`, `title`…) ni en citer un
+  autre.
 - **Portée des règles** : chaque règle déclare un `scope` obligatoire. `segment` désigne un segment
   (un titre, un numéro lettré), `episode` désigne l'épisode entier (un numéro nu, donc chacun de ses
   segments), `unattributed` ne désigne rien. Un `matcher.yml` sans `scope` est refusé au démarrage.
@@ -879,7 +880,7 @@ envoie son événement par le dispatcher et garde les ouvertes : en ouvrir une d
 finir une qui ne l'est pas, ne fait rien. Une alerte (`HealthAlert`) est sa propre clé, une valeur
 faite des champs de ses deux événements, qui ne portent que ce qui nomme son sujet et les
 constantes du run : deux alertes ne sont égales que pour le même sujet. Ses deux événements se
-nomment d'après leur sujet et leur condition (`ClientUnreachableAlert`) ou d'après leur seule règle
+nomment d'après leur sujet et leur règle (`ClientUnreachableAlert`) ou d'après leur seule règle
 (`DiskSpaceLowAlert`, `SendsFailedAlert`), celui de la fin suffixé `Ended`. Chaque
 règle d'une dépendance porte la sienne, que le type exige : mypy refuse une règle sans alerte comme une
 alerte sans fin. `NodeHealth` publie les ouvertes, chacune avec l'instant de son ouverture, dans

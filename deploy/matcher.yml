@@ -5,7 +5,7 @@
 #
 # vetoes say what a file is NOT (evaluated on every name of the file), rules say what it IS.
 
-# Raw regex text, substituted as {name} into regex tokens at load time.
+# Raw regex text, substituted as {name} into regex conditions at load time.
 fragments:
   # What announces an episode number: N°62, #062, ep 62, épisode 62. Not "titar"/"keroro":
   # "Titar 2008" or "keroro 1080p" would veto a real VF file for every target.
@@ -13,7 +13,7 @@ fragments:
   # Not a date: no month name and no d/m numeric form right after the number.
   not_a_date: "(?!\\s*(?:janv?(?:ier)?|fevr?(?:ier)?|mars|avr(?:il)?|mai|juin|juil(?:let)?|aout|sep(?:t(?:embre)?)?|oct(?:obre)?|nov(?:embre)?|dec(?:embre)?)\\b)(?!\\s*[/.\\-]\\s*\\d)"
 
-tokens:
+conditions:
   keroro:        { keyword: keroro }
   titar:         { keyword: titar }
   keroro_titar:  { any: [keroro, titar] }

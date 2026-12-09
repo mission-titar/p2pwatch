@@ -385,10 +385,10 @@ class FileSharingPeriodViewModel:
 
 
 @dataclass(kw_only=True, frozen=True)
-class TokenCoverageViewModel:
-    """One coverage token of an explanation and its best value over the file's names."""
+class ConditionCoverageViewModel:
+    """One coverage condition of an explanation and its best value over the file's names."""
 
-    token_name: str
+    condition_name: str
     value_display: str  # two decimals, on the scale of the policy's min_coverage
 
 
@@ -413,7 +413,7 @@ class FileHistoryViewModel:
     # Explanation fields (None if no explanation available)
     explanation_target_id: str | None
     explanation_rules_fired: tuple[str, ...]
-    explanation_tokens_matched: tuple[str, ...]
-    explanation_coverage_values: tuple[TokenCoverageViewModel, ...]
+    explanation_conditions_matched: tuple[str, ...]
+    explanation_coverage_values: tuple[ConditionCoverageViewModel, ...]
     explanation_vetoes_fired: tuple[str, ...]
     explanation_notes: tuple[str, ...]  # 0 or 1 element: the text note itself
