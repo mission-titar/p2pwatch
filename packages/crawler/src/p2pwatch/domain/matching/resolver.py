@@ -2,7 +2,7 @@
 
 PURE domain. From a VALIDATED :class:`MatcherConfig` (DAG, depth and regexes checked by
 ``validation.cross_value_problems``) and a :class:`TargetSegment`, builds the :class:`Matcher`
-tree of each named token and each rule. Regexes are interpolated and compiled PER TARGET;
+tree of each named condition and each rule. Regexes are interpolated and compiled PER TARGET;
 coverages bound to ``target.title`` (with overrides at point of use); keyword/attr_between
 are static.
 """
@@ -21,6 +21,8 @@ from p2pwatch.domain.matching.config import (
     AllDefinition,
     AnyDefinition,
     AttributeBetweenDefinition,
+    ConditionDefinition,
+    ConditionReference,
     CoverageDefinition,
     KeywordDefinition,
     MatcherConfig,
@@ -28,8 +30,6 @@ from p2pwatch.domain.matching.config import (
     Operand,
     RegexDefinition,
     Rule,
-    TokenDefinition,
-    TokenReference,
 )
 from p2pwatch.domain.matching.interpolation import interpolate
 from p2pwatch.domain.matching.matchers import (
@@ -46,10 +46,10 @@ _TITLE_KEYWORD = "title"
 
 @dataclass(kw_only=True, frozen=True)
 class ResolvedTarget:
-    """Matcher trees built for a target: named tokens + rules, by name."""
+    """Matcher trees built for a target: named conditions + rules, by name."""
 
     target: TargetSegment
-    matcher_by_token_name: Mapping[str, Matcher]
+    matcher_by_condition_name: Mapping[str, Matcher]
     matcher_by_rule_name: Mapping[str, Matcher]
 
 
@@ -59,7 +59,7 @@ class MatcherResolver:
     def __init__(self, config: MatcherConfig) -> None:
         self.config = config
 
-    def resolve_token(
+    def resolve_condition(
         self,
         name: str,
         *,
@@ -67,26 +67,28 @@ class MatcherResolver:
         min_coverage_override: float | None = None,
         min_similarity_override: float | None = None,
     ) -> Matcher:
-        """Builds the matcher of token ``name`` for ``target`` (coverage overrides)."""
+        """Builds the matcher of condition ``name`` for ``target`` (coverage overrides)."""
         return self._build_definition(
-            self.config.tokens[name],
+            self.config.conditions[name],
             target=target,
             min_coverage_override=min_coverage_override,
             min_similarity_override=min_similarity_override,
         )
 
     def resolve_rule(self, rule: Rule, *, target: TargetSegment) -> Matcher:
-        """Builds the matcher of a rule's token expression for ``target``."""
+        """Builds the matcher of a rule's condition expression for ``target``."""
         return self._build_definition(
             rule.expression, target=target, min_coverage_override=None, min_similarity_override=None
         )
 
     def resolve_target(self, target: TargetSegment) -> ResolvedTarget:
-        """Builds all the trees (tokens + rules) for ``target``."""
-        tokens = {name: self.resolve_token(name, target=target) for name in self.config.tokens}
+        """Builds all the trees (conditions + rules) for ``target``."""
+        conditions = {
+            name: self.resolve_condition(name, target=target) for name in self.config.conditions
+        }
         rules = {rule.name: self.resolve_rule(rule, target=target) for rule in self.config.rules}
         return ResolvedTarget(
-            target=target, matcher_by_token_name=tokens, matcher_by_rule_name=rules
+            target=target, matcher_by_condition_name=conditions, matcher_by_rule_name=rules
         )
 
     def _build_operand(
@@ -96,9 +98,9 @@ class MatcherResolver:
         target: TargetSegment,
     ) -> Matcher:
         if isinstance(operand, str):
-            return self.resolve_token(operand, target=target)
-        if isinstance(operand, TokenReference):
-            return self.resolve_token(
+            return self.resolve_condition(operand, target=target)
+        if isinstance(operand, ConditionReference):
+            return self.resolve_condition(
                 operand.name,
                 target=target,
                 min_coverage_override=operand.min_coverage,
@@ -110,13 +112,13 @@ class MatcherResolver:
 
     def _build_definition(
         self,
-        token_definition: TokenDefinition,
+        condition_definition: ConditionDefinition,
         *,
         target: TargetSegment,
         min_coverage_override: float | None,
         min_similarity_override: float | None,
     ) -> Matcher:
-        match token_definition:
+        match condition_definition:
             case KeywordDefinition(phrase=phrase):
                 return KeywordMatcher(phrase)
             case RegexDefinition(pattern=pattern, flags=flags):
@@ -145,4 +147,4 @@ class MatcherResolver:
             case NotDefinition(operand=operand):
                 return NotMatcher(self._build_operand(operand, target=target))
             case _:  # pragma: no cover - exhaustive (mypy proves it via assert_never)
-                assert_never(token_definition)
+                assert_never(condition_definition)

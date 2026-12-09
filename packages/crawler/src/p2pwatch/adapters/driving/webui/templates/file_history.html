@@ -46,16 +46,16 @@
     <li>{{ rule }}</li>
     {% endfor %}
   </ul>
-  <p>Matched tokens:</p>
+  <p>Matched conditions:</p>
   <ul>
-    {% for token in file.explanation_tokens_matched %}
-    <li>{{ token }}</li>
+    {% for condition in file.explanation_conditions_matched %}
+    <li>{{ condition }}</li>
     {% endfor %}
   </ul>
   <p>Coverage values:</p>
   <ul>
-    {% for token in file.explanation_coverage_values %}
-    <li>{{ token.token_name }}: {{ token.value_display }}</li>
+    {% for condition in file.explanation_coverage_values %}
+    <li>{{ condition.condition_name }}: {{ condition.value_display }}</li>
     {% endfor %}
   </ul>
   <p>Vetoes fired:</p>

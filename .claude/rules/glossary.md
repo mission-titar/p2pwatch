@@ -46,9 +46,9 @@ never called. A threshold, a text or a procedure is no meaning: the code and the
 | `source history` | `SourceHistory`, a source as its page shows it: a page of the source under each of its names, its sharing periods over every file, their files' best filenames | `source detail` |
 | `source name history` | `SourceNameHistory`, a `source_name` as its page shows it: a page of the sources under it, its sharing periods without a user hash, their files' best filenames | `name detail` |
 | `search text` | `search_text`, the text a listed name must contain, or a listed source's hash prefix | `query`, which is SQL's |
-| `token` | a named matcher of the policy (`tokens:`) | a word of a text |
+| `condition` | a named matcher of the policy (`conditions:`) | a word of a text |
 | `word` | a piece of normalized text | `token` |
-| `token expression` | `TokenExpression`, an `all`, `any` or `not` over tokens: a rule's body, a composite token or an inline operand | `condition` |
+| `condition expression` | `ConditionExpression`, an `all`, `any` or `not` over conditions: a rule's body, a composite condition or an inline operand | a bare `expression`, a regular expression's |
 | `reevaluation` | evaluating every file of the catalog again under the current policy, a pass of `CatalogReevaluator` at each start, which `ReevaluationReported` reports | `backfill` |
 | `tracked` | a download with a row in `downloads`, whatever its state: `TrackedDownload` | `downloaded`, `active` |
 | `download status` | `DownloadStatus`, a download as its client lists it: its bytes, its `completed` signal, its `WaitingReason` or `FailureReason` | a tracked download, which is ours |
@@ -75,7 +75,7 @@ never called. A threshold, a text or a procedure is no meaning: the code and the
 | `detected` | what a rule saw or not at one check, the boolean `NodeHealth.record` takes; a rule counts them in a row | `failure`, `success`, `outcome`, `problem` |
 | `external dependency` | `ExternalDependency`, something the node depends on and does not control, its health judged by its rules: the aMule client, one of its channels, its download disk, a notification service | `component`, `unit`, `service` |
 | `outage` | something failing outside the program, such as aMule not answering or Kad off its network: a rule of an external dependency failing tells it | a bug, which is our code's |
-| `health alert` | `HealthAlert`, an alert and its end, two events named after their subject and condition (`ClientUnreachableAlert`) or after their rule alone (`DiskSpaceLowAlert`, `SendsFailedAlert`), the end's with `Ended`, opened and ended through the node's health; its own key, a value built from its events' fields, which carry only what names its subject and the run's constants | a notification, which an alert's event becomes |
+| `health alert` | `HealthAlert`, an alert and its end, two events named after their subject and rule (`ClientUnreachableAlert`) or after their rule alone (`DiskSpaceLowAlert`, `SendsFailedAlert`), the end's with `Ended`, opened and ended through the node's health; its own key, a value built from its events' fields, which carry only what names its subject and the run's constants | a notification, which an alert's event becomes |
 | `open alert` | `OpenAlert`, an alert opened and not yet ended, with the wall-clock instant it opened, as the node's health keeps it for the Node page and `/health` | an `active` or `firing` alert |
 | `detail` | `RelayedLogLine.detail`, the fixed second line of an alert's opening or of the start's (`CrawlerStarted`): what the outage costs, where its cause may lie, or that the alerts open before the start are to be read as ended | a cause computed, which the other alerts and the log tell |
 | `health transition` | `HealthTransition`, a change of one dependency's state under one rule, such as the aMule client going from healthy to failing, carrying that rule's alert | `event`, the observability's |

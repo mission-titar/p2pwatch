@@ -28,7 +28,7 @@ def test_only_weak_tiers_is_partial() -> None:
 
 def test_only_catalog_tier_is_none() -> None:
     """Catalog-tier decisions are the ``keroro_large`` catch-all: any unidentified keroro file
-    with no numeric token resolves to the smallest target_id (``001A``) via the engine
+    with no numeric word resolves to the smallest target_id (``001A``) via the engine
     tie-break. They must NOT count as coverage of an episode, so a target whose only decisions
     are catalog-tier reads none/0 (mirrors the ``/files`` "unidentified" mask)."""
     status = coverage_of(TargetId("062A"), tiers=[DecisionTier.CATALOG, DecisionTier.CATALOG])

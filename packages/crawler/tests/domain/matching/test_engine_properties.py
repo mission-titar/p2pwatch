@@ -12,7 +12,7 @@ _MATCHER_FILE = PurePath("matcher.yml")
 _SEED = 20260610
 
 _CANONICAL_RAW: dict[str, object] = {
-    "tokens": {
+    "conditions": {
         "keroro": {"keyword": "keroro"},
         "titar": {"keyword": "titar"},
         "keroro_titar": {"any": ["keroro", "titar"]},
@@ -39,13 +39,13 @@ _CANONICAL_RAW: dict[str, object] = {
             "name": "teletoon_titre",
             "tier": "download",
             "scope": "segment",
-            "all": ["teletoon", {"token": "title_hit", "min_coverage": 0.6}],
+            "all": ["teletoon", {"condition": "title_hit", "min_coverage": 0.6}],
         },
         {
             "name": "numero_titre",
             "tier": "notify",
             "scope": "segment",
-            "all": ["segment_id", {"token": "title_hit", "min_coverage": 0.5}],
+            "all": ["segment_id", {"condition": "title_hit", "min_coverage": 0.5}],
         },
         {
             "name": "keroro_large",
@@ -125,7 +125,7 @@ def test_property_higher_priority_rule_never_lowers_tier() -> None:
     # P2: prepending a higher-priority rule never lowers the strongest resulting tier (§16).
     config_base = matcher_config_from_document(_CANONICAL_RAW, file_path=_MATCHER_FILE)
     raw_boosted = {
-        "tokens": dict(_CANONICAL_RAW["tokens"]),  # type: ignore[call-overload]
+        "conditions": dict(_CANONICAL_RAW["conditions"]),  # type: ignore[call-overload]
         "vetoes": _CANONICAL_RAW["vetoes"],
         "rules": [
             {

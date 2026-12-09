@@ -85,7 +85,7 @@ def test_corpus_has_a_multi_decision_fan_out_case() -> None:
     assert any("decisions" in c and len(c["decisions"]) > 1 for c in _CASES)
 
 
-# --- is_archive token contract (shipped policy) ------------------------------------
+# --- is_archive condition contract (shipped policy) ------------------------------------
 # The catalogue's media gate keeps is_video OR is_archive. is_archive is meant for the
 # GENERIC archives that may ship an episode inside them; comic-book containers (.cbz/.cbr,
 # technically ZIP/RAR) are deliberately NOT archives so mangas never enter the catalogue.
@@ -93,9 +93,11 @@ def test_corpus_has_a_multi_decision_fan_out_case() -> None:
 
 def _is_archive_matcher() -> RegexMatcher:
     config = read_matcher_config(_MATCHER)
-    token = config.tokens["is_archive"]
-    assert isinstance(token, RegexDefinition)  # the shipped is_archive is a plain regex token
-    return RegexMatcher(token.pattern, flags=token.flags)
+    condition = config.conditions["is_archive"]
+    assert isinstance(
+        condition, RegexDefinition
+    )  # the shipped is_archive is a plain regex condition
+    return RegexMatcher(condition.pattern, flags=condition.flags)
 
 
 @pytest.mark.parametrize("filename", ["x.zip", "x.7z", "x.rar", "x.r01", "x.z01", "x.part1.rar"])
@@ -132,7 +134,7 @@ def test_prod_policy_has_exactly_one_catalog_tier_rule_named_keroro_large() -> N
     assert catalog_rules[0].name == "keroro_large"
 
 
-# --- episode_number token contract (shipped policy) --------------------------------------
+# --- episode_number condition contract (shipped policy) --------------------------------------
 # episode_number is the target-agnostic bare-number arm (Approach 1): a 2-3 digit run bordered by
 # non-alphanumerics on BOTH sides, minus dates (month names, numeric d/m) and hex-bordered
 # digits. keroro_large requires { not: episode_number }, so an out-of-range bare number that
@@ -142,9 +144,9 @@ def test_prod_policy_has_exactly_one_catalog_tier_rule_named_keroro_large() -> N
 
 def _episode_number_matcher() -> RegexMatcher:
     config = read_matcher_config(_MATCHER)
-    token = config.tokens["episode_number"]
-    assert isinstance(token, RegexDefinition)
-    return RegexMatcher(token.pattern, flags=token.flags)
+    condition = config.conditions["episode_number"]
+    assert isinstance(condition, RegexDefinition)
+    return RegexMatcher(condition.pattern, flags=condition.flags)
 
 
 @pytest.mark.parametrize("filename", ["[Keroro].104.avi", "Keroro 155 rediffusion.mkv"])
@@ -170,11 +172,11 @@ def test_episode_number_ignores_non_episode_numbers(filename: str) -> None:
 # --- vetoes contract (shipped policy, spec 2026-10-04-matcher-file-vetoes §3) ---------------
 
 
-def _shipped_token(name: str) -> RegexMatcher:
+def _shipped_condition(name: str) -> RegexMatcher:
     config = read_matcher_config(_MATCHER)
-    token = config.tokens[name]
-    assert isinstance(token, RegexDefinition)
-    return RegexMatcher(token.pattern, flags=token.flags)
+    condition = config.conditions[name]
+    assert isinstance(condition, RegexDefinition)
+    return RegexMatcher(condition.pattern, flags=condition.flags)
 
 
 @pytest.mark.parametrize(
@@ -187,7 +189,7 @@ def _shipped_token(name: str) -> RegexMatcher:
     ],
 )
 def test_foreign_lang_catches_east_asian_scripts_after_fold(filename: str) -> None:
-    assert _shipped_token("foreign_lang").matches(FileCandidate(filename=filename)) is True
+    assert _shipped_condition("foreign_lang").matches(FileCandidate(filename=filename)) is True
 
 
 @pytest.mark.parametrize(
@@ -201,7 +203,7 @@ def test_foreign_lang_catches_east_asian_scripts_after_fold(filename: str) -> No
     ],
 )
 def test_explicit_id_reads_a_marked_episode_number(filename: str) -> None:
-    assert _shipped_token("explicit_id").matches(FileCandidate(filename=filename)) is True
+    assert _shipped_condition("explicit_id").matches(FileCandidate(filename=filename)) is True
 
 
 @pytest.mark.parametrize(
@@ -217,7 +219,7 @@ def test_explicit_id_reads_a_marked_episode_number(filename: str) -> None:
     ],
 )
 def test_explicit_id_ignores_unmarked_numbers_and_nxnn(filename: str) -> None:
-    assert _shipped_token("explicit_id").matches(FileCandidate(filename=filename)) is False
+    assert _shipped_condition("explicit_id").matches(FileCandidate(filename=filename)) is False
 
 
 @pytest.mark.parametrize(

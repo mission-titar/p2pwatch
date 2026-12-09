@@ -38,9 +38,9 @@ def test_fold_preserves_punctuation_and_digits(*, raw: str, expected: str) -> No
     assert fold(raw) == expected
 
 
-def test_tokenize_splits_normalized_string() -> None:
+def test_split_words_splits_normalized_string() -> None:
     assert split_words("N°062A « Les demoiselles »") == ["n", "062a", "les", "demoiselles"]
 
 
-def test_tokenize_empty_string_yields_no_tokens() -> None:
+def test_split_words_of_an_empty_string_yields_no_words() -> None:
     assert split_words("   ") == []

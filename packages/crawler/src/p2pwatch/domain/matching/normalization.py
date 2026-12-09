@@ -12,7 +12,7 @@ _LIGATURES = {"œ": "oe", "æ": "ae"}
 def fold(text: str) -> str:
     """NFKD -> strip combining diacritics -> casefold -> ligatures; punctuation and digits KEPT.
 
-    Used by ``regex`` tokens (so ``teletoon``/``fevrier`` match without accent classes, and
+    Used by ``regex`` conditions (so ``teletoon``/``fevrier`` match without accent classes, and
     ``°`` stays for ``n°062a``), and first step of :func:`normalize` (cf. spec §8.1).
     """
     decomposed = unicodedata.normalize("NFKD", text)

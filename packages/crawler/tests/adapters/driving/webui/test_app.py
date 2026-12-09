@@ -628,7 +628,7 @@ async def test_file_page_shows_the_explanation_its_use_case_gives() -> None:
     explanation = Explanation(
         target_id=TargetId("072B"),
         rules_fired=("title_review",),
-        tokens_matched=("ita", "keroro", "title_hit"),
+        conditions_matched=("ita", "keroro", "title_hit"),
         coverage_values=(("title_hit", 2 / 3),),
         vetoes_fired=("ita",),
     )
@@ -636,7 +636,7 @@ async def test_file_page_shows_the_explanation_its_use_case_gives() -> None:
     assert (
         "<p>Evaluated against the current configuration</p><p>Target: 072B</p>"
         "<p>Rules fired:</p><ul><li>title_review</li></ul>"
-        "<p>Matched tokens:</p><ul><li>ita</li><li>keroro</li><li>title_hit</li></ul>"
+        "<p>Matched conditions:</p><ul><li>ita</li><li>keroro</li><li>title_hit</li></ul>"
         "<p>Coverage values:</p><ul><li>title_hit: 0.67</li></ul>"
         "<p>Vetoes fired:</p><ul><li>ita</li></ul>"
     ) in page

@@ -22,17 +22,17 @@ from p2pwatch.domain.matching.resolver import MatcherResolver, ResolvedTarget
 
 @dataclass(kw_only=True, frozen=True)
 class Explanation:
-    """Why this decision (cf. spec §8.5): fired rules, tokens and vetoes, coverage values.
+    """Why this decision (cf. spec §8.5): fired rules, conditions and vetoes, coverage values.
 
-    Concerns ONE target, over the candidates given: a rule, token or veto is listed when true
-    on at least one candidate. ``rules_fired`` in config order; ``tokens_matched`` and
-    ``vetoes_fired`` sorted; ``coverage_values`` holds EVERY coverage token with its best
+    Concerns ONE target, over the candidates given: a rule, condition or veto is listed when true
+    on at least one candidate. ``rules_fired`` in config order; ``conditions_matched`` and
+    ``vetoes_fired`` sorted; ``coverage_values`` holds EVERY coverage condition with its best
     value, sorted by name.
     """
 
     target_id: TargetId
     rules_fired: tuple[str, ...]
-    tokens_matched: tuple[str, ...]
+    conditions_matched: tuple[str, ...]
     coverage_values: tuple[tuple[str, float], ...]
     vetoes_fired: tuple[str, ...] = ()
 
@@ -116,7 +116,7 @@ def _explain(
     candidates: Sequence[FileCandidate],
 ) -> Explanation:
     """Builds the explanation of ``resolved`` over ``candidates`` (cf. :class:`Explanation`)."""
-    matcher_by_token_name = resolved.matcher_by_token_name
+    matcher_by_condition_name = resolved.matcher_by_condition_name
     return Explanation(
         target_id=resolved.target.target_id,
         rules_fired=tuple(
@@ -124,26 +124,26 @@ def _explain(
             for rule in config.rules
             if _fired(resolved.matcher_by_rule_name[rule.name], candidates=candidates)
         ),
-        tokens_matched=tuple(
+        conditions_matched=tuple(
             sorted(
-                token_name
-                for token_name, matcher in matcher_by_token_name.items()
+                condition_name
+                for condition_name, matcher in matcher_by_condition_name.items()
                 if _fired(matcher, candidates=candidates)
             )
         ),
         coverage_values=tuple(
             (
-                token_name,
+                condition_name,
                 max((matcher.coverage(candidate) for candidate in candidates), default=0.0),
             )
-            for token_name, matcher in sorted(matcher_by_token_name.items())
+            for condition_name, matcher in sorted(matcher_by_condition_name.items())
             if isinstance(matcher, CoverageMatcher)
         ),
         vetoes_fired=tuple(
             sorted(
                 veto
                 for veto in config.vetoes
-                if _fired(matcher_by_token_name[veto], candidates=candidates)
+                if _fired(matcher_by_condition_name[veto], candidates=candidates)
             )
         ),
     )
@@ -247,7 +247,7 @@ class MatchingEngine:
     def _vetoed(self, resolved: ResolvedTarget, *, candidates: Sequence[FileCandidate]) -> bool:
         """True when any veto matches any candidate: the target is out for the whole file."""
         return any(
-            resolved.matcher_by_token_name[veto].matches(candidate)
+            resolved.matcher_by_condition_name[veto].matches(candidate)
             for veto in self._config.vetoes
             for candidate in candidates
         )

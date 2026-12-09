@@ -16,7 +16,7 @@ def _decision(tier: DecisionTier = DecisionTier.DOWNLOAD) -> MatchDecision:
         explanation=Explanation(
             target_id=TargetId("062A"),
             rules_fired=("id_segment_exact",),
-            tokens_matched=(),
+            conditions_matched=(),
             coverage_values=(),
         ),
     )

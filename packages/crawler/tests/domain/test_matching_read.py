@@ -38,11 +38,11 @@ episodes:
 
 
 def _minimal_matcher() -> MatcherConfig:
-    """Minimal matcher: keyword token 'keroro' + catalog rule."""
+    """Minimal matcher: keyword condition 'keroro' + catalog rule."""
     return matcher_config_from_document(
         yaml.safe_load(
             """\
-tokens:
+conditions:
   keroro:
     keyword: keroro
 rules:
@@ -104,11 +104,11 @@ def test_explainer_size_bytes_converted_to_mb() -> None:
     We verify the FileCandidate is built without error with size_bytes provided.
     An attr_between matcher on size_mib lets us verify the passed value.
     """
-    # Matcher with an attr_between token on size_mib: exactly 100 MiB
+    # Matcher with an attr_between condition on size_mib: exactly 100 MiB
     matcher_config = matcher_config_from_document(
         yaml.safe_load(
             """\
-tokens:
+conditions:
   keroro:
     keyword: keroro
   size_ok:
@@ -150,7 +150,7 @@ def test_explainer_media_length_and_bitrate_forwarded() -> None:
     matcher_config = matcher_config_from_document(
         yaml.safe_load(
             """\
-tokens:
+conditions:
   keroro:
     keyword: keroro
   dur_ok:
@@ -195,7 +195,7 @@ def test_explainer_evaluates_every_name_and_lists_the_vetoes_fired() -> None:
     matcher_config = matcher_config_from_document(
         yaml.safe_load(
             """\
-tokens:
+conditions:
   keroro:
     keyword: keroro
   ita:

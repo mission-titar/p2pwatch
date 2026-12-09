@@ -64,7 +64,7 @@ search:
 
 Dans chaque cible de `observability.notifications`, renommez enfin la clé `tag` en `audience`, sans
 changer sa valeur. Laissée telle quelle, elle est refusée en nommant la nouvelle :
-`observability.notifications[0]: key 'tag' was renamed 'audience', rename it in crawler.yml`.
+`observability.notifications[0].tag: was renamed 'audience', rename it in crawler.yml`.
 
 ```yaml
 observability:
@@ -73,19 +73,25 @@ observability:
       audience: operations
 ```
 
-Dans `matcher.yml`, `min` et `fuzz` deviennent `min_coverage` et `min_similarity`, sur un token
-`coverage` comme sur une référence `{ token: … }`, et le paramètre `{segment}` des regex devient
+Dans `matcher.yml`, la section `tokens:` devient `conditions:`, et une référence `{ token: … }`
+d'une règle devient `{ condition: … }`. Une ancienne clé est refusée en nommant la nouvelle :
+`tokens: was renamed 'conditions', rename it in matcher.yml`. Ce refus de la section cache les
+autres erreurs qu'elle contient : une fois la section renommée, relancez
+[`validate-config`](operate.md#outils-de-catalogue) pour les voir.
+
+`min` et `fuzz` deviennent aussi `min_coverage` et `min_similarity`, sur une condition `coverage`
+comme sur une référence `{ condition: … }`, et le paramètre `{segment}` des regex devient
 `{letter}`. Dans la politique livrée, cela touche deux lignes : la regex de `segment_id` finit par
 `\\s*{letter}`, et `title_hit` s'écrit ainsi. Un ancien nom est refusé en nommant le nouveau :
-`token 'title_hit': key 'min' was renamed 'min_coverage', rename it in matcher.yml`.
+`conditions.title_hit.min: was renamed 'min_coverage', rename it in matcher.yml`.
 
 ```yaml
-tokens:
+conditions:
   title_hit:     { coverage: title, min_coverage: 0.6 }
 ```
 
-Si vous avez ajouté un token `attr_between`, ses attributs `size_mb` et `duration_sec` deviennent
-`size_mib` et `duration_seconds`. Ses bornes `min` et `max` ne changent pas.
+Si vous avez ajouté une condition `attr_between`, ses attributs `size_mb` et `duration_sec`
+deviennent `size_mib` et `duration_seconds`. Ses bornes `min` et `max` ne changent pas.
 
 **4. Remplacez les fichiers compose** par ceux du dossier `deploy` de la 5.0 : `compose.yml` à la
 racine, et les trois fichiers de son dossier `ed2k/` dans le vôtre.

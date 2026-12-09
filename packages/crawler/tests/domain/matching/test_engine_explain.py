@@ -9,7 +9,7 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.matching.models import FileCandidate
 
 _MATCHER = {
-    "tokens": {
+    "conditions": {
         "keroro": {"keyword": "keroro"},
         "titar": {"keyword": "titar"},
         "ita": {"regex": r"\bITA\b"},
@@ -64,14 +64,14 @@ def test_explain_known_target_no_rule_fired_returns_empty_explanation() -> None:
     explanation = _engine().explain(_names("random.txt"), target_id=TargetId("062A"))
     assert isinstance(explanation, Explanation)
     assert explanation.rules_fired == ()
-    assert explanation.tokens_matched == ()
+    assert explanation.conditions_matched == ()
 
 
-def test_explain_unions_rules_and_tokens_over_every_name() -> None:
+def test_explain_unions_rules_and_conditions_over_every_name() -> None:
     explanation = _engine().explain(_names("titar.avi", "keroro.avi"), target_id=TargetId("062A"))
     assert explanation is not None
     assert explanation.rules_fired == ("keroro_large", "titar_large")  # config order
-    assert explanation.tokens_matched == ("keroro", "titar")  # sorted
+    assert explanation.conditions_matched == ("keroro", "titar")  # sorted
 
 
 def test_explain_lists_the_vetoes_fired_on_any_name_sorted() -> None:

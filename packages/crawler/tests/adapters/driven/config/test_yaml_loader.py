@@ -9,9 +9,9 @@ from p2pwatch.domain.config_problem import ConfigProblem
 
 def test_load_yaml_reads_mapping(tmp_path: Path) -> None:
     path = tmp_path / "c.yaml"
-    path.write_text("tokens:\n  keroro: { keyword: keroro }\n", encoding="utf-8")
+    path.write_text("conditions:\n  keroro: { keyword: keroro }\n", encoding="utf-8")
     document = load_yaml(path).document
-    assert document == {"tokens": {"keroro": {"keyword": "keroro"}}}
+    assert document == {"conditions": {"keroro": {"keyword": "keroro"}}}
 
 
 def test_load_yaml_parses_nested_episode_mapping(tmp_path: Path) -> None:

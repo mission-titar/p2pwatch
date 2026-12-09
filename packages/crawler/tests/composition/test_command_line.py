@@ -47,7 +47,7 @@ def test_crawl_refuses_to_start_with_a_wrong_crawler_config_beside_a_wrong_match
     broken = tmp_path / "crawler.yml"
     broken.write_text("catalog_db_path: c\nlocal_db_path: l\n", encoding="utf-8")
     broken_matcher = tmp_path / "matcher.yml"
-    broken_matcher.write_text("tokens: {}\nrules: {}\n", encoding="utf-8")
+    broken_matcher.write_text("conditions: {}\nrules: {}\n", encoding="utf-8")
 
     argv = ["crawl", *_paths_argv(config=broken, matcher=broken_matcher)]
     assert _run(argv, cwd=tmp_path) == 1
@@ -102,7 +102,7 @@ def test_validate_config_refuses_a_broken_matcher(
     *, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     broken_matcher = tmp_path / "matcher.yml"
-    broken_matcher.write_text("tokens: {}\nrules: {}\n", encoding="utf-8")
+    broken_matcher.write_text("conditions: {}\nrules: {}\n", encoding="utf-8")
 
     argv = ["validate-config", *_paths_argv(config=_DEPLOY / "crawler.yml", matcher=broken_matcher)]
     assert _run(argv, cwd=tmp_path) == 1
