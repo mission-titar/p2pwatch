@@ -6,9 +6,9 @@ from datetime import timedelta
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.function_progress import FunctionProgress
+from p2pwatch.application.steps.job import Job
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.search_worker import SearchWorker
-from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.client_errors import SearchFailedError
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.identifiers import Channel, Keyword
@@ -16,7 +16,7 @@ from p2pwatch.domain.status_reading import SEARCHES_FAILED
 from p2pwatch.domain.watched_function import WatchedCrawl
 
 
-class KeywordSearch(Work):
+class KeywordSearch(Job):
     """Searches one keyword on one channel, such as "keroro" on Kad, each turn once neither the
     client nor the channel is backed off."""
 
@@ -45,7 +45,7 @@ class KeywordSearch(Work):
     def __str__(self) -> str:
         return f"search '{self._keyword}' {self._search_worker.client_name} {self._channel}"
 
-    async def wait_for_next_turn(self) -> None:
+    async def wait_for_next_iteration(self) -> None:
         """Waits until neither the client nor the channel is backed off, so a backoff the previous
         run saved delays the first search too."""
         # Checked again after each sleep: another search may have backed them off meanwhile.

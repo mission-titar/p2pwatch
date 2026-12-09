@@ -49,6 +49,7 @@ from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.composition.crawl_composer import CrawlComposer, LoggerFactory
+from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
 from p2pwatch.composition.reading_composer import ReadingComposer
 from p2pwatch.composition.served_webui import (
@@ -56,7 +57,6 @@ from p2pwatch.composition.served_webui import (
     WEBUI_START_TIMEOUT_SECONDS,
     ServedWebui,
 )
-from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN
 from p2pwatch.domain.crawler_config import LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
@@ -75,7 +75,7 @@ _MAX_FILENAME_LENGTH = 4096
 # The last resort's margin past the shutdown deadline: Docker's 30 s grace leaves 5 s past the
 # longest deadline.
 LAST_RESORT_MARGIN_SECONDS = 5.0
-# The time limits' margin, past which a turn is cut anyway: 30 beats of 10 s before it fires.
+# The time limits' margin, past which an iteration is cut anyway: 30 beats of 10 s before it fires.
 _LOOP_WATCHDOG_TIMEOUT = TIME_LIMIT_MARGIN
 _LOOP_WATCHDOG_BEAT = timedelta(seconds=10)
 _STDERR_FILENO = 2
@@ -304,6 +304,6 @@ class ProcessComposer:
             run_state_reader=self.run_state_store,
             loop_watchdog=self.exit_timer,
             notifier=self.notifier(),
-            # A notifier of its own, for the sends left once every work has stopped.
+            # A notifier of its own, for the sends left once every job has stopped.
             last_sends_notifier=self.notifier(),
         )

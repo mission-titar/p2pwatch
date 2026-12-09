@@ -358,7 +358,7 @@ async def test_download_tier_verdict_also_nudges_the_download_subject(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    # a NEW "download"-tier verdict wakes the "download" subject (the download loop, DECISION DV9).
+    # a NEW "download"-tier verdict wakes the "download" subject (the download job, DECISION DV9).
     dispatch = FakeEventDispatch()
     waker = FakeWaker()
     changed = await _cataloguer(

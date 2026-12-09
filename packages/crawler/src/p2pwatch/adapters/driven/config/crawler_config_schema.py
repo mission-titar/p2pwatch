@@ -89,7 +89,7 @@ class _BackoffSchema(StrictSchema):
 
 
 def _each_keyword_once(keywords: list[str]) -> list[str]:
-    """``keywords``, refused when one is listed twice: two works would share its name."""
+    """``keywords``, refused when one is listed twice: two jobs would share its name."""
     first_at: dict[str, int] = {}
     repeats = [
         f"item {index} repeats item {first_at[keyword]}"

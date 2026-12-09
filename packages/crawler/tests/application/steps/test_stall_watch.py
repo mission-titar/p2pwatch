@@ -62,11 +62,12 @@ class _Watch:
     async def alerts_over(
         self, *, minutes: int, moving_from: Mapping[WatchedFunction, int]
     ) -> list[tuple[int, Event]]:
-        """Each alert and the minute it is dispatched at, over the watch's turns for ``minutes``,
-        each function of ``moving_from`` progressing before each turn from its minute on."""
+        """Each alert and the minute it is dispatched at, over the watch's iterations for
+        ``minutes``, each function of ``moving_from`` progressing before each iteration from its
+        minute on."""
         start, alerts = self.time.monotonic.now(), list[tuple[int, Event]]()
         while True:
-            await self.watch.wait_for_next_turn()
+            await self.watch.wait_for_next_iteration()
             elapsed = self.time.monotonic.now() - start
             if elapsed > timedelta(minutes=minutes):
                 return alerts
@@ -114,7 +115,7 @@ async def test_its_first_look_waits_nothing_and_each_next_a_minute() -> None:
     watch = _Watch()
 
     for _ in range(3):
-        await watch.watch.wait_for_next_turn()
+        await watch.watch.wait_for_next_iteration()
         await watch.watch.run_once()
 
     assert watch.time.sleeps == [timedelta(minutes=1)] * 2

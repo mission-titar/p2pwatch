@@ -236,7 +236,7 @@ Le port-sync tourne dans le conteneur `ed2k` et écrit chacune de ses actions et
   `include:` désigne encore `ed2k/direct.compose.yml`, soit parce que `VPN_PORT_FORWARDING` vaut
   `off` ou manque dans `.env`. Corrigez, puis `docker compose up -d`.
 - **Fournisseur sans port forwarding.** Le High-ID exige un fournisseur à port forwarding
-  (Proton/PIA/PrivateVPN/PerfectPrivacy). Le journal le montre à chaque tour :
+  (Proton/PIA/PrivateVPN/PerfectPrivacy). Le journal le montre à chaque sondage :
   ```
   gluetun reports no forwarded port (...)
   ```

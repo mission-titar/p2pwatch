@@ -1,5 +1,5 @@
 """The outbox: one entry per notification and service, the oldest first, each leave waking the
-notifier's work, whose wait returns once it holds an entry."""
+notifier's job, whose wait returns once it holds an entry."""
 
 import asyncio
 
@@ -51,7 +51,7 @@ async def test_each_notification_is_left_for_each_service_each_one_s_taken_oldes
     )
 
 
-async def test_a_notification_left_wakes_the_notifier_s_work() -> None:
+async def test_a_notification_left_wakes_the_notifier_s_job() -> None:
     waker = FakeWaker()
 
     _outbox(waker=waker).leave(_ONLINE, services=[_DISCORD])

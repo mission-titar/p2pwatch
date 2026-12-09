@@ -20,11 +20,11 @@ from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.function_progress import FunctionProgress
+from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.search_worker import SearchWorker
 from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.application.steps.supervisor import Supervisor
-from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.domain.client_errors import ClientAuthError, SearchFailedError
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
@@ -57,7 +57,7 @@ from tests.support.virtual_time import EPOCH, VirtualLoop
 
 _NODE_ID = NodeId("n1")
 _HOUR = 3600.0
-# Each search's time limit, longer than any of these tests: no turn is cut.
+# Each search's time limit, longer than any of these tests: no iteration is cut.
 _DAY = timedelta(days=1)
 _POLICY = BackoffPolicy(
     base_seconds=60.0,
@@ -117,7 +117,7 @@ class _Searches:
             no_progress_alert_after=timedelta(minutes=15),
         )
 
-    def works(self, client: Any, *, keywords: list[str]) -> list[SupervisedWork]:
+    def jobs(self, client: Any, *, keywords: list[str]) -> list[SupervisedJob]:
         """The searches this test lists, one per channel of ``client`` and keyword of ``keywords``,
         over one client named ``amuled``."""
         dispatch = FakeEventDispatch()
@@ -161,8 +161,8 @@ class _Searches:
             for channel in worker.channels
         }
         return [
-            SupervisedWork(
-                work=KeywordSearch(
+            SupervisedJob(
+                job=KeywordSearch(
                     keyword=Keyword(keyword),
                     channel=channel,
                     search_worker=worker,
@@ -179,10 +179,10 @@ class _Searches:
         ]
 
     async def searching(self, client: Any, *, keywords: list[str]) -> None:
-        """Runs the searches ``works`` lists for ``keywords`` under the supervisor until the
+        """Runs the searches ``jobs`` lists for ``keywords`` under the supervisor until the
         shutdown is requested."""
         supervisor = Supervisor(
-            works=self.works(client, keywords=keywords),
+            jobs=self.jobs(client, keywords=keywords),
             run_state_reader=self.run_state,
             monotonic_clock=self.monotonic_clock,
             node_health=build_node_health(),
@@ -241,7 +241,7 @@ def test_a_bug_on_every_kad_search_leaves_the_ed2k_searches_going_on(searches: _
         )
         for channel in ("ed2k", "kad")
     }
-    # Each Kad search meets its bug at 30 s, and its next turn waits 60 s.
+    # Each Kad search meets its bug at 30 s, and its next iteration waits 60 s.
     assert starts == {
         "ed2k": [0.0, 0.0, 30.0, 30.0, 60.0, 60.0, 90.0, 90.0],
         "kad": [0.0, 0.0, 90.0, 90.0],
@@ -309,12 +309,12 @@ def test_the_third_refused_search_in_a_row_alerts_and_the_third_that_ran_ends_it
 ) -> None:
     refused: list[Exception] = [SearchFailedError("refused")] * 3
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=refused)
-    [search] = searches.works(client, keywords=["keroro"])
+    [search] = searches.jobs(client, keywords=["keroro"])
 
     alerts_after_each: list[int] = []
     for _ in range(3 + 3):
         with suppress(SearchFailedError):
-            searches.loop.run_until_complete(search.work.run_once())
+            searches.loop.run_until_complete(search.job.run_once())
         alerts_after_each.append(len(searches.alert_dispatch.events))
 
     assert alerts_after_each == [0, 0, 1, 1, 1, 2]
@@ -334,7 +334,7 @@ def test_an_unreachable_client_after_three_refused_searches_leaves_the_channel_f
     unreachable: list[Exception] = [make_unreachable()] * 9
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=refused + unreachable)
 
-    # The ninth unreachable turn starts at 3720 s, after the client's backoff of 600 s.
+    # The ninth unreachable iteration starts at 3720 s, after the client's backoff of 600 s.
     searches.run_for(4000.0, client=client, keywords=["keroro"])
 
     assert len(client.searches) == 12
@@ -358,11 +358,11 @@ def test_a_refused_password_or_a_bug_tells_nothing_of_the_channel_s_searches(
     searches: _Searches, *, error: Exception
 ) -> None:
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=[error] * 3)
-    [search] = searches.works(client, keywords=["keroro"])
+    [search] = searches.jobs(client, keywords=["keroro"])
 
     for _ in range(3):
         with pytest.raises(type(error)):
-            searches.loop.run_until_complete(search.work.run_once())
+            searches.loop.run_until_complete(search.job.run_once())
 
     # Three checks would have changed the rule's state, either way.
     assert searches.health_logger.lines == []
@@ -397,11 +397,11 @@ def _alerts_over_a_quarter_hour(
     client = FakeTimedSearchClient(
         {Channel("kad"): 30.0}, reported_files=answer, skipped_result_count=unreadable
     )
-    [search] = searches.works(client, keywords=["keroro"])
+    [search] = searches.jobs(client, keywords=["keroro"])
     watch = searches.stall_watch(client)
     while searches.loop.time() <= 900.0:
         searches.loop.run_until_complete(watch.run_once())
-        searches.loop.run_until_complete(search.work.run_once())
+        searches.loop.run_until_complete(search.job.run_once())
     return searches.alert_dispatch.events
 
 
@@ -472,7 +472,7 @@ def test_an_unreachable_client_sleeps_until_its_backoff_ends(searches: _Searches
     ],
     ids=["a-refused-search", "an-unreachable-client"],
 )
-def test_a_failed_search_fails_its_turn_as_an_expected_error_once_its_backoff_is_saved(
+def test_a_failed_search_fails_its_iteration_as_an_expected_error_once_its_backoff_is_saved(
     searches: _Searches, *, error: Exception, line: str, backed_off: BackoffKey
 ) -> None:
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=[error])
@@ -549,5 +549,5 @@ def test_a_search_that_never_suspends_does_not_starve_the_loop(searches: _Search
 
 
 def test_each_search_is_named_after_its_keyword_client_and_channel(searches: _Searches) -> None:
-    [search] = searches.works(FakeTimedSearchClient({Channel("kad"): 30.0}), keywords=["keroro"])
-    assert str(search.work) == "search 'keroro' amuled kad"
+    [search] = searches.jobs(FakeTimedSearchClient({Channel("kad"): 30.0}), keywords=["keroro"])
+    assert str(search.job) == "search 'keroro' amuled kad"

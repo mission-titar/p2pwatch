@@ -29,7 +29,7 @@ from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.function_progress import FunctionProgress
-from p2pwatch.application.steps.work import Work
+from p2pwatch.application.steps.job import Job
 from p2pwatch.domain.client_errors import ClientUnreachableError, ReadRejectedError
 from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.inaccessible_path_error import InaccessiblePathError
@@ -41,9 +41,9 @@ from p2pwatch.domain.watched_function import WatchedDownloads
 _UNAVAILABLE = (ClientUnreachableError, ReadRejectedError)
 
 
-class DownloadCycle(Work):
-    """Tracks the client's downloads, one round per turn: the first at once, each next one after
-    ``poll_interval_seconds`` or as soon as a download decision wakes it."""
+class DownloadCycle(Job):
+    """Tracks the client's downloads, one round per iteration: the first at once, each next one
+    after ``poll_interval_seconds`` or as soon as a download decision wakes it."""
 
     def __init__(
         self,
@@ -70,15 +70,15 @@ class DownloadCycle(Work):
         self._monotonic_clock = monotonic_clock
         self._waker = waker
         self._logger = logger
-        self._turn_taken = False
+        self._iteration_taken = False
 
     def __str__(self) -> str:
         return f"download tracking {self._client_name}"
 
-    async def wait_for_next_turn(self) -> None:
-        """Returns at once before the first turn, then after the poll interval or the download
+    async def wait_for_next_iteration(self) -> None:
+        """Returns at once before the first iteration, then after the poll interval or the download
         wake, whichever comes first."""
-        if not self._turn_taken:
+        if not self._iteration_taken:
             return
         sleep = asyncio.ensure_future(self._monotonic_clock.sleep(self._poll_interval))
         wake = asyncio.ensure_future(self._waker.wait(WakeSubject.DOWNLOAD))
@@ -93,7 +93,7 @@ class DownloadCycle(Work):
 
     async def run_once(self) -> None:
         """Takes one download round: absorbs an unavailable client and a store failure; a refused
-        password or a bug leaves the turn.
+        password or a bug leaves the iteration.
 
         Two distinct error DOCTRINES (anti-starvation):
 
@@ -121,7 +121,7 @@ class DownloadCycle(Work):
             if await self._round():
                 self._function_progress.record_progress(self._downloads)
         finally:  # a round that raised waits the poll interval before the next one too
-            self._turn_taken = True
+            self._iteration_taken = True
 
     async def _round(self) -> bool:
         """Takes the round's steps in order; returns whether each was done, its every write

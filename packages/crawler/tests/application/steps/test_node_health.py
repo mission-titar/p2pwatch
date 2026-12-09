@@ -12,8 +12,8 @@ from p2pwatch.domain.observability.events import (
     ClientUnreachableAlert,
     ClientUnreachableAlertEnded,
     DiskSpaceLowAlert,
-    WorkBugsAlert,
-    WorkBugsAlertEnded,
+    JobBugsAlert,
+    JobBugsAlertEnded,
 )
 from p2pwatch.domain.status_reading import CLIENT_UNREACHABLE, client_dependency
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
@@ -55,11 +55,11 @@ _UNREACHABLE = ClientUnreachableAlert(
 _REACHABLE_AGAIN = ClientUnreachableAlertEnded(client_name=_AMULED, node_id=_NODE_ID)
 _UNREACHABLE_ALERT = HealthAlert(when_failing=_UNREACHABLE, when_healthy_again=_REACHABLE_AGAIN)
 # The supervisor's alert on a search's bugs.
-_WORK_BUGS_OPENED = WorkBugsAlert(
-    work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
+_WORK_BUGS_OPENED = JobBugsAlert(
+    job_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
 )
-_WORK_BUGS_ENDED = WorkBugsAlertEnded(
-    work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
+_WORK_BUGS_ENDED = JobBugsAlertEnded(
+    job_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
 )
 _WORK_BUGS = HealthAlert(when_failing=_WORK_BUGS_OPENED, when_healthy_again=_WORK_BUGS_ENDED)
 _TWO_CLIENTS = (ClientName("amuled"), ClientName("amuled 2"))
@@ -105,7 +105,8 @@ async def test_a_check_that_changes_nothing_is_neither_logged_nor_alerted() -> N
 
 
 async def test_nothing_is_awaited_between_a_rule_turning_failing_and_its_alert() -> None:
-    # The rule is already failing once its alert is dispatched: a turn cut between would lose it.
+    # The rule is already failing once its alert is dispatched: an iteration cut between would lose
+    # it.
     amule_health = _AmuleHealth()
     await amule_health.check(detected=True, times=2)
     amule_health.dispatch.watch_for_a_suspension()

@@ -12,9 +12,9 @@ from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.status_client import StatusClient
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
 from p2pwatch.application.ports.driven.wall_clock import WallClock
+from p2pwatch.application.steps.job import Job
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
-from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.client_errors import ClientAuthError, ClientError
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.identifiers import Channel, ClientName
@@ -30,7 +30,7 @@ from p2pwatch.domain.status_reading import (
 )
 
 
-class StatusWatcher(Work):
+class StatusWatcher(Job):
     """Reads one client's status every ``status_interval``, a minute by default, from the end of
     one reading to the start of the next, each of ``channel_dependencies``' channels in it."""
 
@@ -63,7 +63,7 @@ class StatusWatcher(Work):
     def __str__(self) -> str:
         return f"status reading {self._client_name}"
 
-    async def wait_for_next_turn(self) -> None:
+    async def wait_for_next_iteration(self) -> None:
         """Waits until the interval has passed since the latest reading ended; the first one waits
         nothing."""
         if self._latest_reading_ended_at is None:
@@ -88,7 +88,7 @@ class StatusWatcher(Work):
             await self._node_health.record(
                 on=self._client_dependency, rule=PASSWORD_REFUSED, detected=True
             )
-            raise  # no status to publish: the supervisor logs the refusal at each turn
+            raise  # no status to publish: the supervisor logs the refusal at each iteration
         except ClientError:  # a refused route too: a renamed /version must not end the crawler
             status = None
         self._publish(status)

@@ -45,7 +45,7 @@ class NodeHealth:
             await self.end_alert(transition.alert)
 
     async def open_alert(self, alert: HealthAlert) -> None:
-        """Dispatches ``alert``'s opening and keeps it open from now, such as a work's bugs; one
+        """Dispatches ``alert``'s opening and keeps it open from now, such as a job's bugs; one
         already open does nothing."""
         if alert in self._open:
             return
@@ -54,7 +54,7 @@ class NodeHealth:
         await self._dispatch(alert.when_failing)
 
     async def end_alert(self, alert: HealthAlert) -> None:
-        """Dispatches the end of ``alert`` and drops it, such as a work's bugs once 3 turns in a
+        """Dispatches the end of ``alert`` and drops it, such as a job's bugs once 3 iterations in a
         row met none; one not open does nothing."""
         if self._open.pop(alert, None) is None:
             return

@@ -15,7 +15,7 @@ from p2pwatch.domain.observability.events import CrawlerStarted
 
 class CrawlerLifecycle:
     """Under its loop's watchdog, resumes the saved backoffs, announces the node online,
-    re-evaluates the catalog, has the supervisor run every work, then sends the notifications
+    re-evaluates the catalog, has the supervisor run every job, then sends the notifications
     left."""
 
     def __init__(
@@ -54,7 +54,7 @@ class CrawlerLifecycle:
         await self._dispatch(
             CrawlerStarted(download_enabled=self._download_enabled, node_id=self._node_id)
         )
-        # Before the works, so the first search's tier actions (download wake, notify) see the
+        # Before the jobs, so the first search's tier actions (download wake, notify) see the
         # current policy.
         await self._catalog_reevaluator.reevaluate()
         await self._supervisor.supervise()

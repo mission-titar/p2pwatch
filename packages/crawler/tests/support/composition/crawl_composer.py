@@ -73,8 +73,8 @@ def _unread_step(name: str) -> None:
 
 
 async def supervise(composer: CrawlComposer, *, client: AmuleApiClient) -> None:
-    """Has ``composer``'s supervisor take its works' turns until the shutdown, ``client`` entered
-    as the run enters it."""
+    """Has ``composer``'s supervisor take its jobs' iterations until the shutdown, ``client``
+    entered as the run enters it."""
     async with client:
         await composer.supervisor.supervise()
 

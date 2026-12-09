@@ -1,5 +1,5 @@
 """Source tracking: the sources of each of our downloads the client lists, read every
-``sources_interval`` from one turn's start to the next one's, recorded and alerted on."""
+``sources_interval`` from one iteration's start to the next one's, recorded and alerted on."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -269,7 +269,7 @@ async def test_a_client_unavailable_listing_its_downloads_reads_no_source(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", _UNAVAILABLE, ids=["unreachable", "rejected"])
-async def test_a_client_unavailable_reading_sources_ends_the_turn(failure: Exception) -> None:
+async def test_a_client_unavailable_reading_sources_ends_the_iteration(failure: Exception) -> None:
     # The first download's read fails: the second download's is not tried.
     source_client = FakeSourceClient(source_failures=[failure])
     sources, logger = FakeSourceObservationStore(), FakeLogger()
@@ -307,24 +307,24 @@ async def test_a_store_failure_reading_the_tracked_downloads_raises_for_the_supe
     assert logger.lines == []
 
 
-async def _take_turns(watcher: SourceWatcher, *, turns: int) -> None:
-    for _ in range(turns):
-        await watcher.wait_for_next_turn()
+async def _take_iterations(watcher: SourceWatcher, *, iterations: int) -> None:
+    for _ in range(iterations):
+        await watcher.wait_for_next_iteration()
         await watcher.run_once()
 
 
 @pytest.mark.asyncio
-async def test_the_first_turn_waits_nothing() -> None:
+async def test_the_first_iteration_waits_nothing() -> None:
     fake_time = FakeTime()
     await _source_watcher(
         client=FakeDownloadClient(), tracked_download_store=_tracking(), fake_time=fake_time
-    ).wait_for_next_turn()
+    ).wait_for_next_iteration()
     assert fake_time.sleeps == []
 
 
 @pytest.mark.asyncio
-async def test_turns_start_the_interval_apart_whatever_each_one_lasts() -> None:
-    # Each read takes a second, and the next turn still starts 300 s after this one started.
+async def test_iterations_start_the_interval_apart_whatever_each_one_lasts() -> None:
+    # Each read takes a second, and the next iteration still starts 300 s after this one started.
     fake_time = FakeTime()
     start = fake_time.wall.now()
     sources = FakeSourceObservationStore()
@@ -336,7 +336,7 @@ async def test_turns_start_the_interval_apart_whatever_each_one_lasts() -> None:
         fake_time=fake_time,
         sources_interval=timedelta(seconds=300),
     )
-    await _take_turns(watcher, turns=3)
+    await _take_iterations(watcher, iterations=3)
     assert [source_observation.observed_at for source_observation in sources.recorded] == [
         start,
         start + timedelta(seconds=300),
@@ -368,14 +368,14 @@ async def test_a_failed_read_is_tried_again_a_full_interval_after_it_started(
         fake_time=fake_time,
         sources_interval=timedelta(seconds=300),
     )
-    await _take_turns(watcher, turns=2)
+    await _take_iterations(watcher, iterations=2)
     assert [source_observation.observed_at for source_observation in sources.recorded] == [
         start + timedelta(seconds=300)
     ]
 
 
 @pytest.mark.asyncio
-async def test_a_turn_that_raised_still_waits_the_interval_from_its_start() -> None:
+async def test_an_iteration_that_raised_still_waits_the_interval_from_its_start() -> None:
     fake_time = FakeTime()
     watcher = _source_watcher(
         client=FakeDownloadClient(list_failures=[RuntimeError("a bug")]),
@@ -385,12 +385,14 @@ async def test_a_turn_that_raised_still_waits_the_interval_from_its_start() -> N
     )
     with pytest.raises(RuntimeError, match="a bug"):
         await watcher.run_once()
-    await watcher.wait_for_next_turn()
+    await watcher.wait_for_next_iteration()
     assert fake_time.sleeps == [timedelta(seconds=300)]
 
 
 @pytest.mark.asyncio
-async def test_an_interval_already_past_the_latest_turns_start_starts_the_next_at_once() -> None:
+async def test_an_interval_already_past_the_latest_iterations_start_starts_the_next_at_once() -> (
+    None
+):
     fake_time = FakeTime()
     watcher = _source_watcher(
         client=FakeDownloadClient(),
@@ -400,12 +402,12 @@ async def test_an_interval_already_past_the_latest_turns_start_starts_the_next_a
     )
     await watcher.run_once()
     fake_time.advance(timedelta(seconds=400))
-    await watcher.wait_for_next_turn()
+    await watcher.wait_for_next_iteration()
     assert fake_time.sleeps == []
 
 
 @pytest.mark.asyncio
-async def test_a_wall_clock_step_back_delays_no_turn() -> None:
+async def test_a_wall_clock_step_back_delays_no_iteration() -> None:
     fake_time = FakeTime()
     watcher = _source_watcher(
         client=FakeDownloadClient(),
@@ -415,7 +417,7 @@ async def test_a_wall_clock_step_back_delays_no_turn() -> None:
     )
     await watcher.run_once()
     fake_time.step_wall(timedelta(hours=-1))
-    await watcher.wait_for_next_turn()
+    await watcher.wait_for_next_iteration()
     assert fake_time.sleeps == [timedelta(seconds=300)]
 
 

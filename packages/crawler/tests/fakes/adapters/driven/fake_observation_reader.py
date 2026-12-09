@@ -6,7 +6,7 @@ from p2pwatch.domain.observation import FileObservation
 
 
 class FakeObservationReader(ObservationReader):
-    """The download loop's observation reads, scripted: its latest and best observations."""
+    """The download job's observation reads, scripted: its latest and best observations."""
 
     def __init__(
         self,
@@ -24,4 +24,4 @@ class FakeObservationReader(ObservationReader):
         return self._best.get(file.native_id)
 
     def read_known_filenames(self, file: FileKey) -> NoReturn:
-        raise AssertionError("the download loop reads no file's filenames")
+        raise AssertionError("the download job reads no file's filenames")

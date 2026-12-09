@@ -1,10 +1,10 @@
-"""The time limit of each work over one aMule client: the bounds on its turn's path, summed, plus a
-margin of 5 minutes."""
+"""The time limit of each job over one aMule client: the bounds on its iteration's path, summed,
+plus a margin of 5 minutes."""
 
 from datetime import timedelta
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
-from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
+from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN, AmuleJobTimeLimits
 from p2pwatch.domain.identifiers import Channel, Keyword
 
 _START_SPACING = timedelta(seconds=60)  # between two starts on eD2k, or on one Kad word
@@ -17,8 +17,8 @@ def _limits(
     *keywords: Keyword,
     request_bound: timedelta = timedelta(seconds=60),
     search_budget: timedelta = _BUDGET,
-) -> AmuleWorkTimeLimits:
-    return AmuleWorkTimeLimits(
+) -> AmuleJobTimeLimits:
+    return AmuleJobTimeLimits(
         request_bound=request_bound,
         search_budget=search_budget,
         keywords=keywords or _TEN_KEYWORDS,

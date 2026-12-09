@@ -1,7 +1,7 @@
 """The searches over the node's aMule client as the crawl's composer builds them, run by its
 supervisor.
 
-The works share one simulated time, so these tests run on the virtual-time loop.
+The jobs share one simulated time, so these tests run on the virtual-time loop.
 """
 
 import json
@@ -82,7 +82,8 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
         and request.url.path == "/api/v1/search"
         and json.loads(request.content)["type"] == "global"
     ]
-    # Each keyword in its turn through the queue, at least twice, and no turn cut nor other bug.
+    # Each keyword in sequence through the queue, at least twice, and no iteration cut nor other
+    # bug.
     assert len(ed2k_starts) >= 2 * len(keywords)
     assert ed2k_starts == (keywords * 3)[: len(ed2k_starts)]
     assert loggers.lines(Supervisor.__module__) == []

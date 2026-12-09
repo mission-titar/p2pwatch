@@ -1,4 +1,4 @@
-"""The crawl's composer: its works, in the order the supervisor starts them, those over its aMule
+"""The crawl's composer: its jobs, in the order the supervisor starts them, those over its aMule
 client sending their requests to it, their checks recorded on its dependencies. The supervisor it
 builds takes their turns on the virtual-time loop, so that they share one simulated time."""
 
@@ -15,7 +15,7 @@ import pytest
 from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN
+from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN
 from p2pwatch.domain.crawler_config import DownloadConfig, HealthConfig
 from p2pwatch.domain.health.health_rule import HealthRule
 from p2pwatch.domain.health.open_alert import OpenAlert
@@ -163,7 +163,7 @@ class _Node:
         )
 
     def supervise_for(self, duration: timedelta) -> None:
-        """Has the composer's supervisor take its works' turns until the shutdown, ``duration``
+        """Has the composer's supervisor take its jobs' iterations until the shutdown, ``duration``
         from now."""
         self.loop.call_later(duration.total_seconds(), self.run_state.set_shutdown_requested)
         self.loop.run_until_complete(supervise(self.composer, client=self.client))
@@ -187,7 +187,7 @@ class _Node:
         self.loop.call_later(instant.total_seconds(), self.api.overrides.pop, _LOGIN)
 
     def dependencies_changed_under(self, rule: HealthRule) -> list[str]:
-        """The dependency of each change of health its works recorded under ``rule``, as the log
+        """The dependency of each change of health its jobs recorded under ``rule``, as the log
         names it: "channel amuled kad"."""
         changes = [line.message for line in self.loggers.lines(NodeHealth.__module__)]
         return [change.split(", ")[0] for change in changes if f", {rule.name}: " in change]
@@ -257,13 +257,13 @@ def _seconds(instant: MonotonicInstant) -> float:
 
 
 @pytest.mark.parametrize("downloading", [True, False], ids=["downloading", "not-downloading"])
-def test_the_works_over_a_client_track_its_downloads_on_a_node_that_downloads_alone(
+def test_the_jobs_over_a_client_track_its_downloads_on_a_node_that_downloads_alone(
     node_on: _NodeFactory, *, downloading: bool
 ) -> None:
     node = node_on(node_on.api(), downloading=downloading)
 
     tracking = _TRACKING if downloading else []
-    assert [str(supervised.work) for supervised in node.composer.works] == [
+    assert [str(supervised.job) for supervised in node.composer.jobs] == [
         "webui thread watch",
         "status reading amuled",
         *tracking,
@@ -278,7 +278,7 @@ def test_the_download_and_source_tracking_are_each_cut_at_the_tracking_s_time_li
 ) -> None:
     node = node_on(node_on.api(), downloading=True)
 
-    limits = [(str(supervised.work), supervised.time_limit) for supervised in node.composer.works]
+    limits = [(str(supervised.job), supervised.time_limit) for supervised in node.composer.jobs]
     # The client's two lists, each call its requests of 60 s, then the margin.
     two_calls = 2 * REQUESTS_PER_CALL * timedelta(seconds=60) + TIME_LIMIT_MARGIN
     assert [(name, limit) for name, limit in limits if name in _TRACKING] == [

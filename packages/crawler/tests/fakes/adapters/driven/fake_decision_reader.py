@@ -6,13 +6,13 @@ from p2pwatch.domain.file_key import FileKey
 
 
 class FakeDecisionReader(DecisionReader):
-    """The download loop's decision reads, scripted: its candidates."""
+    """The download job's decision reads, scripted: its candidates."""
 
     def __init__(self, *, candidates: tuple[DownloadCandidate, ...] = ()) -> None:
         self._candidates = candidates
 
     def read_latest_decisions(self, file: FileKey) -> NoReturn:
-        raise AssertionError("the download loop reads no file's decisions")
+        raise AssertionError("the download job reads no file's decisions")
 
     def read_download_candidates(self) -> tuple[DownloadCandidate, ...]:
         return self._candidates

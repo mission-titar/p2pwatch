@@ -309,7 +309,7 @@ async def test_a_database_the_thread_cannot_open_fails_the_reading_app_s_entry(
 
 
 @pytest.mark.asyncio
-async def test_the_crawl_s_composer_builds_the_works_over_the_client_and_the_config_s_services(
+async def test_the_crawl_s_composer_builds_the_jobs_over_the_client_and_the_config_s_services(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
@@ -325,7 +325,7 @@ async def test_the_crawl_s_composer_builds_the_works_over_the_client_and_the_con
             webui=webui,
             node_id=NodeId("n1"),
         )
-        names = [str(supervised.work) for supervised in crawl.works]
+        names = [str(supervised.job) for supervised in crawl.jobs]
 
     assert names == [
         "webui thread watch",

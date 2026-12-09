@@ -1,4 +1,4 @@
-"""The notifier's work, one per service: sends each notification left for it in the outbox, the
+"""The notifier's job, one per service: sends each notification left for it in the outbox, the
 oldest first, such as a tier rise to the community's Discord webhook, and records how it went."""
 
 import asyncio
@@ -7,9 +7,9 @@ from typing import Literal
 
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.notifier import Notifier
+from p2pwatch.application.steps.job import Job
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.notification_outbox import NotificationOutbox
-from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.observability.notification_sends import (
     SENDS_FAILED,
@@ -22,9 +22,10 @@ from p2pwatch.domain.observability.notification_service import NotificationServi
 type _SendEnd = Literal["sent", "failed"]
 
 
-class NotificationSender(Work):
-    """Sends the oldest notification left for its service at each turn, such as the community's
-    Discord webhook, a turn waiting until the outbox holds one; a cancelled send keeps its entry."""
+class NotificationSender(Job):
+    """Sends the oldest notification left for its service at each iteration, such as the community's
+    Discord webhook, an iteration waiting until the outbox holds one; a cancelled send keeps its
+    entry."""
 
     def __init__(
         self,
@@ -48,7 +49,7 @@ class NotificationSender(Work):
     def __str__(self) -> str:
         return f"notification sending {self._service}"
 
-    async def wait_for_next_turn(self) -> None:
+    async def wait_for_next_iteration(self) -> None:
         """Returns once the outbox holds a notification for its service."""
         await self._outbox.wait_for_an_entry(self._service)
 
@@ -58,7 +59,9 @@ class NotificationSender(Work):
         entry = self._outbox.oldest(self._service)
         if entry is None:
             return
-        end = await self._end_of_send(entry)  # a cancellation keeps the entry for the next turn
+        end = await self._end_of_send(
+            entry
+        )  # a cancellation keeps the entry for the next iteration
         self._outbox.remove(entry)
         if isinstance(end, Exception):
             raise end
@@ -68,15 +71,15 @@ class NotificationSender(Work):
         )
 
     async def send_what_is_left(self) -> bool:
-        """Sends every notification left for its service, the oldest first, as its turns do, a bug
-        logged with its trace; whether it took a turn, which may have left another."""
-        took_a_turn = self._outbox.oldest(self._service) is not None
+        """Sends every notification left for its service, the oldest first, as its iterations do, a
+        bug logged with its trace; whether it took an iteration, which may have left another."""
+        took_an_iteration = self._outbox.oldest(self._service) is not None
         while self._outbox.oldest(self._service) is not None:
             try:
                 await self.run_once()
-            except Exception as error:  # the boundary of a turn, the supervisor gone by now
+            except Exception as error:  # the boundary of an iteration, the supervisor gone by now
                 self._logger.exception("bug in %s", self, error=error)
-        return took_a_turn
+        return took_an_iteration
 
     async def _end_of_send(self, entry: PendingNotification) -> _SendEnd | Exception:
         """How the send of ``entry`` ended, a failed one logged in one line, a bug returned."""
@@ -109,9 +112,9 @@ class NotificationSender(Work):
 
 async def empty_the_outbox(senders: Sequence[NotificationSender]) -> None:
     """Has each of ``senders`` send what is left for its service, all at once, again while a send
-    left another, such as a service's refusals alert: at the shutdown, once every work stopped."""
-    took_a_turn = True
-    while took_a_turn:
+    left another, such as a service's refusals alert: at the shutdown, once every job stopped."""
+    took_an_iteration = True
+    while took_an_iteration:
         async with asyncio.TaskGroup() as each_service:
             sending = [each_service.create_task(s.send_what_is_left()) for s in senders]
-        took_a_turn = any(task.result() for task in sending)
+        took_an_iteration = any(task.result() for task in sending)

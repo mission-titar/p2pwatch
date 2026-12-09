@@ -3,7 +3,7 @@
 catalog 0005 drops ``file_verifications``; its append-only triggers and its index have to go
 first or the drop aborts. local 0004 drops ``verification_tasks`` and rewrites the legacy
 ``quarantined`` download state, which ``DownloadState`` can no longer parse: a surviving row
-would raise ``ValueError`` on the next read and wedge the download loop.
+would raise ``ValueError`` on the next read and wedge the download job.
 """
 
 import sqlite3

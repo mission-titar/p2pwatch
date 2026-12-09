@@ -162,7 +162,7 @@ class FreeSpaceSampled:
 
 @dataclass(kw_only=True, frozen=True)
 class DiskSpaceLowAlert:
-    # Sent once per dip: when the disk's health rule turns failing, until above its floor again.
+    # Sent once per dip: when the disk's health rule starts failing, until above its floor again.
     client_name: ClientName
     min_free_bytes: int
     node_id: NodeId
@@ -188,16 +188,16 @@ class SendsFailedAlertEnded:
 
 
 @dataclass(kw_only=True, frozen=True)
-class WorkBugsAlert:
-    # A work meeting a bug at each of its latest ``in_a_row`` turns, such as a search's.
-    work_name: str  # as the log names it: "search 'keroro' amuled ed2k"
+class JobBugsAlert:
+    # A job meeting a bug at each of its latest ``in_a_row`` iterations, such as a search's.
+    job_name: str  # as the log names it: "search 'keroro' amuled ed2k"
     in_a_row: int
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
-class WorkBugsAlertEnded:
-    work_name: str
+class JobBugsAlertEnded:
+    job_name: str
     in_a_row: int
     node_id: NodeId
 
@@ -284,8 +284,8 @@ type Event = (
     | DiskSpaceLowAlertEnded
     | SendsFailedAlert
     | SendsFailedAlertEnded
-    | WorkBugsAlert
-    | WorkBugsAlertEnded
+    | JobBugsAlert
+    | JobBugsAlertEnded
     | ProgressStalledAlert
     | ProgressStalledAlertEnded
     | SourceFirstUseful

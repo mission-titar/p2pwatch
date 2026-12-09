@@ -38,6 +38,8 @@ from p2pwatch.domain.observability.events import (
     DownloadRejected,
     Event,
     FreeSpaceSampled,
+    JobBugsAlert,
+    JobBugsAlertEnded,
     ObservationRecorded,
     ProgressStalledAlert,
     ProgressStalledAlertEnded,
@@ -49,8 +51,6 @@ from p2pwatch.domain.observability.events import (
     SourceFirstUseful,
     SourceReappeared,
     TargetTitle,
-    WorkBugsAlert,
-    WorkBugsAlertEnded,
 )
 from p2pwatch.domain.observability.node_metric import (
     ChannelLabels,
@@ -458,17 +458,17 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 node_id=event.node_id,
                 skipped_service=event.notification_service,
             )
-        case WorkBugsAlert():
+        case JobBugsAlert():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.work_name}: a bug at each of its last {event.in_a_row} turns",
+                message=f"{event.job_name}: a bug at each of its last {event.in_a_row} turns",
                 detail="cause: see this work's lines in the log",
                 node_id=event.node_id,
             )
-        case WorkBugsAlertEnded():
+        case JobBugsAlertEnded():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.work_name}: {event.in_a_row} turns in a row without a bug",
+                message=f"{event.job_name}: {event.in_a_row} turns in a row without a bug",
                 node_id=event.node_id,
             )
         case ProgressStalledAlert():

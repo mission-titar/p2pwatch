@@ -416,24 +416,24 @@ def _other_tasks() -> set[asyncio.Task[object]]:
 
 
 @pytest.mark.asyncio
-async def test_the_first_turn_starts_at_once() -> None:
+async def test_the_first_iteration_starts_at_once() -> None:
     waker = FakeWaker()
     cycle = _idle_cycle(wait_clock=FakeBlockingMonotonicClock(), waker=waker)
-    await asyncio.wait_for(cycle.wait_for_next_turn(), timeout=1.0)
+    await asyncio.wait_for(cycle.wait_for_next_iteration(), timeout=1.0)
     assert waker.waited_subjects == []
 
 
 @pytest.mark.asyncio
-async def test_after_a_turn_the_next_waits_the_poll_interval() -> None:
+async def test_after_an_iteration_the_next_waits_the_poll_interval() -> None:
     fake_time = FakeTime()
     cycle = _idle_cycle(wait_clock=fake_time.monotonic)
     await cycle.run_once()
-    await asyncio.wait_for(cycle.wait_for_next_turn(), timeout=1.0)
+    await asyncio.wait_for(cycle.wait_for_next_iteration(), timeout=1.0)
     assert fake_time.sleeps == [timedelta(seconds=30)]
 
 
 @pytest.mark.asyncio
-async def test_after_a_turn_that_raised_the_next_waits_the_poll_interval_too() -> None:
+async def test_after_an_iteration_that_raised_the_next_waits_the_poll_interval_too() -> None:
     fake_time = FakeTime()
     cycle = build_cycle(
         client=FakeDownloadClient(list_failures=[ClientAuthError("amuleapi refused the password")]),
@@ -442,7 +442,7 @@ async def test_after_a_turn_that_raised_the_next_waits_the_poll_interval_too() -
     )
     with pytest.raises(ClientAuthError):
         await cycle.run_once()
-    await asyncio.wait_for(cycle.wait_for_next_turn(), timeout=1.0)
+    await asyncio.wait_for(cycle.wait_for_next_iteration(), timeout=1.0)
     assert fake_time.sleeps == [timedelta(seconds=30)]
 
 
@@ -452,7 +452,7 @@ async def test_a_wake_set_before_the_wait_ends_it_at_once_and_cancels_the_polls_
     cycle = _idle_cycle(wait_clock=FakeBlockingMonotonicClock(), waker=waker)
     await cycle.run_once()
     waker.wake(WakeSubject.DOWNLOAD)  # a download decision, as the cataloguer makes one
-    await asyncio.wait_for(cycle.wait_for_next_turn(), timeout=1.0)
+    await asyncio.wait_for(cycle.wait_for_next_iteration(), timeout=1.0)
     assert _other_tasks() == set()
 
 
@@ -461,7 +461,7 @@ async def test_a_wake_during_the_wait_ends_it_and_cancels_the_polls_sleep() -> N
     waker = FakeWaker()
     cycle = _idle_cycle(wait_clock=FakeBlockingMonotonicClock(), waker=waker)
     await cycle.run_once()
-    wait = asyncio.ensure_future(cycle.wait_for_next_turn())
+    wait = asyncio.ensure_future(cycle.wait_for_next_iteration())
     await asyncio.wait_for(_until_waiting_for_a_download_wake(waker), timeout=1.0)
     waker.wake(WakeSubject.DOWNLOAD)  # a download decision, as the cataloguer makes one
     await asyncio.wait_for(wait, timeout=1.0)
@@ -473,7 +473,7 @@ async def test_a_wait_cancelled_at_the_shutdown_raises_and_leaves_no_task() -> N
     waker = FakeWaker()
     cycle = _idle_cycle(wait_clock=FakeBlockingMonotonicClock(), waker=waker)
     await cycle.run_once()
-    wait = asyncio.ensure_future(cycle.wait_for_next_turn())
+    wait = asyncio.ensure_future(cycle.wait_for_next_iteration())
     await asyncio.wait_for(_until_waiting_for_a_download_wake(waker), timeout=1.0)
     wait.cancel()
     with pytest.raises(asyncio.CancelledError):

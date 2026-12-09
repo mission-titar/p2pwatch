@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 
 
 class FreeSpaceMeter(ABC):
-    """Measures the free space the download loop admits a download against."""
+    """Measures the free space the download job admits a download against."""
 
     @abstractmethod
     def free_bytes(self) -> int:

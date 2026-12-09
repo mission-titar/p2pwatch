@@ -192,7 +192,8 @@ async def test_already_completed_shared_hash_is_not_recompleted() -> None:
 
 @pytest.mark.asyncio
 async def test_nothing_is_awaited_between_a_completion_s_write_and_its_notification() -> None:
-    # A completed download is never notified again, so a turn cut between the two would lose it.
+    # A completed download is never notified again, so an iteration cut between the two would lose
+    # it.
     tracked_download_store = FakeTrackedDownloadStore()
     tracked_download_store.states[HASH_A] = DownloadState.DOWNLOADING
     dispatch = FakeEventDispatch()

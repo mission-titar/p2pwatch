@@ -6,15 +6,15 @@ from datetime import timedelta
 
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.steps.function_progress import FunctionProgress
+from p2pwatch.application.steps.job import Job
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.observability.events import ProgressStalledAlert, ProgressStalledAlertEnded
 from p2pwatch.domain.watched_function import WatchedFunction
 
 
-class StallWatch(Work):
+class StallWatch(Job):
     """Looks every ``look_interval``, a minute by default, at each of one client's watched
     functions: one without progress for ``no_progress_alert_after``, 15 minutes by default, has
     its stall alert opened through the node's health, ended once it moves."""
@@ -44,7 +44,7 @@ class StallWatch(Work):
     def __str__(self) -> str:
         return f"stall watch {self._client_name}"
 
-    async def wait_for_next_turn(self) -> None:
+    async def wait_for_next_iteration(self) -> None:
         """Waits the interval between two looks; the first waits nothing, so the count starts
         with the supervision."""
         if self._looked:

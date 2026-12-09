@@ -10,7 +10,8 @@ stores the instant the use-case gives it. ``record_queued`` is dedup-safe (PK = 
 ``ON CONFLICT DO NOTHING``); ``set_completed`` stamps ``completed_at_micros``; ``set_seen`` stamps
 ``latest_seen_at_micros`` and the lifecycle columns (stage 2 spec D12), which
 ``read_latest_seen_at_by_file`` reads back for the lost-download detection;
-``read_tracked_states`` returns the file→state map (the loop reconciles the client's list with it).
+``read_tracked_states`` returns the file→state map (the download job reconciles the client's list
+with it).
 """
 
 import sqlite3
@@ -177,7 +178,7 @@ class SqliteTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
     def read_queued_target_id(self, file: FileKey) -> TargetId | None:
         """``target_id`` the file was queued for, or ``None`` (never queued).
 
-        The download loop uses it to label the completion notification; ``None`` is a normal
+        The download job uses it to label the completion notification; ``None`` is a normal
         case (a shared file the crawler never queued), reported as ``unknown``.
         """
         with wrap_sqlite_errors():

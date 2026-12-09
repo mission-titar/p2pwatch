@@ -48,7 +48,7 @@ async def test_a_clean_stop_writes_its_three_lines_on_stderr_in_order(
                 matcher_path=_DEPLOY / "matcher.yml",
             )
         )
-        # The status read, a work's turn: the supervisor runs.
+        # The status read, a job's iteration: the supervisor runs.
         assert await asyncio.to_thread(
             server.wait_for,
             lambda api: any(request.url.path == "/api/v1/status" for request in api.requests),

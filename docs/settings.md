@@ -20,7 +20,7 @@ cataloguer et être notifié, sans qu'aucun fichier n'atterrisse sur votre disqu
    ```
 
 Rien d'autre ne change. Les mêmes conteneurs démarrent, le catalogue web est servi pareil et les
-notifications partent toujours. Seule la boucle de téléchargement n'est pas câblée, donc
+notifications partent toujours. Seul le job de téléchargement n'est pas câblé, donc
 `ed2k/downloads/incoming` reste vide.
 
 C'est un simple réglage, pas une autre façon de monter le nœud : il n'y a aucun profil compose à
@@ -157,7 +157,7 @@ livré (2 x 300 x 1,3). En dessous, un canal dont le réseau refuse deux recherc
 attendrait entre elles plus longtemps que le délai, et alerterait sans panne : le crawler refuse
 alors de démarrer, en nommant la clé. Pour un délai plus court, baissez d'abord
 `search.backoff.cap_seconds`. De même, `download.poll_interval_seconds` doit rester sous le tiers du
-délai (sous `300` par défaut), pour qu'un tour de téléchargement sain ne passe jamais pour un arrêt.
+délai (sous `300` par défaut), pour qu'une itération de téléchargement saine ne passe jamais pour un arrêt.
 
 Une valeur nulle, négative, infinie, `.nan` ou supérieure à un jour (`86400`) est refusée au
 démarrage, avec un message qui nomme la clé ([Les bornes des durées](#les-bornes-des-durées)). La
