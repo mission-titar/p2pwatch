@@ -1,0 +1,12 @@
+id: no-driving-port-in-composition
+valid:
+  - "from p2pwatch.application.use_cases.request_shutdown import RequestShutdown"
+  - "from p2pwatch.application.ports.driven.wall_clock import WallClock"
+  - "import p2pwatch.application.ports.driven.waker"
+  - "from p2pwatch.adapters.driving.webui.app import build_app"
+  - "from p2pwatch.application.ports import driven"
+invalid:
+  - "from p2pwatch.application.ports.driving.shutdown_requester import ShutdownRequester"
+  - "from p2pwatch_amule.application.ports.driving.container_booter import ContainerBooter as Booter"
+  - "import coverage_checks.application.ports.driving.unit_coverage_checker"
+  - "import p2pwatch.application.ports.driving"

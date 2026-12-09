@@ -224,7 +224,8 @@ flowchart TB
   de la ligne de commande nommée d'après sa sous-commande, qui l'appelle, et lance un cycle de vie
   (le crawl, le port-sync) par le `run` de sa composition, dans le bloc `with` que lui donne la ligne
   de commande (`exit_status_of_crawl()`). La ligne de commande change ainsi l'issue de chaque
-  sous-commande en lignes et en code de sortie.
+  sous-commande en lignes et en code de sortie. `code-pattern-check` refuse un port pilotant
+  importé sous `composition/` ou dans un `__main__.py`.
 - Seul un `__main__.py` lit l'état du processus (`argv`, l'environnement, le répertoire courant, le
   logger racine, le répertoire temporaire) et le passe en valeurs ; un adaptateur reçoit de la composition ce qu'il pilote (un
   répertoire, une URL, un exécutable). Aucun test ne patche un module : `monkeypatch` et

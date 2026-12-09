@@ -26,7 +26,6 @@ from p2pwatch.application.ports.driven.node_metric_reader import NodeMetricReade
 from p2pwatch.application.ports.driven.open_alert_reader import OpenAlertReader
 from p2pwatch.application.ports.driven.status_reading_reader import StatusReadingReader
 from p2pwatch.application.ports.driven.wall_clock import WallClock
-from p2pwatch.application.ports.driving.shutdown_requester import ShutdownRequester
 from p2pwatch.application.use_cases.describe_file import DescribeFile
 from p2pwatch.application.use_cases.describe_health import DescribeHealth
 from p2pwatch.application.use_cases.describe_node import DescribeNode
@@ -35,6 +34,7 @@ from p2pwatch.application.use_cases.describe_source_name import DescribeSourceNa
 from p2pwatch.application.use_cases.list_files import ListFiles
 from p2pwatch.application.use_cases.list_node_metrics import ListNodeMetrics
 from p2pwatch.application.use_cases.list_sources import ListSources
+from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.application.use_cases.run_console_query import RunConsoleQuery
 from p2pwatch.application.use_cases.summarize_crawl import SummarizeCrawl
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
@@ -64,7 +64,7 @@ class ReadingComposer:
         status_reading_reader: StatusReadingReader,
         node_metric_reader: NodeMetricReader,
         open_alert_reader: OpenAlertReader,
-        shutdown_requester: ShutdownRequester,
+        shutdown_requester: RequestShutdown,
     ) -> None:
         self._config = config
         self._crawler_config = config.crawler_config
