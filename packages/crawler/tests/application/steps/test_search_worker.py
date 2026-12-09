@@ -10,7 +10,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
 )
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.cataloguer import Cataloguer
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS, SearchWorker
 from p2pwatch.domain.client_errors import ClientAuthError, ClientUnreachableError, SearchFailedError
 from p2pwatch.domain.file_key import FileKey, Network
@@ -93,7 +93,7 @@ def _worker(
     cataloguer_logger: FakeLogger | None = None,
 ) -> SearchWorker:
     dispatch = dispatch or FakeEventDispatch()
-    file_judge = FileJudge(
+    file_evaluator = FileEvaluator(
         observation_reader=observation_store,
         decision_writer=decision_store,
         decision_reader=decision_store,
@@ -105,7 +105,7 @@ def _worker(
     )
     cataloguer = Cataloguer(
         observation_writer=observation_store,
-        file_judge=file_judge,
+        file_evaluator=file_evaluator,
         dispatch=dispatch,
         wall_clock=fake_time.wall,
         node_id=_NODE_ID,

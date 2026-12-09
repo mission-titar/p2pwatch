@@ -77,7 +77,7 @@ ORDER BY o.observed_at_micros, v.variant_id, o.source_count
 """
 )
 
-# Every filename a file was ever seen under (a file-level veto judges them all); a variant is
+# Every filename a file was ever seen under (a file-level veto evaluates them all); a variant is
 # only ever written with an observation, so the variants alone hold every filename.
 _SELECT_KNOWN_FILENAMES = """
 SELECT DISTINCT filename FROM observation_variants WHERE file_id = ? ORDER BY 1

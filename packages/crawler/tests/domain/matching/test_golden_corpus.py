@@ -40,7 +40,7 @@ _CASES = _corpus_cases()
 @pytest.mark.parametrize("case", _CASES, ids=[str(c["id"]) for c in _CASES])
 def test_golden_corpus(case: dict[str, Any]) -> None:
     engine = _engine()
-    # One file known under several names (aliases of one hash) is judged as a whole.
+    # One file known under several names (aliases of one hash) is evaluated as a whole.
     names = case["filenames"] if "filenames" in case else [case["filename"]]
     decisions = engine.evaluate_file([FileCandidate(filename=str(name)) for name in names])
     if case.get("discarded", False):

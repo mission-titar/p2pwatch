@@ -388,7 +388,7 @@ flowchart LR
   segment, couverture du titre) face aux *marqueurs de source* (agnostiques : `teletoon`, `idf1`,
   `vf`). Un marqueur seul n'identifie aucun épisode, donc il ne fait que **rehausser** une
   identification faible (`notify -> download`), il n'en porte jamais une à lui seul.
-- **Vetos : ce que le fichier n'est pas.** La section `vetoes:` liste des tokens jugés sur **tous**
+- **Vetos : ce que le fichier n'est pas.** La section `vetoes:` liste des tokens évalués sur **tous**
   les noms connus d'un fichier : un seul nom qui déclenche un veto exclut la cible pour tout le
   fichier, à tous les tiers. `foreign_lang` (version étrangère, écritures chinoise, japonaise ou
   coréenne) et `not_episode` (film, générique, extrait) excluent toutes les cibles ; `other_episode`
@@ -803,7 +803,7 @@ alerte a deux lignes : ce qui échoue, puis un texte fixe, ce que la panne coût
 où chercher sa cause (`cause: ...`) ; le journal les joint par `: `, apprise écrit la seconde sous
 la première. Un nom de fichier venu du réseau y est entre accents graves (`code_span`), du code que
 Markdown montre tel quel, comme dans les notifications à la communauté. Un événement qui notifie porte son `node_id`, que sa notification reprend.
-Une notification déjà décidée part même quand son tour est coupé : le juge des fichiers, après
+Une notification déjà décidée part même quand son tour est coupé : l'évaluateur des fichiers, après
 l'écriture d'une décision, le suivi des téléchargements, après celle d'une complétion, le suivi des
 sources, après celle de ses observations, et `NodeHealth`, une fois l'état de sa règle changé, la laissent
 sans rien attendre entre les deux, si bien qu'aucune coupure du tour, par sa limite de temps ou par

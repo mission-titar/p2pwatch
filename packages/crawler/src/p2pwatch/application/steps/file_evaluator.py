@@ -1,11 +1,12 @@
-"""The file judge: evaluate → build what changed → record it in one transaction → wake → dispatch.
+"""The file evaluator: evaluate → build what changed → record it in one transaction → wake →
+dispatch.
 
 APPLICATION ring, PURE orchestration (no ``try/except`` here: a ``StoreError`` is a
 port's error each CALLER absorbs on its own terms, cf. ``Cataloguer`` and
 ``CatalogReevaluator``). Used by BOTH the per-observation pipeline (``cataloguer.py``)
 and the startup catalogue re-evaluation, so the writes, the wake and the event are written once.
 
-The file is judged on EVERY filename the catalog knows for it (``engine.evaluate_file``, spec
+The file is evaluated on EVERY filename the catalog knows for it (``engine.evaluate_file``, spec
 amuleapi-migration §8.4), so its filenames no longer retract each other. The domain's
 ``records_to_write`` decides the rows (spec §7); a download decision also wakes the download
 loop. Returns the number of rows written (0..N; a decision OR a retraction each counts as one).
@@ -37,8 +38,8 @@ from p2pwatch.domain.observability.events import DecisionChange, DecisionsRecord
 from p2pwatch.domain.wake_subject import WakeSubject
 
 
-class FileJudge:
-    """Judges a file against the targets and records what changed; built once, shared."""
+class FileEvaluator:
+    """Evaluates a file against the targets and records what changed; built once, shared."""
 
     def __init__(
         self,
@@ -61,8 +62,8 @@ class FileJudge:
         self._wall_clock = wall_clock
         self._node_id = node_id
 
-    async def rejudge(self, file: FileKey, *, base_candidate: FileCandidate) -> int:
-        """Judge the file on its known filenames, ``base_candidate`` giving the other fields, and
+    async def evaluate(self, file: FileKey, *, base_candidate: FileCandidate) -> int:
+        """Evaluate the file on its known filenames, ``base_candidate`` giving the other fields, and
         record what changed; a change on a file never observed raises ``RuntimeError`` first."""
         filenames = self._observation_reader.read_known_filenames(file)
         fresh = self._engine.evaluate_file(
@@ -76,7 +77,7 @@ class FileJudge:
             return 0
         best = self._observation_reader.read_best_observation(file)
         if best is None:
-            raise RuntimeError(f"file {file.native_id} judged without an observation")
+            raise RuntimeError(f"file {file.native_id} evaluated without an observation")
         dated_decisions = [
             DatedDecision(
                 file=file,

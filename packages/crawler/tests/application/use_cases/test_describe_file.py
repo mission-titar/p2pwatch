@@ -225,7 +225,7 @@ def test_the_first_decision_is_explained_over_every_known_filename() -> None:
     )
 
 
-def test_the_explanation_judges_the_latest_observations_duration_and_bitrate() -> None:
+def test_the_explanation_evaluates_the_latest_observations_duration_and_bitrate() -> None:
     # Each token holds only on the latest observation's exact value (1300 s, 900 kbps).
     media_tokens = {
         "long": {"attr_between": "duration_seconds", "min": 1300.0, "max": 1300.0},

@@ -1,4 +1,4 @@
-"""Recompute a file's match explanation with the engine the crawl judges with (spec W-D7).
+"""Recompute a file's match explanation with the engine the crawl evaluates with (spec W-D7).
 
 ``size_bytes is None`` builds the ``FileCandidate`` directly: the canonical converter
 ``candidate_from_fields`` requires the size a persisted observation always has.
@@ -30,7 +30,7 @@ class MatchingExplainer:
     ) -> Explanation | None:
         """Recompute the explanation of target ``target_id`` over every filename of one file.
 
-        Each filename carries the same fields, as ``FileJudge`` judges a file.
+        Each filename carries the same fields, as ``FileEvaluator`` evaluates a file.
         Return ``None`` if ``target_id`` is unknown to the current config.
         """
         if size_bytes is None:

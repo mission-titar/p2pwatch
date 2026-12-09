@@ -10,7 +10,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
     SqliteObservationStore,
 )
 from p2pwatch.application.steps.cataloguer import Cataloguer
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
@@ -56,7 +56,7 @@ def _cataloguer(
     dispatch: FakeEventDispatch,
     logger: FakeLogger,
 ) -> Cataloguer:
-    file_judge = FileJudge(
+    file_evaluator = FileEvaluator(
         observation_reader=observation_store,
         decision_writer=decision_store,
         decision_reader=decision_store,
@@ -68,7 +68,7 @@ def _cataloguer(
     )
     return Cataloguer(
         observation_writer=observation_store,
-        file_judge=file_judge,
+        file_evaluator=file_evaluator,
         dispatch=dispatch,
         wall_clock=wall_clock,
         node_id=_NODE_ID,

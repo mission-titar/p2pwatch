@@ -45,7 +45,7 @@ from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
@@ -181,8 +181,8 @@ class CrawlComposer:
         )
 
     @LockedCachedProperty
-    def file_judge(self) -> FileJudge:
-        return FileJudge(
+    def file_evaluator(self) -> FileEvaluator:
+        return FileEvaluator(
             observation_reader=self.observation_store,
             decision_writer=self.decision_store,
             decision_reader=self.decision_store,
@@ -278,7 +278,7 @@ class CrawlComposer:
             node_id=self._node_id,
             dispatch=self.dispatch,
             catalog_reevaluator=CatalogReevaluator(
-                file_judge=self.file_judge,
+                file_evaluator=self.file_evaluator,
                 catalog_scan_reader=SqliteCatalogScanReader(self._catalog),
                 progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
                 run_state_reader=self._run_state_reader,
@@ -425,7 +425,7 @@ class CrawlComposer:
             backoff=self.backoff,
             cataloguer=Cataloguer(
                 observation_writer=self.observation_store,
-                file_judge=self.file_judge,
+                file_evaluator=self.file_evaluator,
                 dispatch=self.dispatch,
                 wall_clock=self._wall_clock,
                 node_id=self._node_id,
