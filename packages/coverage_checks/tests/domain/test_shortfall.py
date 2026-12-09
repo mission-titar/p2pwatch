@@ -69,7 +69,7 @@ def test_what_only_another_module_s_test_runs_is_short_naming_its_own_tests() ->
     assert shortfall == Shortfall(
         module=PurePath("src/pkg/sizes.py"),
         own_test_files=(PurePath("tests/test_sizes.py"), PurePath("tests/test_sizes_more.py")),
-        unshutdown_requestments=(7,),
+        unrun_statements=(7,),
         unrun_branches=((5, 7),),
     )
 
@@ -86,7 +86,7 @@ def test_a_function_of_a_module_without_own_tests_is_short() -> None:
     ) == Shortfall(
         module=PurePath("src/pkg/sizes.py"),
         own_test_files=(),
-        unshutdown_requestments=(5, 6, 7),
+        unrun_statements=(5, 6, 7),
         unrun_branches=((5, 6), (5, 7)),
     )
 
@@ -119,7 +119,7 @@ def width():
     assert shortfall == Shortfall(
         module=PurePath("src/pkg/widths.py"),
         own_test_files=(PurePath("tests/test_widths.py"),),
-        unshutdown_requestments=(6,),
+        unrun_statements=(6,),
         unrun_branches=((3, 6),),
     )
 
@@ -145,6 +145,6 @@ def record(names, name):
     assert shortfall == Shortfall(
         module=PurePath("src/pkg/names.py"),
         own_test_files=(PurePath("tests/test_names.py"),),
-        unshutdown_requestments=(),
+        unrun_statements=(),
         unrun_branches=((2, -1),),
     )

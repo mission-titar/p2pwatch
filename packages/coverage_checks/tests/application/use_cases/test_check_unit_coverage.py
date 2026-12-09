@@ -69,13 +69,11 @@ def test_the_report_holds_the_tree_s_problems_then_each_short_module_s_with_the_
     assert report == UnitCoverageReport(
         problems=(
             UnmappedTestFile(test_file=PurePath("tests/test_nothing.py")),
-            Shortfall(
-                module=LONELY, own_test_files=(), unshutdown_requestments=(2,), unrun_branches=()
-            ),
+            Shortfall(module=LONELY, own_test_files=(), unrun_statements=(2,), unrun_branches=()),
             Shortfall(
                 module=OTHER,
                 own_test_files=(OTHER_TESTS,),
-                unshutdown_requestments=(2,),
+                unrun_statements=(2,),
                 unrun_branches=(),
             ),
         ),

@@ -91,7 +91,7 @@ def _shortfall_line(shortfall: Shortfall) -> str:
     unrun = [
         f"{kind} {', '.join(labels)}"
         for kind, labels in (
-            ("statements", [str(statement) for statement in shortfall.unshutdown_requestments]),
+            ("statements", [str(statement) for statement in shortfall.unrun_statements]),
             (
                 "branches",
                 [
