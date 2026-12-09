@@ -2,7 +2,6 @@
 
 import logging
 from pathlib import PurePath
-from typing import Protocol
 
 import pytest
 
@@ -270,30 +269,9 @@ def test_the_help_lists_the_subcommands_and_names_no_observer_mode(
     assert "observer" not in help_text  # the config says ``download.enabled``
 
 
-class _Subcommand(Protocol):
-    def __call__(self, command_line: ArgparseCommandLine, /) -> object: ...
-
-
 def _crawl_nothing(command_line: ArgparseCommandLine) -> None:
     with command_line.exit_status_of_crawl():
         pass
-
-
-_SUBCOMMANDS: dict[str, _Subcommand] = {
-    "validate-config": lambda command_line: command_line.validate_config(
-        ValidateConfigArguments(
-            config_path=_GIVEN_PATHS[0], targets_path=_GIVEN_PATHS[1], matcher_path=_GIVEN_PATHS[2]
-        ),
-        config_validator=FakeConfigValidator(),
-    ),
-    "merge": lambda command_line: command_line.merge(
-        MergeArguments(
-            source_catalogs=(_CWD / "a.db",), destination=_CWD / "out.db", into=False, force=False
-        ),
-        catalog_merger=FakeCatalogMerger(),
-    ),
-    "health": lambda command_line: command_line.health(FakeHealthChecker()),
-}
 
 
 def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> None:
@@ -305,15 +283,39 @@ def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> No
     assert root_logger.level == logging.INFO
 
 
-@pytest.mark.parametrize("subcommand", _SUBCOMMANDS.values(), ids=list(_SUBCOMMANDS))
-def test_every_use_case_s_subcommand_logs_at_info_with_its_logger_name(
-    subcommand: _Subcommand,
-) -> None:
+def test_validate_config_logs_at_info_with_its_logger_name_before_validating() -> None:
     root_logger = logging.Logger("root")
+    config_validator = FakeConfigValidator()
+    config_validator.on_validation = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
 
-    subcommand(_command_line(root_logger))
+    _command_line(root_logger).validate_config(
+        _validate_config_arguments([]), config_validator=config_validator
+    )
 
-    _assert_logs_at_info_with_its_logger_name(root_logger)
+    assert len(config_validator.validated_paths) == 1
+
+
+def test_merge_logs_at_info_with_its_logger_name_before_merging() -> None:
+    root_logger = logging.Logger("root")
+    catalog_merger = FakeCatalogMerger()
+    catalog_merger.on_merge = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
+    arguments = MergeArguments(
+        source_catalogs=(_CWD / "a.db",), destination=_CWD / "out.db", into=False, force=False
+    )
+
+    _command_line(root_logger).merge(arguments, catalog_merger=catalog_merger)
+
+    assert len(catalog_merger.merges) == 1
+
+
+def test_health_logs_at_info_with_its_logger_name_before_checking() -> None:
+    root_logger = logging.Logger("root")
+    health_checker = FakeHealthChecker()
+    health_checker.on_check = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
+
+    _command_line(root_logger).health(health_checker)
+
+    assert health_checker.checks == 1
 
 
 def test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry() -> None:
