@@ -29,11 +29,10 @@ BOOT_SETTINGS = BootSettings(
 class Booter:
     """A BootContainer over the package's fakes, each recording into one action list."""
 
-    def __init__(self, boot_settings: BootSettings = BOOT_SETTINGS) -> None:
+    def __init__(self) -> None:
         self.actions: list[str] = []
         self.amule_conf = FakeAmuleConfStore(self.actions)
         self.container_booter = BootContainer(
-            boot_settings=boot_settings,
             account_provisioner=FakeAccountProvisioner(self.actions),
             amuled_directory_preparer=FakeAmuledDirectoryPreparer(self.actions),
             amule_conf_reader=self.amule_conf,
@@ -46,7 +45,7 @@ class Booter:
 def test_each_step_runs_as_puid_and_pgid_in_order_port_sync_last() -> None:
     booter = Booter()
 
-    booter.container_booter.boot_container()
+    booter.container_booter.boot_container(BOOT_SETTINGS)
 
     # The password follows the directories: amuleapi writes under .aMule as PUID:PGID.
     assert booter.actions == [
@@ -62,7 +61,7 @@ def test_each_step_runs_as_puid_and_pgid_in_order_port_sync_last() -> None:
 def test_first_boot_writes_the_minimal_conf() -> None:
     booter = Booter()
 
-    booter.container_booter.boot_container()
+    booter.container_booter.boot_container(BOOT_SETTINGS)
 
     assert booter.amule_conf.conf == reconcile_conf(None, ec_digest=DIGEST)
 
@@ -72,23 +71,23 @@ def test_an_existing_conf_is_reconciled_not_replaced() -> None:
     existing_conf = "[eMule]\nMaxUpload=42\n\n[ExternalConnect]\nECPassword=dead\n"
     booter.amule_conf.conf = existing_conf
 
-    booter.container_booter.boot_container()
+    booter.container_booter.boot_container(BOOT_SETTINGS)
 
     assert booter.amule_conf.conf == reconcile_conf(existing_conf, ec_digest=DIGEST)
 
 
 @pytest.mark.parametrize("api_password", ["s3cret", "mot de passé"])
 def test_the_admin_password_is_the_one_given(api_password: str) -> None:
-    booter = Booter(replace(BOOT_SETTINGS, api_password=api_password))
+    booter = Booter()
 
-    booter.container_booter.boot_container()
+    booter.container_booter.boot_container(replace(BOOT_SETTINGS, api_password=api_password))
 
     assert f"admin password {api_password} as 1000:1001" in booter.actions
 
 
 def test_port_sync_on_is_enabled() -> None:
-    booter = Booter(replace(BOOT_SETTINGS, port_sync_enabled=True))
+    booter = Booter()
 
-    booter.container_booter.boot_container()
+    booter.container_booter.boot_container(replace(BOOT_SETTINGS, port_sync_enabled=True))
 
     assert booter.actions[-1] == "enable port-sync"

@@ -10,14 +10,13 @@ from p2pwatch_amule.adapters.driven.gluetun_forwarded_port_client import (
 from p2pwatch_amule.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch_amule.application.port_sync_lifecycle import PortSyncLifecycle
 from p2pwatch_amule.application.ports.driven.monotonic_clock import MonotonicClock
-from p2pwatch_amule.application.ports.driving.port_sync_loop_runner import PortSyncLoopRunner
 from p2pwatch_amule.domain.settings import parse_port_sync_settings
 
 _GLUETUN_TIMEOUT_SECONDS = 10
 _AMULE_API_TIMEOUT_SECONDS = 10
 
 
-class PortSyncComposition(PortSyncLoopRunner):
+class PortSyncComposition:
     """Parses port-sync's variables, then assembles and runs ``PortSyncLifecycle`` (composition
     root)."""
 
@@ -36,7 +35,8 @@ class PortSyncComposition(PortSyncLoopRunner):
         self._amule_api_url_opener = amule_api_url_opener
         self._monotonic_clock = monotonic_clock
 
-    def run_port_sync_loop(self) -> None:
+    def run(self) -> None:
+        """Never returns; raises ``SettingsError`` on a refused variable, before any round."""
         port_sync_settings = parse_port_sync_settings(self._env)
         PortSyncLifecycle(
             port_sync_settings=port_sync_settings,

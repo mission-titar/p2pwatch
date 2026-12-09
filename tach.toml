@@ -921,7 +921,6 @@ depends_on = [
   "p2pwatch_amule.domain",
   "p2pwatch_amule.application.ports.driving.api_health_checker",
   "p2pwatch_amule.application.ports.driving.container_booter",
-  "p2pwatch_amule.application.ports.driving.port_sync_loop_runner",
 ]
 
 [[modules]]
@@ -968,15 +967,7 @@ depends_on = [
   "p2pwatch_amule.adapters.driven.system_monotonic_clock",
   "p2pwatch_amule.adapters.driving.cli",
   "p2pwatch_amule.application.port_sync_lifecycle",
-  "p2pwatch_amule.application.ports.driven.account_provisioner",
-  "p2pwatch_amule.application.ports.driven.admin_password_setter",
-  "p2pwatch_amule.application.ports.driven.amule_conf_reader",
-  "p2pwatch_amule.application.ports.driven.amule_conf_writer",
-  "p2pwatch_amule.application.ports.driven.amuled_directory_preparer",
   "p2pwatch_amule.application.ports.driven.monotonic_clock",
-  "p2pwatch_amule.application.ports.driven.service_supervisor",
-  "p2pwatch_amule.application.ports.driving.container_booter",
-  "p2pwatch_amule.application.ports.driving.port_sync_loop_runner",
   "p2pwatch_amule.application.use_cases",
   "p2pwatch_amule.domain",
 ]
@@ -1049,12 +1040,7 @@ depends_on = []
 [[modules]]
 path = "p2pwatch_amule.application.ports.driving.container_booter"
 layer = "ports"
-depends_on = []
-
-[[modules]]
-path = "p2pwatch_amule.application.ports.driving.port_sync_loop_runner"
-layer = "ports"
-depends_on = []
+depends_on = ["p2pwatch_amule.domain"]
 
 # Shared test configuration, no hexagon: no circle holds it.
 [[modules]]

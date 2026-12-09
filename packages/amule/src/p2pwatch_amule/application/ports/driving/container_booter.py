@@ -2,10 +2,13 @@
 
 from abc import ABC, abstractmethod
 
+from p2pwatch_amule.domain.settings import BootSettings
+
 
 class ContainerBooter(ABC):
-    """Refuses the container's variables or prepares the container from them."""
+    """Prepares the container from its boot settings."""
 
     @abstractmethod
-    def boot_container(self) -> None:
-        """Raises ``SettingsError`` on the first refused variable, before any change."""
+    def boot_container(self, boot_settings: BootSettings) -> None:
+        """Provisions amule's account and directories, its conf and API password as
+        ``boot_settings`` give them, then turns port-sync on or off."""

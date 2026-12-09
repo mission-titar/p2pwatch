@@ -1,38 +1,52 @@
-"""The command line: parses a subcommand and calls its driving port."""
+"""The command line: parses a subcommand, then turns its outcome into lines and an exit code."""
 
 import argparse
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 
 from p2pwatch_amule.application.ports.driving.api_health_checker import ApiHealthChecker
 from p2pwatch_amule.application.ports.driving.container_booter import ContainerBooter
-from p2pwatch_amule.application.ports.driving.port_sync_loop_runner import PortSyncLoopRunner
+from p2pwatch_amule.domain.settings import parse_boot_settings
 from p2pwatch_amule.domain.settings_error import SettingsError
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 
-class ArgparseCommandLine:
-    """``boot`` over ``container_booter``, ``port-sync`` over ``port_sync_loop_runner``, ``health``
-    over ``api_health_checker``; a refused variable is printed."""
+@dataclass(frozen=True, kw_only=True)
+class BootArguments:
+    """``boot``, which takes none."""
 
-    def __init__(
-        self,
-        *,
-        container_booter: ContainerBooter,
-        port_sync_loop_runner: PortSyncLoopRunner,
-        api_health_checker: ApiHealthChecker,
-        root_logger: logging.Logger,
-    ) -> None:
-        self._container_booter = container_booter
-        self._port_sync_loop_runner = port_sync_loop_runner
-        self._api_health_checker = api_health_checker
+
+@dataclass(frozen=True, kw_only=True)
+class PortSyncArguments:
+    """``port-sync``, which takes none."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class HealthArguments:
+    """``health``, which takes none."""
+
+
+@dataclass(kw_only=True)
+class ExitStatus:
+    """The exit code of the port-sync run in ``exit_status_of_port_sync``'s block, read after it."""
+
+    code: int = 0
+
+
+class ArgparseCommandLine:
+    """``boot``, ``port-sync`` and ``health``; a refused variable is printed."""
+
+    def __init__(self, *, root_logger: logging.Logger) -> None:
         self._root_logger = root_logger
 
-    def run(self, argv: Sequence[str]) -> int:
-        """Runs the subcommand ``argv`` names, returns its exit code."""
-        _configure_logging(self._root_logger)
+    def parse_arguments(
+        self, argv: Sequence[str]
+    ) -> BootArguments | PortSyncArguments | HealthArguments:
+        """The subcommand ``argv`` names; argparse exits on a refused one."""
         parser = argparse.ArgumentParser(
             prog="p2pwatch_amule",
             description="aMule's container: boot step, port-sync and health check",
@@ -46,17 +60,40 @@ class ArgparseCommandLine:
             "health", help="exit 0 when amuleapi answers, linked to amuled, else 1"
         )
         args = parser.parse_args(argv)
-        if args.command == "health":
-            return 0 if self._api_health_checker.check_api_health() else 1
+        if args.command == "boot":
+            return BootArguments()
+        if args.command == "port-sync":
+            return PortSyncArguments()
+        return HealthArguments()
+
+    def boot(self, env: Mapping[str, str], *, container_booter: ContainerBooter) -> int:
+        """Boots the container on the settings ``env`` gives; a refused variable prints its line,
+        exit 1, before any change."""
+        _configure_logging(self._root_logger)
         try:
-            if args.command == "boot":
-                self._container_booter.boot_container()
-            else:
-                self._port_sync_loop_runner.run_port_sync_loop()
+            boot_settings = parse_boot_settings(env)
         except SettingsError as error:
             print(error, file=sys.stderr)
             return 1
+        container_booter.boot_container(boot_settings)
         return 0
+
+    @contextmanager
+    def exit_status_of_port_sync(self) -> Iterator[ExitStatus]:
+        """Wraps port-sync's run: a refused variable gives its line on stderr and exit 1; any other
+        error escapes as a crash."""
+        _configure_logging(self._root_logger)
+        exit_status = ExitStatus()
+        try:
+            yield exit_status
+        except SettingsError as error:
+            print(error, file=sys.stderr)
+            exit_status.code = 1
+
+    def health(self, api_health_checker: ApiHealthChecker) -> int:
+        """Exit 0 when amuleapi answers, linked to amuled, else 1."""
+        _configure_logging(self._root_logger)
+        return 0 if api_health_checker.check_api_health() else 1
 
 
 def _configure_logging(root_logger: logging.Logger) -> None:
