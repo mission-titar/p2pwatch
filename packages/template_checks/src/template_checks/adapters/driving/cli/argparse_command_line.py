@@ -1,8 +1,9 @@
-"""The command line: parses a subcommand, calls its check, returns the exit code."""
+"""The command line: parses a subcommand, then prints its check's outcome and its exit code."""
 
 import argparse
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import PurePath
 
 from template_checks.application.ports.driving.logic_free_checker import LogicFreeChecker
@@ -13,23 +14,31 @@ from template_checks.domain.broken_input_error import BrokenInputError
 from template_checks.domain.logic_constructs import FilteredLoop, LogicConstruct
 
 
+@dataclass(frozen=True, kw_only=True)
+class LogicFreeArguments:
+    """``logic-free``'s templates directory."""
+
+    templates_directory: PurePath
+
+
+@dataclass(frozen=True, kw_only=True)
+class TemplateAttributesArguments:
+    """``template-attributes``'s templates directory."""
+
+    templates_directory: PurePath
+
+
 class ArgparseCommandLine:
     """``logic-free`` and ``template-attributes``, each over a templates directory. A relative
     path is taken under ``cwd``."""
 
-    def __init__(
-        self,
-        *,
-        logic_free_checker: LogicFreeChecker,
-        template_attribute_lister: TemplateAttributeLister,
-        cwd: PurePath,
-    ) -> None:
-        self._logic_free_checker = logic_free_checker
-        self._template_attribute_lister = template_attribute_lister
+    def __init__(self, *, cwd: PurePath) -> None:
         self._cwd = cwd
 
-    def run(self, argv: Sequence[str]) -> int:
-        """Runs the subcommand ``argv`` names, returns its exit code."""
+    def parse_arguments(
+        self, argv: Sequence[str]
+    ) -> LogicFreeArguments | TemplateAttributesArguments:
+        """The subcommand ``argv`` names, with its directory; argparse exits on a refused one."""
         parser = argparse.ArgumentParser(
             prog="template_checks", description="keep the webui's Jinja templates logic-free"
         )
@@ -45,26 +54,38 @@ class ArgparseCommandLine:
                 "templates_directory", type=self._under_cwd, help="the templates directory"
             )
         args = parser.parse_args(argv)
+        if args.command == "logic-free":
+            return LogicFreeArguments(templates_directory=args.templates_directory)
+        return TemplateAttributesArguments(templates_directory=args.templates_directory)
+
+    def logic_free(
+        self, arguments: LogicFreeArguments, *, logic_free_checker: LogicFreeChecker
+    ) -> int:
+        """Prints each problem of the report, exit 1 on any problem or a broken input."""
         try:
-            if args.command == "logic-free":
-                return self._check_logic_free(args.templates_directory)
-            return self._list_template_attributes(args.templates_directory)
+            logic_free_report = logic_free_checker.check_logic_free(arguments.templates_directory)
         except BrokenInputError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
-
-    def _check_logic_free(self, templates_directory: PurePath) -> int:
-        """Prints each problem of the report, returns 1 on any problem."""
-        logic_free_report = self._logic_free_checker.check_logic_free(templates_directory)
         for problem in logic_free_report.problems:
             print(_problem_line(problem))
         return 1 if logic_free_report.problems else 0
 
-    def _list_template_attributes(self, templates_directory: PurePath) -> int:
-        """Prints the attribute names the templates read, sorted and comma-joined."""
-        template_attribute_listing = self._template_attribute_lister.list_template_attributes(
-            templates_directory
-        )
+    def template_attributes(
+        self,
+        arguments: TemplateAttributesArguments,
+        *,
+        template_attribute_lister: TemplateAttributeLister,
+    ) -> int:
+        """Prints the attribute names the templates read, sorted and comma-joined; exit 1 on a
+        broken input."""
+        try:
+            template_attribute_listing = template_attribute_lister.list_template_attributes(
+                arguments.templates_directory
+            )
+        except BrokenInputError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
         print(",".join(sorted(template_attribute_listing.template_attributes)))
         return 0
 
