@@ -135,16 +135,15 @@ def _crawl(
     root_logger: logging.Logger | None = None,
 ) -> asyncio.Task[None]:
     crawler_composition = CrawlerComposition(
+        config_path=config_path,
+        targets_path=targets_path,
+        matcher_path=_MATCHER,
         webui_address=("127.0.0.1", 0),
         amule_api_address=(server.host, server.port),
         env={"AMULE_API_PASSWORD": PASSWORD},
         root_logger=root_logger or logging.Logger("root"),
     )
-    return asyncio.create_task(
-        crawler_composition.run_crawler(
-            config_path=config_path, targets_path=targets_path, matcher_path=_MATCHER
-        )
-    )
+    return asyncio.create_task(crawler_composition.run())
 
 
 def _webui_bound_address(messages: list[str]) -> tuple[str, int]:

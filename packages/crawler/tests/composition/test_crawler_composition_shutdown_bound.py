@@ -15,7 +15,6 @@ import threading
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Protocol
@@ -139,21 +138,6 @@ def _signal_once_connected(listener: socket.socket) -> None:
         threading.Event().wait()
 
 
-@dataclass(frozen=True, kw_only=True)
-class _Crawling:
-    """The node's crawl through ``composition``, over the config at ``config_path``."""
-
-    composition: CrawlerComposition
-    config_path: Path
-
-    async def __call__(self) -> None:
-        await self.composition.run_crawler(
-            config_path=self.config_path,
-            targets_path=_DEPLOY / "targets.yml",
-            matcher_path=_DEPLOY / "matcher.yml",
-        )
-
-
 def stop_during_a_login_amuled_never_answers() -> None:
     """The node's start against an amuled that never answers, its client's phases outlasting the
     deadline and the last resort."""
@@ -163,13 +147,16 @@ def stop_during_a_login_amuled_never_answers() -> None:
         config_path = Path(directory) / "crawler.yml"
         config_path.write_text(_LOGIN_CONFIG.format(directory=directory), encoding="utf-8")
         composition = CrawlerComposition(
+            config_path=config_path,
+            targets_path=_DEPLOY / "targets.yml",
+            matcher_path=_DEPLOY / "matcher.yml",
             webui_address=("127.0.0.1", 0),
             amule_api_address=listener.getsockname(),
             env={},
             root_logger=logging.Logger("root"),
             amule_api_timeout_seconds=_HANG_SECONDS,
         )
-        _run(_Crawling(composition=composition, config_path=config_path))
+        _run(composition.run)
 
 
 async def _raising_under_a_hanging_close() -> None:

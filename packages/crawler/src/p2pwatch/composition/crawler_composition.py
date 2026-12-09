@@ -11,7 +11,6 @@ from pathlib import Path, PurePath
 from p2pwatch.adapters.driven.asyncio_shutdown_deadline import AsyncioShutdownDeadline
 from p2pwatch.adapters.driven.config.crawler_config import load_config
 from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterruptedError
-from p2pwatch.application.ports.driving.crawler_runner import CrawlerRunner
 from p2pwatch.application.steps.last_resort_at_run_end import LastResortAtRunEnd
 from p2pwatch.composition.process_composer import ProcessComposer
 from p2pwatch.composition.served_webui import serve_webui
@@ -26,27 +25,31 @@ def _print_progress(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-class CrawlerComposition(CrawlerRunner):
+class CrawlerComposition:
     """Loads the config, then assembles and runs the crawler it describes (composition root)."""
 
     def __init__(
         self,
         *,
+        config_path: PurePath,
+        targets_path: PurePath,
+        matcher_path: PurePath,
         webui_address: tuple[str, int],
         amule_api_address: tuple[str, int],
         env: Mapping[str, str],
         root_logger: logging.Logger,
         amule_api_timeout_seconds: float = _AMULE_API_TIMEOUT_SECONDS,
     ) -> None:
+        self._config_path = config_path
+        self._targets_path = targets_path
+        self._matcher_path = matcher_path
         self._webui_address = webui_address
         self._amule_api_address = amule_api_address
         self._env = env
         self._root_logger = root_logger
         self._amule_api_timeout_seconds = amule_api_timeout_seconds
 
-    async def run_crawler(
-        self, *, config_path: PurePath, targets_path: PurePath, matcher_path: PurePath
-    ) -> None:
+    async def run(self) -> None:
         """Opens the resources in one ``async with``, runs ``CrawlerLifecycle`` in it to shutdown,
         then closes them in the reverse order.
 
@@ -56,9 +59,9 @@ class CrawlerComposition(CrawlerRunner):
         error, exits.
         """
         config = load_config(
-            Path(config_path),
-            targets_path=Path(targets_path),
-            matcher_path=Path(matcher_path),
+            Path(self._config_path),
+            targets_path=Path(self._targets_path),
+            matcher_path=Path(self._matcher_path),
             env=self._env,
         )
         crawler_config = config.crawler_config

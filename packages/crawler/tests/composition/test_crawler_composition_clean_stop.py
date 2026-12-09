@@ -36,18 +36,15 @@ async def test_a_clean_stop_writes_its_three_lines_on_stderr_in_order(
 
     with FakeAmuleApiServer(FakeAmuleApi()) as server:
         crawler_composition = CrawlerComposition(
+            config_path=tmp_path / "crawler.yml",
+            targets_path=_DEPLOY / "targets.yml",
+            matcher_path=_DEPLOY / "matcher.yml",
             webui_address=("127.0.0.1", 0),
             amule_api_address=(server.host, server.port),
             env={"AMULE_API_PASSWORD": PASSWORD},
             root_logger=logging.Logger("root"),
         )
-        run = asyncio.create_task(
-            crawler_composition.run_crawler(
-                config_path=tmp_path / "crawler.yml",
-                targets_path=_DEPLOY / "targets.yml",
-                matcher_path=_DEPLOY / "matcher.yml",
-            )
-        )
+        run = asyncio.create_task(crawler_composition.run())
         # The status read, a job's iteration: the supervisor runs.
         assert await asyncio.to_thread(
             server.wait_for,

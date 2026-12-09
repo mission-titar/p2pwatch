@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from p2pwatch.composition.command_line import HEALTH_TIMEOUT_SECONDS
+from p2pwatch.composition.main import HEALTH_TIMEOUT_SECONDS
 
 _DEPLOY = Path(__file__).resolve().parents[4] / "deploy"
 _SECONDS = re.compile(r"(\d+)s")
