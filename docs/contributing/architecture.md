@@ -217,10 +217,14 @@ flowchart TB
   (`CrawlerLifecycle`, `PortSyncLifecycle`) est le programme de son démarrage à son arrêt, que la
   composition lance ; il n'a pas de port. Cas d'usage et étapes ne
   s'importent pas entre eux, ni le cycle de vie. Ce qui n'appelle aucun port va au domaine.
-- Chaque hexagone expose `build_command_line(...)` dans `composition/command_line.py`, qui
-  construit les adaptateurs, les cas d'usage et la ligne de commande ; `__main__.py` lit l'état du
-  processus et appelle `build_command_line(...).run(argv)`. La composition construit chaque graphe
-  quand ce qu'il lui faut existe : au démarrage, dans `build_command_line`.
+- Chaque hexagone a son `main`, dans `composition/main.py` : il construit la ligne de commande, lui
+  fait lire `argv` (`parse_arguments`), puis construit les seuls objets de la sous-commande choisie,
+  par leur classe, une branche par sous-commande ; `__main__.py` lit l'état du processus et appelle
+  `main`. La composition n'implémente aucun port pilotant : `main` passe un cas d'usage à la méthode
+  de la ligne de commande nommée d'après sa sous-commande, qui l'appelle, et lance un cycle de vie
+  (le crawl, le port-sync) par le `run` de sa composition, dans le bloc `with` que lui donne la ligne
+  de commande (`exit_status_of_crawl()`). La ligne de commande change ainsi l'issue de chaque
+  sous-commande en lignes et en code de sortie.
 - Seul un `__main__.py` lit l'état du processus (`argv`, l'environnement, le répertoire courant, le
   logger racine, le répertoire temporaire) et le passe en valeurs ; un adaptateur reçoit de la composition ce qu'il pilote (un
   répertoire, une URL, un exécutable). Aucun test ne patche un module : `monkeypatch` et
