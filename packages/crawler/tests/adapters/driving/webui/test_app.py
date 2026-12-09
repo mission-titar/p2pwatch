@@ -696,6 +696,7 @@ async def test_file_page_shows_its_source_history_in_the_order_read() -> None:
         "2026-10-13 20:00:30Z", "2026-10-13 20:01:00Z", "", "", "n2",
     )  # fmt: skip
     assert "<h2>Source history</h2>" in page
+    assert "<th>Server</th>" in page
     assert "<th>Connectable</th>" in page
     assert page.index("<h2>Observations</h2>") < page.index("<h2>Source history</h2>")
     assert 0 < page.index(sending_line) < page.index(queued_line)
@@ -1101,6 +1102,7 @@ async def test_source_page_shows_its_hash_its_names_and_its_periods() -> None:
     first, last = "2026-10-13 20:00:00Z", "2026-10-13 20:00:30Z"
     assert f"<title>Source {_USER} · p2pwatch</title>" in page
     assert f"<dd>ed2k</dd><dt>User hash</dt><dd>{_USER}</dd>" in page
+    assert "<th>Server</th>" in page
     assert "<th>Connectable</th>" in page
     assert _row(_NAME_LINK, last, "2") in page
     assert _row(file, _NAME_LINK, "queued", "unknown", "unknown", first, last, "", "", "n1") in page
@@ -1142,6 +1144,7 @@ async def test_name_page_lists_the_hashes_that_carried_it_and_its_periods_withou
     page = await _source_name_page()
     stamp = "2026-10-13 20:00:00Z"
     assert "<dd>AnimuseeFMR</dd>" in page
+    assert "<th>Server</th>" in page
     assert "<th>Connectable</th>" in page
     assert _row(_hash_link(_SOURCE), "2026-10-13 20:00:30Z", "2") in page
     assert _row(_hash_link(_OTHER_SOURCE), stamp, "1") in page
