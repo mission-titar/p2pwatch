@@ -74,10 +74,11 @@ observability:
 ```
 
 Dans `matcher.yml`, la section `tokens:` devient `conditions:`, et une référence `{ token: … }`
-d'une règle devient `{ condition: … }`. Une ancienne clé est refusée en nommant la nouvelle :
+devient `{ condition: … }`. Une ancienne clé est refusée en nommant la nouvelle :
 `tokens: was renamed 'conditions', rename it in matcher.yml`. Ce refus de la section cache les
 autres erreurs qu'elle contient : une fois la section renommée, relancez
-[`validate-config`](operate.md#outils-de-catalogue) pour les voir.
+[`validate-config`](operate.md#outils-de-catalogue) pour les voir. La page d'un fichier dit de même
+`Matched conditions:` au lieu de `Matched tokens:`.
 
 `min` et `fuzz` deviennent aussi `min_coverage` et `min_similarity`, sur une condition `coverage`
 comme sur une référence `{ condition: … }`, et le paramètre `{segment}` des regex devient
@@ -175,9 +176,6 @@ Un nœud direct dont la box redirige ses ports redirige désormais `4672/udp` (K
 - **Dans le catalogue, la colonne `media_length_sec` devient `duration_seconds`**, désormais dans
   `observation_variants`, et la colonne `raw_meta` de `observation_variants` et de
   `source_variants` devient `raw_metadata`. Adaptez vos requêtes de la console SQL.
-- **Dans le catalogue, la colonne `contact_point` de `source_variants` devient `server`**, le
-  serveur eD2k où la source est connectée, et la colonne « Contact point » des pages d'un fichier,
-  d'une source et d'un nom devient « Server ». Adaptez vos requêtes de la console SQL.
 - **Dans le catalogue, le `raw_metadata` d'un fichier devient un objet JSON**, au lieu d'une liste
   de paires `[nom, valeur]` : `codec`, `file_type` et `complete_source_count` à son premier
   niveau, et sous `unmapped`, toujours présent, ce que le réseau a envoyé sans qu'aucun champ ne le
