@@ -1,7 +1,6 @@
 """The command line: each subcommand parsed, its refusals turned into lines and exit codes."""
 
 import logging
-from typing import Protocol
 
 import pytest
 
@@ -141,20 +140,6 @@ def test_the_help_lists_the_subcommands(capsys: pytest.CaptureFixture[str]) -> N
     assert "{boot,port-sync,health}" in capsys.readouterr().out
 
 
-class _Subcommand(Protocol):
-    def __call__(self, command_line: ArgparseCommandLine, /) -> object: ...
-
-
-def _boot(command_line: ArgparseCommandLine) -> int:
-    return command_line.boot(_ENV, container_booter=FakeContainerBooter())
-
-
-_SUBCOMMANDS: dict[str, _Subcommand] = {
-    "boot": _boot,
-    "health": lambda command_line: command_line.health(FakeApiHealthChecker()),
-}
-
-
 def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> None:
     assert len(root_logger.handlers) == 1
     formatter = root_logger.handlers[0].formatter
@@ -164,15 +149,24 @@ def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> No
     assert root_logger.level == logging.INFO
 
 
-@pytest.mark.parametrize("subcommand", _SUBCOMMANDS.values(), ids=list(_SUBCOMMANDS))
-def test_every_use_case_s_subcommand_logs_at_info_with_its_logger_name(
-    subcommand: _Subcommand,
-) -> None:
+def test_boot_logs_at_info_with_its_logger_name_before_booting() -> None:
     root_logger = logging.Logger("root")
+    container_booter = FakeContainerBooter()
+    container_booter.on_boot = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
 
-    subcommand(_command_line(root_logger))
+    _command_line(root_logger).boot(_ENV, container_booter=container_booter)
 
-    _assert_logs_at_info_with_its_logger_name(root_logger)
+    assert len(container_booter.boot_settings) == 1
+
+
+def test_health_logs_at_info_with_its_logger_name_before_checking() -> None:
+    root_logger = logging.Logger("root")
+    api_health_checker = FakeApiHealthChecker()
+    api_health_checker.on_check = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
+
+    _command_line(root_logger).health(api_health_checker)
+
+    assert api_health_checker.checks == 1
 
 
 def test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry() -> None:
@@ -188,7 +182,7 @@ def test_a_root_logger_with_a_handler_is_left_as_it_is() -> None:
     handler = logging.NullHandler()
     root_logger.addHandler(handler)
 
-    _boot(_command_line(root_logger))
+    _command_line(root_logger).boot(_ENV, container_booter=FakeContainerBooter())
 
     assert root_logger.handlers == [handler]
     assert root_logger.level == logging.WARNING
