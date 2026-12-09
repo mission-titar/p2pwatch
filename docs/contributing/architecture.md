@@ -172,7 +172,7 @@ développement et en CI, jamais dans une image.
 
 | Hexagone | Paquet | Ports pilotants | Ce que pilotent ses adaptateurs |
 |---|---|---|---|
-| `p2pwatch` | `packages/crawler/` | `CrawlerRunner`, `ConfigValidator`, `CatalogMerger`, `HealthChecker` pour la ligne de commande, un port par page ou contrôle de la webui, `/metrics` compris, que Prometheus appelle | amuleapi, les deux bases SQLite, les horloges, apprise, le `/health` de sa propre webui |
+| `p2pwatch` | `packages/crawler/` | `ConfigValidator`, `CatalogMerger`, `HealthChecker` pour la ligne de commande, un port par page ou contrôle de la webui, `/metrics` compris, que Prometheus appelle | amuleapi, les deux bases SQLite, les horloges, apprise, le `/health` de sa propre webui |
 | `p2pwatch_amule` | `packages/amule/` | `ContainerBooter`, `PortSyncLoopRunner`, `ApiHealthChecker` | `amule.conf`, s6, gluetun, les comptes et répertoires d'amuled, `amuleapi --set-admin-pass-stdin`, le REST d'amuleapi (santé, préférences) |
 | `vex_checks` | `packages/vex_checks/` | `ImageClaimsChecker`, `AppliedClaimsChecker`, `ClaimCoverageChecker` | les VEX, le SBOM Syft, Grype, le SARIF, les règles de code d'ast-grep |
 | `template_checks` | `packages/template_checks/` | `LogicFreeChecker`, `TemplateAttributeLister` | les gabarits de la webui |
@@ -221,8 +221,8 @@ flowchart TB
   construit les adaptateurs, les cas d'usage et la ligne de commande ; `__main__.py` lit l'état du
   processus et appelle `build_command_line(...).run(argv)`. La composition construit chaque graphe
   quand ce qu'il lui faut existe : au démarrage, dans `build_command_line` ; pendant un appel, en
-  implémentant le port pilotant qui le fait (`CrawlerComposition`, `BootComposition`,
-  `PortSyncComposition`, `UnitCoverageComposition`).
+  implémentant le port pilotant qui le fait (`BootComposition`, `PortSyncComposition`,
+  `UnitCoverageComposition`).
 - Seul un `__main__.py` lit l'état du processus (`argv`, l'environnement, le répertoire courant, le
   logger racine, le répertoire temporaire) et le passe en valeurs ; un adaptateur reçoit de la composition ce qu'il pilote (un
   répertoire, une URL, un exécutable). Aucun test ne patche un module : `monkeypatch` et
@@ -257,11 +257,13 @@ flowchart TB
   `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
   garde de sa boucle (§13), il annonce le démarrage, réévalue tout le catalogue et notifie ce qu'il
   a fait, puis le `Supervisor` fait tourner les jobs que la composition a construits (§10.3).
-- **`composition/command_line.py`** (`build_command_line`) construit les ports `crawl`,
-  `validate-config`, `merge` (le cas d'usage `MergeCatalogs`) et `health` (`CheckHealth`, qui lit
-  le `/health` de la webui sur `127.0.0.1` en 2 s au plus) et les passe à la ligne de commande,
-  `adapters/driving/cli/`, qui lit la sous-commande et rend son code de sortie ;
-  `python -m p2pwatch` lit l'état du processus et la lance.
+- **`composition/main.py`** (`main`) fait lire la sous-commande à la ligne de commande,
+  `adapters/driving/cli/`, puis construit les seuls objets de celle-ci : pour `crawl`, la
+  `CrawlerComposition`, qu'il lance dans le bloc où la ligne de commande change ses refus en lignes
+  et en code de sortie ; pour `validate-config`, `merge` et `health`, le cas d'usage
+  (`ValidateConfig`, `MergeCatalogs`, `CheckHealth`, qui lit le `/health` de la webui sur
+  `127.0.0.1` en 2 s au plus), qu'il passe à la ligne de commande, qui l'appelle et rend son code de
+  sortie ; `python -m p2pwatch` lit l'état du processus et appelle `main`.
 
 ## 5. Les recherches
 
@@ -1009,9 +1011,9 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
-| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/job_time_limits.py` (`AmuleJobTimeLimits`, la limite de temps de chaque job), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque job du `Supervisor` compris), `composition/reading_composer.py` (`ReadingComposer`, ce qui vit autant qu'un thread qui lit pour la webui, les lectures de ses pages sur ses deux connexions), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf) |
+| Câblage | `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/job_time_limits.py` (`AmuleJobTimeLimits`, la limite de temps de chaque job), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque job du `Supervisor` compris), `composition/reading_composer.py` (`ReadingComposer`, ce qui vit autant qu'un thread qui lit pour la webui, les lectures de ses pages sur ses deux connexions), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf) |
 | Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/job.py` (`Job`, `SupervisedJob`) |
-| Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
+| Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health` : chaque sous-commande lue, son issue en lignes et en code de sortie) |
 | Les jobs | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un job, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un job), `download_cycle.py` (`DownloadCycle`, un job, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un job), `webui_thread_watch.py` (`WebuiThreadWatch`, un job), `stall_watch.py` (`StallWatch`, un job), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
 | Cas d'usage | `application/use_cases/` : les pages (`summarize_crawl.py`, `describe_*.py`, `list_*.py`, `run_console_query.py`), le contrôle de redémarrage (`request_shutdown.py`), le healthcheck (`check_health.py`), `validate_config.py`, `merge_catalogs.py` |
 | Config | `adapters/driven/config/` (lit les trois fichiers, résout `${VAR}`, les contrôle par leurs schémas pydantic et construit les objets du domaine), `domain/crawler_config.py` (les objets de `crawler.yml` et ses règles entre valeurs) |

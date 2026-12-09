@@ -54,6 +54,9 @@ async def test_real_loop_runs_one_search_and_stops(*, amuled: ApiEndpoint, tmp_p
     config_path = tmp_path / "crawler.yml"
     config_path.write_text(_CONFIG.format(data=tmp_path), encoding="utf-8")
     crawler_composition = CrawlerComposition(
+        config_path=config_path,
+        targets_path=_DEPLOY / "targets.yml",
+        matcher_path=_DEPLOY / "matcher.yml",
         webui_address=("127.0.0.1", 0),
         amule_api_address=(amuled.host, amuled.port),
         env={"AMULE_API_PASSWORD": amuled.password},
@@ -66,13 +69,7 @@ async def test_real_loop_runs_one_search_and_stops(*, amuled: ApiEndpoint, tmp_p
     search_worker_logger.setLevel(logging.INFO)
     default_sigterm = signal.getsignal(signal.SIGTERM)
     try:
-        run = asyncio.create_task(
-            crawler_composition.run_crawler(
-                config_path=config_path,
-                targets_path=_DEPLOY / "targets.yml",
-                matcher_path=_DEPLOY / "matcher.yml",
-            )
-        )
+        run = asyncio.create_task(crawler_composition.run())
         # Without this wait, the test passed before any search even returned.
         await asyncio.wait_for(handler.recorded.wait(), timeout=150.0)
         assert signal.getsignal(signal.SIGTERM) is not default_sigterm

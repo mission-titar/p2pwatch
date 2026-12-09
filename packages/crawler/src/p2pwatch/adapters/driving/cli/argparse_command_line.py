@@ -1,10 +1,11 @@
-"""The command line: parses a subcommand, calls its driving port, returns the exit code."""
+"""The command line: parses a subcommand, then turns its outcome into lines and an exit code."""
 
 import argparse
-import asyncio
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Protocol
 
@@ -14,7 +15,6 @@ from p2pwatch.application.ports.driving.catalog_merger import (
     NewCatalog,
 )
 from p2pwatch.application.ports.driving.config_validator import ConfigValidator
-from p2pwatch.application.ports.driving.crawler_runner import CrawlerRunner
 from p2pwatch.application.ports.driving.health_checker import HealthChecker
 from p2pwatch.domain.config_defaults import (
     DEFAULT_CONFIG_PATH,
@@ -87,30 +87,58 @@ def _problem_line(problem: ConfigProblem) -> str:
     return f"{problem.file_path}: {problem.key}: {problem.message}"
 
 
-class ArgparseCommandLine:
-    """``crawl``, ``validate-config``, ``merge`` and ``health``, each over its driving port; a
-    relative path, the config's default ones included, is taken under ``cwd``."""
+@dataclass(frozen=True, kw_only=True)
+class CrawlArguments:
+    """``crawl``'s three config files."""
 
-    def __init__(
-        self,
-        *,
-        crawler_runner: CrawlerRunner,
-        config_validator: ConfigValidator,
-        catalog_merger: CatalogMerger,
-        health_checker: HealthChecker,
-        root_logger: logging.Logger,
-        cwd: PurePath,
-    ) -> None:
-        self._crawler_runner = crawler_runner
-        self._config_validator = config_validator
-        self._catalog_merger = catalog_merger
-        self._health_checker = health_checker
+    config_path: PurePath
+    targets_path: PurePath
+    matcher_path: PurePath
+
+
+@dataclass(frozen=True, kw_only=True)
+class ValidateConfigArguments:
+    """``validate-config``'s three config files."""
+
+    config_path: PurePath
+    targets_path: PurePath
+    matcher_path: PurePath
+
+
+@dataclass(frozen=True, kw_only=True)
+class MergeArguments:
+    """``merge``'s catalogs and its destination, ``into`` when it is one of them."""
+
+    source_catalogs: tuple[PurePath, ...]
+    destination: PurePath
+    into: bool
+    force: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class HealthArguments:
+    """``health``, which takes none."""
+
+
+@dataclass(kw_only=True)
+class ExitStatus:
+    """The exit code of the crawl run in ``exit_status_of_crawl``'s block, read after it."""
+
+    code: int = 0
+
+
+class ArgparseCommandLine:
+    """``crawl``, ``validate-config``, ``merge`` and ``health``; a relative path, the config's
+    default ones included, is taken under ``cwd``."""
+
+    def __init__(self, *, root_logger: logging.Logger, cwd: PurePath) -> None:
         self._root_logger = root_logger
         self._cwd = cwd
 
-    def run(self, argv: Sequence[str]) -> int:
-        """Runs the subcommand ``argv`` names, returns its exit code."""
-        _configure_logging(self._root_logger)
+    def parse_arguments(
+        self, argv: Sequence[str]
+    ) -> CrawlArguments | ValidateConfigArguments | MergeArguments | HealthArguments:
+        """The subcommand ``argv`` names, with its arguments; argparse exits on a refused one."""
         parser = argparse.ArgumentParser(prog="p2pwatch", description="eMule crawler")
         subparsers = parser.add_subparsers(dest="command", required=True)
         _add_config_options(
@@ -134,39 +162,49 @@ class ArgparseCommandLine:
         subparsers.add_parser("health", help="exit 0 when the webui's /health answers 200, else 1")
         args = parser.parse_args(argv)
         if args.command == "health":
-            return 0 if self._health_checker.check_health() else 1
+            return HealthArguments()
         if args.command == "crawl":
-            return self._crawl(args)
+            return CrawlArguments(
+                config_path=args.config, targets_path=args.targets, matcher_path=args.matcher
+            )
         if args.command == "validate-config":
-            return self._validate_config(args)
-        return self._merge(args)
+            return ValidateConfigArguments(
+                config_path=args.config, targets_path=args.targets, matcher_path=args.matcher
+            )
+        return MergeArguments(
+            source_catalogs=tuple(args.source_catalogs),
+            destination=args.output if args.into is None else args.into,
+            into=args.into is not None,
+            force=args.force,
+        )
 
     def _under_cwd(self, path: str | PurePath) -> PurePath:
         """``path`` under ``cwd``, or as it is when absolute."""
         return self._cwd / path
 
-    def _crawl(self, args: argparse.Namespace) -> int:
+    @contextmanager
+    def exit_status_of_crawl(self) -> Iterator[ExitStatus]:
+        """Wraps the crawl's run: a refused start gives its line on stderr and exit 1, the
+        shutdown deadline's firing its line and exit 0; any other error escapes as a crash."""
+        _configure_logging(self._root_logger)
+        exit_status = ExitStatus()
         try:
-            asyncio.run(
-                self._crawler_runner.run_crawler(
-                    config_path=args.config, targets_path=args.targets, matcher_path=args.matcher
-                )
-            )
+            yield exit_status
         except InvalidConfigError as error:
             for problem in error.problems:
                 line = _problem_line(problem)
                 print(f"Invalid config, refusing to start: {line}", file=sys.stderr, flush=True)
-            return 1
+            exit_status.code = 1
         except OutOfSpaceError as error:
             print(f"Out of disk space, refusing to start: {error}", file=sys.stderr, flush=True)
-            return 1
+            exit_status.code = 1
         except HeldDatabaseError as error:
             print(f"Database in use, refusing to start: {error}", file=sys.stderr, flush=True)
-            return 1
+            exit_status.code = 1
         except RefusedDatabaseError as error:
             _logger.debug("database refused, its trace:", exc_info=error)
             print(f"Database refused, refusing to start: {error}", file=sys.stderr, flush=True)
-            return 1
+            exit_status.code = 1
         except ShutdownDeadlineError:
             # The deadline firing is the crawler keeping its promise not to hang; any other
             # ``TimeoutError`` escapes, and exits non-zero like any crash.
@@ -175,11 +213,16 @@ class ArgparseCommandLine:
                 file=sys.stderr,
                 flush=True,
             )
-        return 0
 
-    def _validate_config(self, args: argparse.Namespace) -> int:
-        config_report = self._config_validator.validate_config(
-            config_path=args.config, targets_path=args.targets, matcher_path=args.matcher
+    def validate_config(
+        self, arguments: ValidateConfigArguments, *, config_validator: ConfigValidator
+    ) -> int:
+        """Prints the config's problems, one line each, or its validity; exit 1 on a problem."""
+        _configure_logging(self._root_logger)
+        config_report = config_validator.validate_config(
+            config_path=arguments.config_path,
+            targets_path=arguments.targets_path,
+            matcher_path=arguments.matcher_path,
         )
         for problem in config_report.problems:
             print(f"Invalid config: {_problem_line(problem)}", file=sys.stderr, flush=True)
@@ -188,17 +231,19 @@ class ArgparseCommandLine:
         print("Config valid", flush=True)
         return 0
 
-    def _merge(self, args: argparse.Namespace) -> int:
+    def merge(self, arguments: MergeArguments, *, catalog_merger: CatalogMerger) -> int:
+        """Merges the catalogs into the destination; a refused merge prints its line, exit 2."""
+        _configure_logging(self._root_logger)
         destination: NewCatalog | ListedSourceCatalog
-        if args.into is None:
-            destination = NewCatalog(path=args.output, force=args.force)
-        elif args.force:
+        if not arguments.into:
+            destination = NewCatalog(path=arguments.destination, force=arguments.force)
+        elif arguments.force:
             print("Merge failed: --force makes no sense with --into", file=sys.stderr, flush=True)
             return 2
         else:
-            destination = ListedSourceCatalog(path=args.into)
+            destination = ListedSourceCatalog(path=arguments.destination)
         try:
-            self._catalog_merger.merge_catalogs(args.source_catalogs, destination=destination)
+            catalog_merger.merge_catalogs(arguments.source_catalogs, destination=destination)
         except OutputIsSourceError as error:
             print(
                 f"Merge failed: output is one of the source catalogs: {error.output}"
@@ -218,3 +263,8 @@ class ArgparseCommandLine:
             print(f"Merge failed: {error}", file=sys.stderr, flush=True)
             return 2
         return 0
+
+    def health(self, health_checker: HealthChecker) -> int:
+        """Exit 0 when the node's webui answers healthy, else 1."""
+        _configure_logging(self._root_logger)
+        return 0 if health_checker.check_health() else 1
