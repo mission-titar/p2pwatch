@@ -15,8 +15,7 @@ reasons this document leaves out.
 - **Closing block**: a tier Spec lot's last block, stacked on top of the others, holding Wrap's corrections.
 - **Teammate**: a named background agent that implements one block, stays idle once its pull request is open, and is
   stopped when the stack merges.
-- **Tier** (Direct or Spec) is a property of the lot; **defect class** (1, 2 or 3) is a property of an adjacent defect
-  found on the way. Two words, so neither is read for the other.
+- **Tier**: Direct or Spec, a property of the lot (Tiers).
 
 ## Tiers
 
@@ -114,12 +113,13 @@ Tier Direct is not drawn: it skips Discuss, Spec and both reviews.
 - **One teammate per block, one working at a time.** The next block starts once the previous one is green locally and
   its pull request open, not once it has merged.
 - **The brief points at the block's row in the spec, the spec, `.claude/CLAUDE.md`, this document's Act, Verify, Integrate
-  (the pull request's body included) and Defect classes, and the branch, and restates nothing.**
+  (the pull request's body included) and Adjacent defects, and the branch, and restates nothing.**
 - **Strict TDD**, as `.claude/CLAUDE.md` states it.
-- **An adjacent defect takes its class** (Defect classes). A defect class 2 question stops the teammate.
-- **The teammate speaks only when it stops**: a defect class 2 question, a blocker (a denied permission included), or
-  continuous integration has started. The lead forwards the operator's answers verbatim and never answers a class 2
-  question itself.
+- **An adjacent defect is fixed in place, asked or backlogged** (Adjacent defects). A question on one stops the
+  teammate.
+- **The teammate speaks only when it stops**: a question on an adjacent defect, a blocker (a denied permission
+  included), or continuous integration has started. The lead forwards the operator's answers verbatim and never answers
+  such a question itself.
 
 ### 4. Verify
 
@@ -178,9 +178,9 @@ Tier Direct is not drawn: it skips Discuss, Spec and both reviews.
   worth most on what the author does not know.
 - Put the block's report last, collapsed: `<details><summary>Block report, for the handoff</summary>`, then
   `</details>`. It holds the evidence (gate, continuous integration, budget, and per new behaviour the test watched
-  failing with the line of its failure output), the departures from the spec, the class 1 fixes, the class 2 questions
-  with their answers, the pitfalls and what was not verified. The handoff is written from these reports, so lose nothing
-  it needs; collapsed, the report stays out of the reader's way. Continuous integration and the stack are already shown
+  failing with the line of its failure output), the departures from the spec, the adjacent defects fixed in place, the
+  questions asked with their answers, the pitfalls and what was not verified. The handoff is written from these
+  reports, so lose nothing it needs; collapsed, the report stays out of the reader's way. Continuous integration and the stack are already shown
   by GitHub, so the visible body repeats neither.
 
 ### 6. Wrap
@@ -197,24 +197,26 @@ Tier Direct is not drawn: it skips Discuss, Spec and both reviews.
   named in the handoff with its exit; (c) `BACKLOG.md` reconciled; (d) the handoff, in
   `agents/handoffs/<ISO date> - handoff - <context>.md`, drafted in the last block before the closing one and
   corrected here: current state, what was built, pitfalls, what is not validated, next step.
-- **(d) also counts the lot's fix-backs, cascaded rebases and the runs they re-triggered**, plus any body the operator
-  called unreadable unprompted. More runs re-triggered than blocks, or an unreadable body, means stacking costs more
-  than pull requests in series.
+- **(d) also counts the fixes made to a lower block, the cascaded rebases and the runs they re-triggered**, plus any
+  body the operator called unreadable unprompted. More runs re-triggered than blocks, or an unreadable body, means
+  stacking costs more than pull requests in series.
 - **(e) The lead reports what was done and the friction met.**
 - **(f) After the stack, or tier Direct's pull request, merges, the lead proposes a release if the lot changed what the
   image ships**, announcing the version number first. The operator decides; the tag is then pushed as `.claude/CLAUDE.md`
   describes (`git tag`). A lot that changes only documents or process ships nothing.
 - **The closing block splits like any other** when it passes a bound.
 
-## Defect classes
+## Adjacent defects
 
-An adjacent defect found on the way takes one class. No hunk of a diff should be unexplainable by the request or by an
-answer the operator gave.
+An adjacent defect found on the way is fixed in place, asked or backlogged. No hunk of a diff should be unexplainable
+by the request or by an answer the operator gave.
 
-1. **Trivial, obviously correct and contained**: fixed in the change that finds it, flagged in its report.
-2. **Larger, and reachable in this lot**: stop and ask the operator **at the moment of discovery**, stating the defect,
-   the size of the fix and the block it would join. Fixing it unasked and backlogging it silently are both wrong.
-3. **Refused by the operator, or another lot's**: `BACKLOG.md`, after the operator's agreement.
+- **Fixed in place**, when trivial, obviously correct and contained: in the change that finds it, flagged in its
+  report.
+- **Asked**, when larger and reachable in this lot: stop and ask the operator **at the moment of discovery**, stating
+  the defect, the size of the fix and the block it would join. Fixing it unasked and backlogging it silently are both
+  wrong.
+- **Backlogged**, when refused by the operator, or another lot's: `BACKLOG.md`, after the operator's agreement.
 
 ## Review findings
 
