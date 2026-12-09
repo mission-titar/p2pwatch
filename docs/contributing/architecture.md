@@ -176,10 +176,10 @@ développement et en CI, jamais dans une image.
 | `coverage_checks` | `packages/coverage_checks/` | `UnitCoverageChecker` | `.coverage`, l'arbre du paquet et son `pyproject.toml` |
 | `amule_bump` | `packages/amule_bump/` | `AmuleBumper` | l'API GitHub, le Dockerfile, le corps de la pull request, `GITHUB_OUTPUT` |
 
-Chaque hexagone se découpe en quatre **anneaux**, lus dans le chemin : `domain/`, `application/`,
+Chaque hexagone se découpe en quatre **cercles**, lus dans le chemin : `domain/`, `application/`,
 `adapters/` et `composition/`, les ports et `adapters/` séparés en `driving/` (ce qui appelle le
 cœur : la ligne de commande, la webui) et `driven/` (ce que le cœur appelle : SQLite, amuleapi). Les
-ports, les cas d'usage, les étapes et le cycle de vie sont les couches de tach dans l'anneau
+ports, les cas d'usage, les étapes et le cycle de vie sont les couches de tach dans le cercle
 `application/`. Un `__main__.py` racine appartient à la composition. Le graphe des imports est un DAG qui pointe vers
 le **domaine pur**.
 

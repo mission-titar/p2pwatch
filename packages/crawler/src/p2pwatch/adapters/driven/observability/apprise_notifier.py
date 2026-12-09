@@ -1,6 +1,6 @@
 """Apprise notifier: each target URL a service, named by its scheme and its audience.
 
-ADAPTER ring (implements ``Notifier``). A service is named by its URL's scheme and its audience,
+ADAPTER circle (implements ``Notifier``). A service is named by its URL's scheme and its audience,
 never by its URL, which carries a webhook's token. On a ``node_id``'s first notification to a
 service, one apprise object is built holding that service's URL alone, so each send has its own
 answer. A ``node_prefix`` service's title is PREFIXED with the ``node_id`` (distributed

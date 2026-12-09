@@ -9,7 +9,7 @@ PACKAGES_DIR = Path(__file__).parents[3]
 _SOURCE_DIRS_BY_MODULE = {
     path.name: path for path in PACKAGES_DIR.glob("*/src/*") if (path / "__init__.py").is_file()
 }
-PORTS_RING = ("application", "ports")
+PORTS_CIRCLE = ("application", "ports")
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -41,7 +41,7 @@ def _module_file(module: str, *, importer_package_dir: Path) -> Path | None:
     return file if file.is_file() else None
 
 
-def source_ring(file: Path) -> tuple[str, ...]:
+def source_circle(file: Path) -> tuple[str, ...]:
     directories = file.relative_to(package_dir(file) / "src").parts[1:-1]
     return (
         directories[:2] if directories[:1] in (("adapters",), ("application",)) else directories[:1]
@@ -50,7 +50,7 @@ def source_ring(file: Path) -> tuple[str, ...]:
 
 def _is_port(definition: ClassDefinition) -> bool:
     file = definition.file
-    return file.is_relative_to(package_dir(file) / "src") and source_ring(file) == PORTS_RING
+    return file.is_relative_to(package_dir(file) / "src") and source_circle(file) == PORTS_CIRCLE
 
 
 def class_def(definition: ClassDefinition) -> ast.ClassDef:

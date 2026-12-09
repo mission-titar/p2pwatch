@@ -1,7 +1,7 @@
 """The file evaluator: evaluate → build what changed → record it in one transaction → wake →
 dispatch.
 
-APPLICATION ring, PURE orchestration (no ``try/except`` here: a ``StoreError`` is a
+APPLICATION circle, PURE orchestration (no ``try/except`` here: a ``StoreError`` is a
 port's error each CALLER absorbs on its own terms, cf. ``Cataloguer`` and
 ``CatalogReevaluator``). Used by BOTH the per-observation pipeline (``cataloguer.py``)
 and the startup catalogue re-evaluation, so the writes, the wake and the event are written once.

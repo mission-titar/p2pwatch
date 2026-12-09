@@ -1,4 +1,4 @@
-"""Every package's doubles: one per file, named after it, in the ring of what it replaces."""
+"""Every package's doubles: one per file, named after it, in the circle of what it replaces."""
 
 import ast
 from collections import defaultdict
@@ -8,7 +8,7 @@ import pytest
 
 from tests.support.port_implementations import (
     PACKAGES_DIR,
-    PORTS_RING,
+    PORTS_CIRCLE,
     ClassDefinition,
     class_def,
     class_definitions,
@@ -17,14 +17,14 @@ from tests.support.port_implementations import (
     parsed,
     ports,
     shown,
-    source_ring,
+    source_circle,
 )
 from tests.support.snake_case import snake_case
 
 # A double implementing no port replaces what an adapter or a step receives, or an outside system.
-_PORTLESS_RINGS = {("adapters", "driven"), ("application", "steps"), ()}
+_PORTLESS_CIRCLES = {("adapters", "driven"), ("application", "steps"), ()}
 # A double replaces the outermost implementation of its port, the one the code under test is handed.
-_RINGS_OUTERMOST_FIRST = ("composition", "adapters", "application")
+_CIRCLES_OUTERMOST_FIRST = ("composition", "adapters", "application")
 
 
 def _is_record(definition: ClassDefinition) -> bool:
@@ -66,21 +66,25 @@ def _doubles_by_file() -> dict[Path, list[ClassDefinition]]:
     }
 
 
-def _source_rings_by_port() -> dict[ClassDefinition, set[tuple[str, ...]]]:
-    """The rings of `src` holding a class that implements each port."""
-    rings_by_port: dict[ClassDefinition, set[tuple[str, ...]]] = defaultdict(set)
+def _source_circles_by_port() -> dict[ClassDefinition, set[tuple[str, ...]]]:
+    """The circles of `src` holding a class that implements each port."""
+    circles_by_port: dict[ClassDefinition, set[tuple[str, ...]]] = defaultdict(set)
     for file in PACKAGES_DIR.glob("*/src/**/*.py"):
-        if source_ring(file) == PORTS_RING:
+        if source_circle(file) == PORTS_CIRCLE:
             continue
         for definition in class_definitions(file):
             for port in ports(definition):
-                rings_by_port[port].add(source_ring(file))
-    return rings_by_port
+                circles_by_port[port].add(source_circle(file))
+    return circles_by_port
 
 
-def _outermost(rings: set[tuple[str, ...]]) -> set[tuple[str, ...]]:
-    """The outermost of `rings`, none when nothing in `src` implements the port."""
-    return {min(rings, key=lambda ring: _RINGS_OUTERMOST_FIRST.index(ring[0]))} if rings else set()
+def _outermost(circles: set[tuple[str, ...]]) -> set[tuple[str, ...]]:
+    """The outermost of `circles`, none when nothing in `src` implements the port."""
+    return (
+        {min(circles, key=lambda circle: _CIRCLES_OUTERMOST_FIRST.index(circle[0]))}
+        if circles
+        else set()
+    )
 
 
 def _writer_reader_pair(reader_name: str) -> list[str]:
@@ -129,25 +133,25 @@ def test_each_fakes_file_holds_one_double_named_after_it() -> None:
     assert double_names_by_misnamed_file == {}
 
 
-def test_each_double_sits_in_the_ring_of_what_it_replaces() -> None:
-    rings_by_port = _source_rings_by_port()
-    expected_rings_by_misplaced_double: dict[str, list[str]] = {}
+def test_each_double_sits_in_the_circle_of_what_it_replaces() -> None:
+    circles_by_port = _source_circles_by_port()
+    expected_circles_by_misplaced_double: dict[str, list[str]] = {}
     for file, doubles in _doubles_by_file().items():
-        ring = file.parent.relative_to(package_dir(file) / "tests" / "fakes").parts
+        circle = file.parent.relative_to(package_dir(file) / "tests" / "fakes").parts
         for double in doubles:
             double_ports = ports(double)
-            expected_rings = (
+            expected_circles = (
                 _outermost(
-                    {port_ring for port in double_ports for port_ring in rings_by_port[port]}
+                    {port_circle for port in double_ports for port_circle in circles_by_port[port]}
                 )
                 if double_ports
-                else _PORTLESS_RINGS
+                else _PORTLESS_CIRCLES
             )
-            if ring not in expected_rings:
-                expected_rings_by_misplaced_double[shown(double)] = sorted(
-                    "/".join(expected_ring) or "." for expected_ring in expected_rings
+            if circle not in expected_circles:
+                expected_circles_by_misplaced_double[shown(double)] = sorted(
+                    "/".join(expected_circle) or "." for expected_circle in expected_circles
                 )
-    assert expected_rings_by_misplaced_double == {}
+    assert expected_circles_by_misplaced_double == {}
 
 
 def test_each_double_implements_one_port_or_one_writer_reader_pair() -> None:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests.support.port_implementations import (
     PACKAGES_DIR,
-    PORTS_RING,
+    PORTS_CIRCLE,
     ClassDefinition,
     class_def,
     class_definitions,
@@ -14,7 +14,7 @@ from tests.support.port_implementations import (
     package_dir,
     ports,
     shown,
-    source_ring,
+    source_circle,
 )
 
 # Doubles that cannot pass their contract (a stub, a spy, one breaking its port), by `shown` name.
@@ -79,7 +79,7 @@ def _package_ports(package: Path) -> list[ClassDefinition]:
     return [
         definition
         for file in sorted(package.glob("src/**/*.py"))
-        if source_ring(file) == PORTS_RING
+        if source_circle(file) == PORTS_CIRCLE
         for definition in class_definitions(file)
     ]
 
@@ -89,7 +89,7 @@ def _implementations(
 ) -> list[ClassDefinition]:
     """The classes of `src` and `tests/fakes` implementing one of `covered_ports`."""
     files = [
-        *(file for file in package.glob("src/**/*.py") if source_ring(file) != PORTS_RING),
+        *(file for file in package.glob("src/**/*.py") if source_circle(file) != PORTS_CIRCLE),
         *(
             file
             for file in package.glob("tests/fakes/**/*.py")
