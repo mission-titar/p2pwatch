@@ -70,7 +70,7 @@ Integration suites (Docker, deselected by default): `docs/contributing/testing.m
 - **`latest` is the most recent of a series; `last` only pairs with `first`.**
 - **No abbreviation but the glossary's**, units and protocol names (`kbps`, `tcp`, `md4`, `ed2k`) aside.
 
-The project's glossary (the shared words, what each means, what it is never called) is `.claude/rules/glossary.md`, which loads when you touch `packages/` or `agents/specs/`: read it before naming a concept anywhere else.
+The project's glossary (the words a reader would misread without it, what each means, what it is never called) is `.claude/rules/glossary.md`, which loads when you touch `packages/` or `agents/specs/`: read it before naming a concept anywhere else.
 
 ## Path-scoped rules
 
