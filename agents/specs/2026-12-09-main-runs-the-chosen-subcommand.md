@@ -23,7 +23,7 @@ Nothing: every subcommand of the six packages keeps its arguments, defaults, hel
 - **D1. Each package's `main` parses its command line, then builds the chosen subcommand's objects alone, in one
   branch per subcommand.** *The program assembles itself at its entry point and
   then hands control over (Martin's Main component, Seemann's composition root), so a reader of `main` finds every
-  subcommand's objects there, by their class.* Blocks 10 to 40.
+  subcommand's objects there, by their class.* Blocks 10 to 40 (Corrected: 10 to 45, block 40 split by package).
 - **D2. The composition implements no driving port: the crawl and port-sync, which are lifecycles, are run by their
   composition's `run`; the boot and the coverage check, which are use cases, are built by `main`.** *A driving port
   is what a use case offers a driving adapter (D7 of the hexagonal spec); the exception the crawl's port made to it,
@@ -32,7 +32,7 @@ Nothing: every subcommand of the six packages keeps its arguments, defaults, hel
   inside a `with` block the command line gives, and hands it a use case to call.** *Translating an outcome for the
   terminal is the driving adapter's role, its tests raising each error in the block; and `main` keeping the
   lifecycle's run, the IDE follows it into code, where a run handed to the command line stopped on a callback
-  Protocol.* Blocks 10 to 40.
+  Protocol.* Blocks 10 to 40 (Corrected: 10 to 45, block 40 split by package).
 - **D4. The command line turns the boot's variables into its settings, which the boot's use case receives at its
   call.** *A driving adapter translates the outside input into the port's request, as it does argv (Cockburn), and a
   use case receives that request at its call, as `ValidateConfig` receives its paths and `BumpAmule` its Dockerfile.*
@@ -89,7 +89,8 @@ checks and tests that hold them: appendix B.
 | 10 | `refactor/crawler-main` | the crawler's `main`, its command line per subcommand, `CrawlerRunner` gone; the spec in its first commit | 560 lines, 16 files |
 | 20 | `refactor/amule-main` | the aMule container's `main`, the boot's settings read by the command line, the two compositions' ports gone | 470 lines, 18 files |
 | 30 | `refactor/coverage-checks-main` | `coverage_checks`'s `main`, the check's temporary directory opened there | 250 lines, 14 files |
-| 40 | `refactor/dev-tools-main` | the same shape in `amule_bump`, `template_checks` and `vex_checks`; the architecture page's rule | 465 lines, 17 files |
+| 40 | `refactor/dev-tools-main` | the same shape in `amule_bump`, `template_checks` and `vex_checks`; the architecture page's rule (Corrected: `amule_bump` and `template_checks` alone, block 40 split by package as this section allows, 750 lines and 20 files measured whole) | 465 lines, 17 files (Corrected: 304 lines, 11 files measured) |
+| 45 | `refactor/vex-checks-main` | (Corrected: block 40's split) the same shape in `vex_checks`; the architecture page's rule | 446 lines, 9 files, measured |
 | 50 | `chore/no-driving-port-in-composition` | the gate's rule, the reading composer's annotation and its test | 45 lines, 6 files |
 | 60 | `docs/main-runs-the-chosen-subcommand-wrap` | closing block | 40 lines, 3 files |
 
@@ -163,9 +164,9 @@ package. They measured the earlier draft of D3, a run handed to the command line
 - **D1.** `main` is a function of `composition/main.py`, tested there; `__main__.py` reads the process's state and
   calls it, its one statement under `# pragma: no cover` as today. `main` constructs the command line, calls its
   `parse_arguments(argv)`, then `match`es the value it returns, one `case` per subcommand and a
-  `case _: assert_never(command)  # pragma: no cover` (`.claude/rules/coverage.md`). Each branch builds its objects
-  inline, as `build_command_line` does today, and returns what the command line's method for that subcommand
-  returns.
+  `case _: assert_never(command)  # pragma: no cover` (`.claude/rules/coverage.md`) (Corrected: the value is named
+  `arguments`, after the `<Subcommand>Arguments` types, block 10). Each branch builds its objects inline, as
+  `build_command_line` does today, and returns what the command line's method for that subcommand returns.
 - **D2.** `CrawlerComposition` and `PortSyncComposition` keep their class and their tests, subclass nothing, receive
   everything in their constructor (the crawl's three paths included, which `run_crawler` took) and expose `run()`.
   `BootComposition` and `UnitCoverageComposition` go: `main` builds `BootContainer` and `CheckUnitCoverage` itself.
@@ -287,6 +288,9 @@ package. They measured the earlier draft of D3, a run handed to the command line
 
 ### Block 40, the development tools
 
+(Corrected: split by package, 40 holding `amule_bump` and `template_checks`, 45 `vex_checks` and the architecture
+page.)
+
 - `amule_bump`, `template_checks`, `vex_checks`: each command line offers `parse_arguments` and its subcommands'
   methods, each `composition/main.py` a `main` building the chosen subcommand's use case alone. `build_amule_bumper`
   stays, a function its tests call, now from `main`'s `bump` branch.
@@ -317,7 +321,8 @@ package. They measured the earlier draft of D3, a run handed to the command line
   appendix C on `main`.
 - No fake standing for a composition: `ls packages/*/tests/fakes/composition` finds nothing after block 30.
 - The exit codes: each command line's tests, one per refusal, with the line it prints; the lines are those of
-  `main` today, read in the diff of the tests (no expected line changes).
+  `main` today, read in the diff of the tests (no expected line changes) (Corrected: but block 20's refused boot
+  variable, checked on its whole line where its prefix was, the line printed unchanged).
 - What must not change: the six packages' `tests/composition/test_main.py` (renamed from `test_command_line.py`,
   assertions unchanged), beside the `tests/test_main.py` that each package keeps for its `__main__.py`, and the
   crawler's composition tests (assertions unchanged).
