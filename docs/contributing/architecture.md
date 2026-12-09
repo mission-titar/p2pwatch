@@ -139,27 +139,30 @@ Le port-sync n'est pas un job du crawler : il tourne dans le conteneur `ed2k` (�
 `crawler.yml` refuse une section `port_sync:`.
 
 Les recherches, la lecture du statut, le suivi des téléchargements, celui des sources et la
-surveillance du thread de la webui sont des jobs (`Job`) : une attente, puis une itération (`run_once()`),
-encore. Le `Supervisor` fait tourner chacun dans sa tâche d'un `TaskGroup`. Chaque job a sa limite de temps (`SupervisedJob`) : la somme des
-bornes sur le chemin de son itération, plus 5 minutes de marge pour ce qui croît avec ce que le nœud
-suit (`composition/job_time_limits.py`). Une itération encore en cours à sa limite est coupée, écrite en
-une ligne, `<job>: past its time limit of <secondes> s`, et compte comme un bug. Une itération qui lève
-échoue seule, et les autres jobs continuent. Une erreur attendue (`ExpectedError`, la base de
+surveillance du thread de la webui sont des jobs (`Job`) : une attente, puis une itération
+(`run_once()`), encore. Le `Supervisor` fait tourner chacun dans sa tâche d'un `TaskGroup`. Chaque
+job a sa limite de temps (`SupervisedJob`) : la somme des bornes sur le chemin de son itération,
+plus 5 minutes de marge pour ce qui croît avec ce que le nœud suit
+(`composition/job_time_limits.py`). Une itération encore en cours à sa limite est coupée, écrite en
+une ligne, `<job>: past its time limit of <secondes> s`, et compte comme un bug. Une itération qui
+lève échoue seule, et les autres jobs continuent. Une erreur attendue (`ExpectedError`, la base de
 toute erreur qu'un port piloté déclare : aMule injoignable, une recherche refusée, un mot de passe
 refusé) s'écrit en une ligne d'avertissement, `<job>: <erreur>`. Toute autre exception est un bug,
 écrit avec sa trace, `bug in <job>`, et l'itération suivante de ce job attend au moins 60 s : le
 plus tardif de ces 60 s et de sa propre attente, jamais leur somme. Une attente qui lève arrête
-encore le nœud. Chaque job se nomme dans ces lignes : `status reading amuled`, `download
-tracking amuled`, `source tracking amuled`, `search 'keroro' amuled kad`, `webui thread watch`.
-Les bugs des itérations sont comptés pour chaque job, dont trois d'affilée ouvrent l'alerte, les
-autres jobs continuant (§10.3). À l'arrêt demandé, il annule chaque job, sous le délai
-d'arrêt armé dès la demande (§13). L'attente vient avant chaque itération, la première comprise, et chaque job la calcule depuis son propre état : pour une recherche, la fin du backoff
-de son client et de son canal, si bien qu'un backoff repris au démarrage retarde aussi la première
+encore le nœud. Chaque job se nomme dans ces lignes : `status reading amuled`,
+`download tracking amuled`, `source tracking amuled`, `search 'keroro' amuled kad`,
+`webui thread watch`. Les bugs des itérations sont comptés pour chaque job, dont trois d'affilée
+ouvrent l'alerte, les autres jobs continuant (§10.3). À l'arrêt demandé, il annule chaque job, sous
+le délai d'arrêt armé dès la demande (§13). L'attente vient avant chaque itération, la première
+comprise, et chaque job la calcule depuis son propre état : pour une recherche, la fin du backoff de
+son client et de son canal, si bien qu'un backoff repris au démarrage retarde aussi la première
 (§5) ; pour le statut, ce qui reste de `health.client_status_interval_seconds` depuis la fin de la
-lecture précédente, rien avant la première ; pour les téléchargements, `download.poll_interval_seconds` ou le réveil d'une
-décision, au premier venu, rien avant la première itération ; pour les sources, ce qui reste de
-`download.sources_interval_seconds` depuis le début de l'itération précédente, rien avant la première ;
-pour la surveillance de la webui, une minute, avant la première itération comprise.
+lecture précédente, rien avant la première ; pour les téléchargements,
+`download.poll_interval_seconds` ou le réveil d'une décision, au premier venu, rien avant la
+première itération ; pour les sources, ce qui reste de `download.sources_interval_seconds` depuis le
+début de l'itération précédente, rien avant la première ; pour la surveillance de la webui, une
+minute, avant la première itération comprise.
 
 ## 4. Architecture interne : six hexagones (Clean / Hexagonal)
 
@@ -305,11 +308,11 @@ Points clés en chemin :
   canal (`connected`, `connectable`), toutes les minutes par défaut, et alerte sur un échec qui
   dure : 2 min pour l'API injoignable, 5 min pour un canal hors de son réseau. La fin de l'alerte
   part après autant de lectures saines d'affilée (§10.1).
-- **Résilience** : une recherche refusée ou un client injoignable fait échouer l'itération une fois le
-  backoff posé et l'événement émis, et le superviseur le journalise en une ligne (§3). `BackoffSaver`,
-  que les recherches partagent, écrit le backoff après chaque recherche qui l'a changé, échouée ou
-  annulée comprise ; une `StoreError` à l'écriture est journalisée, et l'écriture retentée après la
-  recherche suivante.
+- **Résilience** : une recherche refusée ou un client injoignable fait échouer l'itération une fois
+  le backoff posé et l'événement émis, et le superviseur le journalise en une ligne (§3).
+  `BackoffSaver`, que les recherches partagent, écrit le backoff après chaque recherche qui l'a
+  changé, échouée ou annulée comprise ; une `StoreError` à l'écriture est journalisée, et l'écriture
+  retentée après la recherche suivante.
 
 ### 5.1 Une recherche, de bout en bout
 
@@ -389,13 +392,13 @@ flowchart LR
   `vf`). Un marqueur seul n'identifie aucun épisode, donc il ne fait que **rehausser** une
   identification faible (`notify -> download`), il n'en porte jamais une à lui seul.
 - **Vetos : ce que le fichier n'est pas.** La section `vetoes:` liste des conditions évaluées sur
-  **tous** les noms connus d'un fichier : un seul nom qui déclenche un veto exclut la cible pour tout
-  le fichier, à tous les tiers. `foreign_lang` (version étrangère, écritures chinoise, japonaise ou
-  coréenne) et `not_episode` (film, générique, extrait) excluent toutes les cibles ; `other_episode`
-  (un numéro d'épisode explicite de 1 à 3 chiffres, comme `N°065A`, `#065`, `ep 65` ou `S02E14`, qui
-  n'est pas celui de la cible) n'exclut que les autres épisodes. Le nom de la série n'annonce pas de
-  numéro : `Titar 2008` ou `keroro 1080p` n'excluent rien. Les règles restent positives : elles
-  disent ce que le fichier **est**.
+  **tous** les noms connus d'un fichier : un seul nom qui déclenche un veto exclut la cible pour
+  tout le fichier, à tous les tiers. `foreign_lang` (version étrangère, écritures chinoise,
+  japonaise ou coréenne) et `not_episode` (film, générique, extrait) excluent toutes les cibles ;
+  `other_episode` (un numéro d'épisode explicite de 1 à 3 chiffres, comme `N°065A`, `#065`, `ep 65`
+  ou `S02E14`, qui n'est pas celui de la cible) n'exclut que les autres épisodes. Le nom de la série
+  n'annonce pas de numéro : `Titar 2008` ou `keroro 1080p` n'excluent rien. Les règles restent
+  positives : elles disent ce que le fichier **est**.
 - **Fragments** : `fragments:` nomme des morceaux de regex bruts (le repère d'un numéro d'épisode,
   la garde contre les dates), substitués en `{nom}` dans les conditions `regex` au chargement. Un
   fragment ne peut ni porter le nom d'un champ de cible (`absolute_number`, `title`…) ni en citer un
@@ -668,18 +671,20 @@ dépend d'un réseau que la ligne ne porte pas.
 ### 8.3 L'historique des sources
 
 Le suivi des sources (`SourceWatcher`), un job à part du suivi des téléchargements, lit à
-chaque itération la file du client, puis les sources de chaque téléchargement du crawler qu'elle liste
-sans le dire terminé (`SourceClient.sources` : `GET /downloads/{hash}/clients` en pages, puis un
-`GET /clients/{ecid}` par source), et les écrit en une transaction par téléchargement. À part, une
-erreur en lisant des sources ne saute aucune étape des téléchargements. Sa première itération part au
-démarrage, chaque suivante `download.sources_interval_seconds` (300 s par défaut) après le début de la
-précédente, que la lecture ait abouti ou non : une itération plus longue que l'intervalle est suivie de la
-suivante dès sa fin. `SourceWatcher` tient cet instant en mémoire, sur l'horloge monotone.
+chaque itération la file du client, puis les sources de chaque téléchargement du crawler qu'elle
+liste sans le dire terminé (`SourceClient.sources` : `GET /downloads/{hash}/clients` en pages, puis
+un `GET /clients/{ecid}` par source), et les écrit en une transaction par téléchargement. À part,
+une erreur en lisant des sources ne saute aucune étape des téléchargements. Sa première itération
+part au démarrage, chaque suivante `download.sources_interval_seconds` (300 s par défaut) après le
+début de la précédente, que la lecture ait abouti ou non : une itération plus longue que
+l'intervalle est suivie de la suivante dès sa fin. `SourceWatcher` tient cet instant en mémoire, sur
+l'horloge monotone.
 
 ```mermaid
 flowchart LR
-  s["sources<br/>network, native_id"] --> v["source_variants<br/>file_id, name, software, role,<br/>server, connectable,<br/>raw_metadata, node_id"]
-  v --> o["source_observations<br/>observed_at_micros, session_received_bytes"]
+  s["sources<br/>network, native_id"] --> v["source_variants<br/>file_id, name, software,
+  role,<br/>server, connectable,<br/>raw_metadata, node_id"] v -->
+  o["source_observations<br/>observed_at_micros, session_received_bytes"]
 ```
 
 - **`sources`**, l'identité : `source_id` est un UUID v5 de `network:native_id`, comme `file_id`
@@ -688,37 +693,38 @@ flowchart LR
 - **`source_variants`**, un jeu de propriétés qu'un nœud a vu sur un fichier, `node_id` compris,
   dédupliqué par `content_hash`, comme `observation_variants`. `source_id` est `NULL` sans user
   hash. `raw_metadata` ne garde que les clés stables que l'adaptateur choisit : une vitesse, un rang
-  de file ou un compteur ferait une variante à chaque lecture. Aucune colonne ne porte l'adresse d'un
-  pair ; `server` est celle du serveur eD2k où la source est connectée.
+  de file ou un compteur ferait une variante à chaque lecture. Aucune colonne ne porte l'adresse
+  d'un pair ; `server` est celle du serveur eD2k où la source est connectée.
 - **`source_observations`**, une observation par variante et par lecture, en microsecondes, avec
   `session_received_bytes`, le compteur d'octets qu'aMule tient pour ce client (reçus de lui tous
   fichiers confondus, remis à zéro quand aMule recrée le client). La clé primaire
-  `(variant_id, observed_at_micros)` refuse une seconde observation au même instant ; l'écrivain l'insère
-  avec `ON CONFLICT DO NOTHING`, jamais `OR IGNORE`, qui avalerait aussi le `CHECK` du compteur
-  (§8.2).
+  `(variant_id, observed_at_micros)` refuse une seconde observation au même instant ; l'écrivain
+  l'insère avec `ON CONFLICT DO NOTHING`, jamais `OR IGNORE`, qui avalerait aussi le `CHECK` du
+  compteur (§8.2).
 
-Un état qu'aMule traverse de lui-même (`idle`, `connecting`...) prend l'utilité de la dernière observation de
-la source sur ce fichier et ce nœud (par `source_id`, ou par nom sans user hash), si cette observation tombe
-dans les `3 x (download.sources_interval_seconds + download.poll_interval_seconds)` qui précèdent la
-lecture (le poll n'y est qu'une marge par intervalle) et que son compteur ne dépasse pas celui de la lecture ; sinon le rôle est `undetermined`.
-Le délai tolère une lecture manquée.
+Un état qu'aMule traverse de lui-même (`idle`, `connecting`...) prend l'utilité de la dernière
+observation de la source sur ce fichier et ce nœud (par `source_id`, ou par nom sans user hash), si
+cette observation tombe dans les
+`3 x (download.sources_interval_seconds + download.poll_interval_seconds)` qui précèdent la lecture
+(le poll n'y est qu'une marge par intervalle) et que son compteur ne dépasse pas celui de la
+lecture ; sinon le rôle est `undetermined`. Le délai tolère une lecture manquée.
 
 Toutes ces tables sont append-only, comme le reste du catalogue. `merge` copie `sources` et
-`source_variants` comme les autres tables, et `source_observations` comme `observations`, la variante
-retrouvée par son `content_hash` : une union, indépendante de l'ordre et rejouable.
+`source_variants` comme les autres tables, et `source_observations` comme `observations`, la
+variante retrouvée par son `content_hash` : une union, indépendante de l'ordre et rejouable.
 
 La webui ne stocke aucune période : elle les calcule à l'affichage, en SQL, par des fonctions de
-fenêtre sur les seules observations de l'intervalle de la page, 7 jours au plus. Une période réunit les
-observations consécutives d'une source sur un fichier et un nœud, et se coupe quand la variante change,
-quand l'écart entre deux observations passe `webui.source_period_gap_seconds`, ou quand le compteur
-baisse. Seule une période `sending` montre des octets reçus : la croissance du compteur entre sa
-première et sa dernière observation.
+fenêtre sur les seules observations de l'intervalle de la page, 7 jours au plus. Une période réunit
+les observations consécutives d'une source sur un fichier et un nœud, et se coupe quand la variante
+change, quand l'écart entre deux observations passe `webui.source_period_gap_seconds`, ou quand le
+compteur baisse. Seule une période `sending` montre des octets reçus : la croissance du compteur
+entre sa première et sa dernière observation.
 
 Les alertes `first_useful` et `reappeared` se décident pour chaque lecture utile d'un téléchargement,
-une fois sa transaction validée, d'après les observations de la source antérieures au début de l'itération
-([Historique des sources](../operate.md#historique-des-sources)). La dernière observation de chaque
-variante avant ce début coûte une recherche sur la clé primaire, quelle que soit la longueur de
-l'historique.
+une fois sa transaction validée, d'après les observations de la source antérieures au début de
+l'itération ([Historique des sources](../operate.md#historique-des-sources)). La dernière
+observation de chaque variante avant ce début coûte une recherche sur la clé primaire, quelle que
+soit la longueur de l'historique.
 
 ## 9. Port-sync High-ID (optionnel)
 
@@ -794,43 +800,43 @@ politique, du rendu par apprise et du câblage.
 Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi
 (`NotificationOutbox`), une entrée par service de son audience, sauf celui que son plan saute
 (`skipped_service`, le service dont l'alerte dit les refus, §10.2). Chaque service a son
-job du notifieur (`NotificationSender`, `notification sending discord community` dans le journal), qui
-envoie la plus ancienne de ce service à chaque itération, dans `notification_timeout_seconds`, puis la
-retire ; un envoi annulé garde son entrée. Un service qui ne répond plus ne retient ainsi que les
-siennes.
-Une notification à la communauté y est une valeur typée (`TierRise`, `SourceAlert`,
+job du notifieur (`NotificationSender`, `notification sending discord community` dans le journal),
+qui envoie la plus ancienne de ce service à chaque itération, dans `notification_timeout_seconds`,
+puis la retire ; un envoi annulé garde son entrée. Un service qui ne répond plus ne retient ainsi
+que les siennes. Une notification à la communauté y est une valeur typée (`TierRise`, `SourceAlert`,
 `CompletedDownload`) : le domaine n'écrit que du texte brut, l'adaptateur `AppriseNotifier` en écrit
 le Markdown. Aux opérations, la notification relaie la ligne de log (`RelayedLogLine`). Celle d'une
 alerte a deux lignes : ce qui échoue, puis un texte fixe, ce que la panne coûte (`impact: ...`) ou
 où chercher sa cause (`cause: ...`) ; le journal les joint par `: `, apprise écrit la seconde sous
 la première. Un nom de fichier venu du réseau y est entre accents graves (`code_span`), du code que
-Markdown montre tel quel, comme dans les notifications à la communauté. Un événement qui notifie porte son `node_id`, que sa notification reprend.
-Une notification déjà décidée part même quand son itération est coupée : l'évaluateur des fichiers, après
-l'écriture d'une décision, le suivi des téléchargements, après celle d'une complétion, le suivi des
-sources, après celle de ses observations, et `NodeHealth`, une fois l'état de sa règle changé, la laissent
-sans rien attendre entre les deux, si bien qu'aucune coupure de l'itération, par sa limite de temps ou par
-l'arrêt, ne tombe entre l'écriture et l'entrée. Leurs limites de temps ne
-comptent donc aucun envoi. À l'arrêt, le cycle de vie envoie ce que garde la boîte d'envoi, par un
-notifieur à lui, tous les services à la fois (`empty_the_outbox`), dans la borne de l'arrêt, avant
-de fermer les ressources. La boîte d'envoi ne vit qu'en mémoire : ce qu'elle garde quand le
-processus meurt, ou quand la borne de l'arrêt coupe ses derniers envois, est perdu.
-Les métriques du nœud sont un état à nous : le dispatcher les écrit par le `NodeMetricWriter`
-d'`InMemoryNodeMetricStore`, et la route `/metrics` de la webui les lit par le cas d'usage
-`ListNodeMetrics`, derrière son port pilotant `NodeMetricLister`, puis écrit elle-même le format
-texte 0.0.4 de Prometheus. Le domaine porte le catalogue des métriques, compteurs `NodeCounter` et
-jauges `NodeGauge`, chacun avec sa description et sa classe de labels (`ChannelLabels`,
-`ClientLabels`, `DecisionLabels`, `SourceAlertLabels`, ou aucune) : un `CounterIncrement` ne
-prend qu'un compteur, un `GaugeSetting` qu'une jauge, et des labels d'une autre classe que celle
-de la métrique lèvent une erreur à la construction. Chaque classe écrit ses paires (nom, texte),
-que le store garde telles quelles pour l'exposition. Rien ne scrape `/metrics`
-par défaut : pointez-y votre propre Prometheus si vous voulez des tableaux de bord.
+Markdown montre tel quel, comme dans les notifications à la communauté. Un événement qui notifie
+porte son `node_id`, que sa notification reprend. Une notification déjà décidée part même quand son
+itération est coupée : l'évaluateur des fichiers, après l'écriture d'une décision, le suivi des
+téléchargements, après celle d'une complétion, le suivi des sources, après celle de ses
+observations, et `NodeHealth`, une fois l'état de sa règle changé, la laissent sans rien attendre
+entre les deux, si bien qu'aucune coupure de l'itération, par sa limite de temps ou par l'arrêt, ne
+tombe entre l'écriture et l'entrée. Leurs limites de temps ne comptent donc aucun envoi. À l'arrêt,
+le cycle de vie envoie ce que garde la boîte d'envoi, par un notifieur à lui, tous les services à la
+fois (`empty_the_outbox`), dans la borne de l'arrêt, avant de fermer les ressources. La boîte
+d'envoi ne vit qu'en mémoire : ce qu'elle garde quand le processus meurt, ou quand la borne de
+l'arrêt coupe ses derniers envois, est perdu. Les métriques du nœud sont un état à nous : le
+dispatcher les écrit par le `NodeMetricWriter` d'`InMemoryNodeMetricStore`, et la route `/metrics`
+de la webui les lit par le cas d'usage `ListNodeMetrics`, derrière son port pilotant
+`NodeMetricLister`, puis écrit elle-même le format texte 0.0.4 de Prometheus. Le domaine porte le
+catalogue des métriques, compteurs `NodeCounter` et jauges `NodeGauge`, chacun avec sa description
+et sa classe de labels (`ChannelLabels`, `ClientLabels`, `DecisionLabels`, `SourceAlertLabels`, ou
+aucune) : un `CounterIncrement` ne prend qu'un compteur, un `GaugeSetting` qu'une jauge, et des
+labels d'une autre classe que celle de la métrique lèvent une erreur à la construction. Chaque
+classe écrit ses paires (nom, texte), que le store garde telles quelles pour l'exposition. Rien ne
+scrape `/metrics` par défaut : pointez-y votre propre Prometheus si vous voulez des tableaux de
+bord.
 
 **Discipline de frontière** : les échecs d'appel au démon, et les envois que refuse un
 service de notification ou qui dépassent `notification_timeout_seconds`, sont **absorbés**
 (dégradation), écrits en une ligne ; toute autre exception du notifieur est un bug, écrit avec sa
 trace (§10.3) ; un échec dans un composant in-process testé à 100 % (par exemple
-`InMemoryNodeMetricStore`) est un bug, pas un transitoire : il fait échouer son itération, écrit avec sa
-trace, et l'itération suivante de son job attend au moins 60 s (§3).
+`InMemoryNodeMetricStore`) est un bug, pas un transitoire : il fait échouer son itération, écrit
+avec sa trace, et l'itération suivante de son job attend au moins 60 s (§3).
 
 ### 10.1 La santé du nœud
 
@@ -883,8 +889,8 @@ faite des champs de ses deux événements, qui ne portent que ce qui nomme son s
 constantes du run : deux alertes ne sont égales que pour le même sujet. Ses deux événements se
 nomment d'après leur sujet et leur règle (`ClientUnreachableAlert`) ou d'après leur seule règle
 (`DiskSpaceLowAlert`, `SendsFailedAlert`), celui de la fin suffixé `Ended`. Chaque
-règle d'une dépendance porte la sienne, que le type exige : mypy refuse une règle sans alerte comme une
-alerte sans fin. `NodeHealth` publie les ouvertes, chacune avec l'instant de son ouverture, dans
+règle d'une dépendance porte la sienne, que le type exige : mypy refuse une règle sans alerte comme
+une alerte sans fin. `NodeHealth` publie les ouvertes, chacune avec l'instant de son ouverture, dans
 `InMemoryOpenAlertStore`, que le thread de la webui lit sans verrou : la page Node les liste en
 leurs deux lignes, et `/health` répond 503 tant qu'une est ouverte, chacune nommée par sa première
 ligne (§13). Elles ne survivent pas à un redémarrage : « node online » a pour seconde ligne
@@ -914,9 +920,9 @@ connexions refusées en 60 s, et 30 minutes bornent l'attente d'un mot de passe 
 (`SearchFailedError`). Un client injoignable ou un mot de passe refusé n'enregistre rien, si bien
 qu'une panne d'aMule ne guérit pas le canal.
 
-**Le disque des téléchargements.** Une dépendance par client (`download disk amuled`) : à chaque mesure
-de l'espace libre, la décision de téléchargement enregistre s'il est sous son plancher, sous lequel
-aucun téléchargement ne démarre. Un nœud sans `download:` n'a pas cette dépendance.
+**Le disque des téléchargements.** Une dépendance par client (`download disk amuled`) : à chaque
+mesure de l'espace libre, la décision de téléchargement enregistre s'il est sous son plancher, sous
+lequel aucun téléchargement ne démarre. Un nœud sans `download:` n'a pas cette dépendance.
 
 **Les services de notification.** Chaque URL configurée est un service (`NotificationService`),
 nommé par le schéma de son URL et son audience, jamais par l'URL, qui porte le jeton d'un webhook :
@@ -939,9 +945,9 @@ sous `BUGS` : une itération qui lève autre chose qu'une erreur attendue, ou qu
 temps, a rencontré un bug. Les itérations saines d'un job rapide ne cachent pas ainsi les bugs d'un
 lent. L'alerte porte le nom du job dans le journal, qui le distingue des autres : la
 configuration refuse un mot-clé listé deux fois, la seule façon pour deux jobs de partager un
-nom. Une ouverture ou une fin qui lève est un bug de cette itération, écrit avec sa trace, et rien d'autre.
-Aucun objet n'est reconstruit et le crawler ne redémarre jamais de lui-même : les autres jobs
-tournent toujours, chaque bug garde sa ligne et sa trace, et l'opérateur redémarre le nœud ou
+nom. Une ouverture ou une fin qui lève est un bug de cette itération, écrit avec sa trace, et rien
+d'autre. Aucun objet n'est reconstruit et le crawler ne redémarre jamais de lui-même : les autres
+jobs tournent toujours, chaque bug garde sa ligne et sa trace, et l'opérateur redémarre le nœud ou
 signale le bug.
 
 La composition connecte le client aMule une fois, au démarrage, et le déconnecte au déroulé de
@@ -967,17 +973,17 @@ progrès de chaque activité surveillée (`WatchedActivity`) : le crawl sur chaq
 (`WatchedDownloads`). Une recherche fait progresser le crawl sur son canal dès qu'un fichier de sa
 réponse est enregistré, ou quand sa réponse ne contient aucun résultat, si bien qu'un nœud qui ne
 trouve rien n'alerte pas ; une réponse dont chaque résultat est illisible, une dérive du protocole
-du client, ne le fait pas progresser. Une itération de téléchargement fait progresser les téléchargements
-quand chacune de ses étapes est faite : la liste du client lue, chaque écriture du suivi passée,
-l'espace libre mesuré et les candidats écrits, les téléchargements démarrés. Un candidat sauté pour
-une cible complète, ou différé faute d'espace, laisse l'itération faite. `ActivityProgress`, construit
-une fois par client à côté de ses dépendances, garde le dernier progrès de chacune sur l'horloge
-monotone. `StallWatch`, un job par client (`stall watch amuled`), ouvre l'alerte d'une activité
-sans progrès depuis le délai, compté depuis son dernier progrès ou depuis son premier regard, et la
-finit au premier progrès. La configuration refuse un délai sous deux fois l'attente la plus longue
-du backoff (2 x 390 s avec celui livré), si bien qu'un canal refusé deux fois de suite n'alerte
-pas, et un intervalle des itérations de téléchargement à partir du tiers du délai, si bien que des itérations
-saines n'alertent pas.
+du client, ne le fait pas progresser. Une itération de téléchargement fait progresser les
+téléchargements quand chacune de ses étapes est faite : la liste du client lue, chaque écriture du
+suivi passée, l'espace libre mesuré et les candidats écrits, les téléchargements démarrés. Un
+candidat sauté pour une cible complète, ou différé faute d'espace, laisse l'itération faite.
+`ActivityProgress`, construit une fois par client à côté de ses dépendances, garde le dernier
+progrès de chacune sur l'horloge monotone. `StallWatch`, un job par client (`stall watch amuled`),
+ouvre l'alerte d'une activité sans progrès depuis le délai, compté depuis son dernier progrès ou
+depuis son premier regard, et la finit au premier progrès. La configuration refuse un délai sous
+deux fois l'attente la plus longue du backoff (2 x 390 s avec celui livré), si bien qu'un canal
+refusé deux fois de suite n'alerte pas, et un intervalle des itérations de téléchargement à partir
+du tiers du délai, si bien que des itérations saines n'alertent pas.
 
 ## 11. Invariants de conception (récapitulatif)
 
@@ -1051,10 +1057,10 @@ pose pour tout le run un seul gestionnaire simple de SIGINT et de SIGTERM, que C
 prochaine instruction du thread principal, quoi que tienne la boucle ; une requête SQLite le retarde
 jusqu'à son prochain contrôle ou sa fin. Le premier signal écrit sa ligne et demande l'arrêt : le
 dernier recours est armé dans le gestionnaire même, la demande d'arrêt est posée au tour suivant de
-la boucle. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le gestionnaire
-ne lève rien, sa ligne perdue quand stderr n'a plus de lecteur : `sqlite3` avale une exception levée
-dans un gestionnaire de progression, et une levée à n'importe quelle instruction couperait une
-fonction synchrone en pleine écriture.
+la boucle. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le
+gestionnaire ne lève rien, sa ligne perdue quand stderr n'a plus de lecteur : `sqlite3` avale une
+exception levée dans un gestionnaire de progression, et une levée à n'importe quelle instruction
+couperait une fonction synchrone en pleine écriture.
 
 **Un arrêt retenu sort en 1.** `faulthandler` ne garde qu'un minuteur par processus, et le même
 `FaulthandlerExitTimer` en tient le dernier recours de l'arrêt. Dès que l'arrêt est décidé, à sa

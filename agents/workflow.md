@@ -180,8 +180,8 @@ Tier Direct is not drawn: it skips Discuss, Spec and both reviews.
   `</details>`. It holds the evidence (gate, continuous integration, budget, and per new behaviour the test watched
   failing with the line of its failure output), the departures from the spec, the adjacent defects fixed in place, the
   questions asked with their answers, the pitfalls and what was not verified. The handoff is written from these
-  reports, so lose nothing it needs; collapsed, the report stays out of the reader's way. Continuous integration and the stack are already shown
-  by GitHub, so the visible body repeats neither.
+  reports, so lose nothing it needs; collapsed, the report stays out of the reader's way. Continuous integration and the
+  stack are already shown by GitHub, so the visible body repeats neither.
 
 ### 6. Wrap
 
