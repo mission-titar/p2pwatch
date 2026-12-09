@@ -13,7 +13,7 @@ from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.source import SourceKey
-from p2pwatch.domain.watched_function import WatchedFunction
+from p2pwatch.domain.watched_activity import WatchedActivity
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -204,15 +204,15 @@ class JobBugsAlertEnded:
 
 @dataclass(kw_only=True, frozen=True)
 class ProgressStalledAlert:
-    # A watched function, such as the crawl on amuled's kad, without progress for that long.
-    function: WatchedFunction
+    # A watched activity, such as the crawl on amuled's kad, without progress for that long.
+    activity: WatchedActivity
     stalled_for_seconds: float
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
 class ProgressStalledAlertEnded:
-    function: WatchedFunction
+    activity: WatchedActivity
     node_id: NodeId
 
 

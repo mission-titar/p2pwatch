@@ -4,8 +4,8 @@ again as soon as the channel may; the client spaces its own starts, the core set
 from datetime import timedelta
 
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
+from p2pwatch.application.steps.activity_progress import ActivityProgress
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
-from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.job import Job
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.search_worker import SearchWorker
@@ -13,7 +13,7 @@ from p2pwatch.domain.client_errors import SearchFailedError
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.identifiers import Channel, Keyword
 from p2pwatch.domain.status_reading import SEARCHES_FAILED
-from p2pwatch.domain.watched_function import WatchedCrawl
+from p2pwatch.domain.watched_activity import WatchedCrawl
 
 
 class KeywordSearch(Job):
@@ -30,7 +30,7 @@ class KeywordSearch(Job):
         monotonic_clock: MonotonicClock,
         node_health: NodeHealth,
         channel_dependency: ExternalDependency,
-        function_progress: FunctionProgress,
+        activity_progress: ActivityProgress,
     ) -> None:
         self._keyword = keyword
         self._channel = channel
@@ -39,8 +39,8 @@ class KeywordSearch(Job):
         self._monotonic_clock = monotonic_clock
         self._node_health = node_health
         self._channel_dependency = channel_dependency
-        self._function_progress = function_progress
-        self._function = WatchedCrawl(client_name=search_worker.client_name, channel=channel)
+        self._activity_progress = activity_progress
+        self._activity = WatchedCrawl(client_name=search_worker.client_name, channel=channel)
 
     def __str__(self) -> str:
         return f"search '{self._keyword}' {self._search_worker.client_name} {self._channel}"
@@ -66,7 +66,7 @@ class KeywordSearch(Job):
             raise
         await self._record_searches_failed(detected=False)
         if progressed:
-            self._function_progress.record_progress(self._function)
+            self._activity_progress.record_progress(self._activity)
 
     async def _record_searches_failed(self, *, detected: bool) -> None:
         await self._node_health.record(

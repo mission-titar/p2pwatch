@@ -1,4 +1,4 @@
-"""The stall watch: every interval, each watched function without progress for its stall delay,
+"""The stall watch: every interval, each watched activity without progress for its stall delay,
 15 minutes by default, has its alert opened, ended once it moves again."""
 
 import dataclasses
@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from p2pwatch.application.steps.function_progress import FunctionProgress
+from p2pwatch.application.steps.activity_progress import ActivityProgress
 from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.events import (
@@ -15,7 +15,7 @@ from p2pwatch.domain.observability.events import (
     ProgressStalledAlert,
     ProgressStalledAlertEnded,
 )
-from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
+from p2pwatch.domain.watched_activity import WatchedActivity, WatchedCrawl, WatchedDownloads
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
@@ -26,13 +26,13 @@ _AMULED = ClientName("amuled")
 _NODE_ID = NodeId("n1")
 _ED2K = WatchedCrawl(client_name=_AMULED, channel=Channel("ed2k"))
 _KAD = WatchedCrawl(client_name=_AMULED, channel=Channel("kad"))
-_KAD_STALLED = ProgressStalledAlert(function=_KAD, stalled_for_seconds=900.0, node_id=_NODE_ID)
-_KAD_MOVING_AGAIN = ProgressStalledAlertEnded(function=_KAD, node_id=_NODE_ID)
+_KAD_STALLED = ProgressStalledAlert(activity=_KAD, stalled_for_seconds=900.0, node_id=_NODE_ID)
+_KAD_MOVING_AGAIN = ProgressStalledAlertEnded(activity=_KAD, node_id=_NODE_ID)
 _DOWNLOADS = WatchedDownloads(client_name=_AMULED)
 _DOWNLOADS_STALLED = ProgressStalledAlert(
-    function=_DOWNLOADS, stalled_for_seconds=900.0, node_id=_NODE_ID
+    activity=_DOWNLOADS, stalled_for_seconds=900.0, node_id=_NODE_ID
 )
-_DOWNLOADS_MOVING_AGAIN = ProgressStalledAlertEnded(function=_DOWNLOADS, node_id=_NODE_ID)
+_DOWNLOADS_MOVING_AGAIN = ProgressStalledAlertEnded(activity=_DOWNLOADS, node_id=_NODE_ID)
 
 
 class _Watch:
@@ -46,12 +46,12 @@ class _Watch:
         no_progress_alert_after: timedelta = timedelta(minutes=15),
     ) -> None:
         self.time = FakeTime()
-        self._progress = FunctionProgress(monotonic_clock=self.time.monotonic)
+        self._progress = ActivityProgress(monotonic_clock=self.time.monotonic)
         self._dispatch = FakeEventDispatch()
         self.watch = StallWatch(
             client_name=_AMULED,
             watched=[_ED2K, _KAD, _DOWNLOADS],
-            function_progress=self._progress,
+            activity_progress=self._progress,
             node_health=build_node_health(dispatch=self._dispatch),
             monotonic_clock=self.time.monotonic,
             node_id=_NODE_ID,
@@ -60,10 +60,10 @@ class _Watch:
         )
 
     async def alerts_over(
-        self, *, minutes: int, moving_from: Mapping[WatchedFunction, int]
+        self, *, minutes: int, moving_from: Mapping[WatchedActivity, int]
     ) -> list[tuple[int, Event]]:
         """Each alert and the minute it is dispatched at, over the watch's iterations for
-        ``minutes``, each function of ``moving_from`` progressing before each iteration from its
+        ``minutes``, each activity of ``moving_from`` progressing before each iteration from its
         minute on."""
         start, alerts = self.time.monotonic.now(), list[tuple[int, Event]]()
         while True:
@@ -72,9 +72,9 @@ class _Watch:
             if elapsed > timedelta(minutes=minutes):
                 return alerts
             minute = elapsed // timedelta(minutes=1)
-            for function, from_minute in moving_from.items():
+            for activity, from_minute in moving_from.items():
                 if minute >= from_minute:
-                    self._progress.record_progress(function)
+                    self._progress.record_progress(activity)
             dispatched = len(self._dispatch.events)
             await self.watch.run_once()
             alerts += [(minute, alert) for alert in self._dispatch.events[dispatched:]]

@@ -137,7 +137,7 @@ lecture sans réponse, deux intervalles après la première (2 minutes par défa
 réseau à sa sixième, cinq intervalles après (5 minutes). Une durée de moins d'une minute, ou qui ne
 tombe pas sur une minute entière, s'écrit en secondes : `amuled unreachable for 4 s` à `2`. Le même
 intervalle rythme le regard qui cherche
-[une fonction sans progrès](#le-délai-de-lalerte-sans-progrès), et le catalogue web tient une
+[une activité sans progrès](#le-délai-de-lalerte-sans-progrès), et le catalogue web tient une
 lecture pour à jour pendant deux intervalles. Plus court, une panne d'amuled alerte plus tôt, mais le
 crawler interroge amuleapi d'autant plus souvent.
 

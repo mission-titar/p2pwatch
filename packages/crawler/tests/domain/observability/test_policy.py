@@ -38,7 +38,7 @@ from p2pwatch.domain.observability.policy import (
 )
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.source import SourceKey
-from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads
+from p2pwatch.domain.watched_activity import WatchedCrawl, WatchedDownloads
 
 _AMULED_KAD = ChannelLabels(client_name=ClientName("amuled"), channel=Channel("kad"))
 _AMULED_ED2K = ChannelLabels(client_name=ClientName("amuled"), channel=Channel("ed2k"))
@@ -295,7 +295,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
     ),
     (
         ev.ProgressStalledAlert(
-            function=_AMULED_KAD_CRAWL, stalled_for_seconds=900.0, node_id=_NODE_ID
+            activity=_AMULED_KAD_CRAWL, stalled_for_seconds=900.0, node_id=_NODE_ID
         ),
         _relayed(
             Severity.WARNING,
@@ -304,12 +304,12 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.ProgressStalledAlertEnded(function=_AMULED_KAD_CRAWL, node_id=_NODE_ID),
+        ev.ProgressStalledAlertEnded(activity=_AMULED_KAD_CRAWL, node_id=_NODE_ID),
         _relayed(Severity.INFO, message="search on amuled kad moving again"),
     ),
     (
         ev.ProgressStalledAlert(
-            function=_AMULED_DOWNLOADS, stalled_for_seconds=900.0, node_id=_NODE_ID
+            activity=_AMULED_DOWNLOADS, stalled_for_seconds=900.0, node_id=_NODE_ID
         ),
         _relayed(
             Severity.WARNING,
@@ -318,7 +318,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.ProgressStalledAlertEnded(function=_AMULED_DOWNLOADS, node_id=_NODE_ID),
+        ev.ProgressStalledAlertEnded(activity=_AMULED_DOWNLOADS, node_id=_NODE_ID),
         _relayed(Severity.INFO, message="downloads on amuled moving again"),
     ),
     (
@@ -432,7 +432,7 @@ def test_an_alert_s_duration_is_in_whole_minutes_or_else_in_seconds(
         node_id=_NODE_ID,
     )
     stalled = ev.ProgressStalledAlert(
-        function=_AMULED_KAD_CRAWL, stalled_for_seconds=seconds, node_id=_NODE_ID
+        activity=_AMULED_KAD_CRAWL, stalled_for_seconds=seconds, node_id=_NODE_ID
     )
 
     assert [_first_line(event) for event in (unreachable, off, stalled)] == [
