@@ -1,1 +1,1 @@
-"""Domain ring: pure logic, no I/O."""
+"""Domain circle: pure logic, no I/O."""

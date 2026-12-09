@@ -1063,7 +1063,7 @@ path = "p2pwatch_amule.application.ports.driving.port_sync_loop_runner"
 layer = "ports"
 depends_on = []
 
-# Shared test configuration, no hexagon: no ring holds it.
+# Shared test configuration, no hexagon: no circle holds it.
 [[modules]]
 path = "pytest_settings"
 depends_on = []

@@ -1,6 +1,6 @@
 """The cataloguer, the per-observation pipeline: record → delegate to the file evaluator (spec §4).
 
-APPLICATION ring (orchestration spec §4): writes through the ``ObservationWriter`` and hands the
+APPLICATION circle (orchestration spec §4): writes through the ``ObservationWriter`` and hands the
 file to ``FileEvaluator``, doing no I/O itself. For EACH observation (spec §4):
 
 1. ``record_observation`` ALWAYS (periodic re-observation is the goal, spec §3/§6).

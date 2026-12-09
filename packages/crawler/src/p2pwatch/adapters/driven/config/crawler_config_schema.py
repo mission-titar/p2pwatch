@@ -155,7 +155,7 @@ class _WebuiKeysSchema(StrictSchema):
     source_period_gap_seconds: _Seconds = DEFAULT_SOURCE_PERIOD_GAP.total_seconds()
 
 
-# The bind is fixed in the composition ring: 4.x's host and port were ignored.
+# The bind is fixed in the composition circle: 4.x's host and port were ignored.
 _WEBUI_REFUSED: dict[str, Any] = {key: (_REMOVED, None) for key in ("enabled", "host", "port")}
 _WebuiSchema = create_model("_WebuiSchema", __base__=_WebuiKeysSchema, **_WEBUI_REFUSED)
 

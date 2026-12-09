@@ -72,7 +72,7 @@ class WebuiConfig:
     """In-process read-only webui HTTP surface (monolith-consolidation spec §8), always served.
 
     The section is OPTIONAL. The uvicorn bind is FIXED at ``0.0.0.0:8080`` in the composition
-    ring, not configurable here; exposure is governed by the operator's Docker compose
+    circle, not configurable here; exposure is governed by the operator's Docker compose
     (published port + networks), not by an app-level bind address.
 
     ``amule_url`` is where the nav's aMule link points. The two containers each publish a web

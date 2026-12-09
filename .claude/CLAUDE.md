@@ -52,7 +52,7 @@ Integration suites (Docker, deselected by default): `docs/contributing/testing.m
 
 ## Hard rules
 
-- **Clean / Hexagonal** (`agents/specs/2026-10-18-hexagonal-architecture.md`): six hexagons never import one another. A hexagon's rings are `domain/`, `application/` (`ports/{driving,driven}/`, `use_cases/`, `steps/`, at most one `<x>_lifecycle.py`), `adapters/{driving,driven}/` and `composition/`; imports point inward, and an adapter never imports another adapter.
+- **Clean / Hexagonal** (`agents/specs/2026-10-18-hexagonal-architecture.md`): six hexagons never import one another. A hexagon's circles are `domain/`, `application/` (`ports/{driving,driven}/`, `use_cases/`, `steps/`, at most one `<x>_lifecycle.py`), `adapters/{driving,driven}/` and `composition/`; imports point inward, and an adapter never imports another adapter.
 - **Every module is declared in `tach.toml`** with exactly the dependencies it uses: a new module or a new import across modules is a new entry there, never a `# tach-ignore`.
 - **A contract per contracted port, or per Writer/Reader pair**: `<Port>Contract` or `<Thing>StoreContract`, an ABC in `tests/contracts/` at the mirror of the port, whose tests state the port's docstrings; each implementation, its fake included, subclasses it as `Test<Implementation>` in its own test module.
 - **A store in memory has no fake**: it is its own double, so every test that needs one uses the store itself (`InMemoryOpenAlertStore`).

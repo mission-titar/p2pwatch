@@ -1,6 +1,6 @@
 """Observability policy: ``plan_observability(event) → ObservabilityPlan`` (spec Plan E §3, E-D3).
 
-DOMAIN ring (pure). The ONLY place that decides, for each event, severity, message,
+DOMAIN circle (pure). The ONLY place that decides, for each event, severity, message,
 node metric(s), notification. ``plan_observability`` is an EXHAUSTIVE match (``assert_never`` →
 100% branch).
 The domain knows nothing of ``logging``, Prometheus or apprise: ``Severity``/``Audience``/
