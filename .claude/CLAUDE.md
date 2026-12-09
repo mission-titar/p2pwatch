@@ -69,6 +69,7 @@ Integration suites (Docker, deselected by default): `docs/contributing/testing.m
 - **An adapter is named by the system, the thing and the role**: `SqliteObservationStore`, `GluetunForwardedPortClient`. The system is what would need another adapter if replaced (`AmuleApi`, `Sqlite`, `Posix`, else `Filesystem`), never a syntax (`Json`, `Yaml`).
 - **`latest` is the most recent of a series; `last` only pairs with `first`.**
 - **No abbreviation but the glossary's**, units and protocol names (`kbps`, `tcp`, `md4`, `ed2k`) aside.
+- **No coined term**: a new name takes a plain English word, the domain's or the literature's; a word of the project's own only when nothing plainer says it, with its glossary row.
 
 The project's glossary (the words a reader would misread without it, what each means, what it is never called) is `.claude/rules/glossary.md`, which loads when you touch `packages/` or `agents/specs/`: read it before naming a concept anywhere else.
 
