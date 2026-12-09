@@ -280,7 +280,6 @@ def _crawl_nothing(command_line: ArgparseCommandLine) -> None:
 
 
 _SUBCOMMANDS: dict[str, _Subcommand] = {
-    "crawl": _crawl_nothing,
     "validate-config": lambda command_line: command_line.validate_config(
         ValidateConfigArguments(
             config_path=_GIVEN_PATHS[0], targets_path=_GIVEN_PATHS[1], matcher_path=_GIVEN_PATHS[2]
@@ -297,18 +296,31 @@ _SUBCOMMANDS: dict[str, _Subcommand] = {
 }
 
 
+def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> None:
+    assert len(root_logger.handlers) == 1
+    formatter = root_logger.handlers[0].formatter
+    assert formatter is not None
+    record = logging.makeLogRecord({"name": "p2pwatch.node", "levelname": "INFO", "msg": "ready"})
+    assert formatter.format(record) == f"{formatter.formatTime(record)} INFO p2pwatch.node ready"
+    assert root_logger.level == logging.INFO
+
+
 @pytest.mark.parametrize("subcommand", _SUBCOMMANDS.values(), ids=list(_SUBCOMMANDS))
-def test_every_subcommand_logs_at_info_with_its_logger_name(subcommand: _Subcommand) -> None:
+def test_every_use_case_s_subcommand_logs_at_info_with_its_logger_name(
+    subcommand: _Subcommand,
+) -> None:
     root_logger = logging.Logger("root")
 
     subcommand(_command_line(root_logger))
 
-    [handler] = root_logger.handlers
-    assert handler.formatter is not None
-    record = logging.makeLogRecord({"name": "p2pwatch.node", "levelname": "INFO", "msg": "ready"})
-    formatted = f"{handler.formatter.formatTime(record)} INFO p2pwatch.node ready"
-    assert handler.formatter.format(record) == formatted
-    assert root_logger.level == logging.INFO
+    _assert_logs_at_info_with_its_logger_name(root_logger)
+
+
+def test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry() -> None:
+    root_logger = logging.Logger("root")
+
+    with _command_line(root_logger).exit_status_of_crawl():
+        _assert_logs_at_info_with_its_logger_name(root_logger)
 
 
 def test_a_root_logger_with_a_handler_is_left_as_it_is() -> None:
