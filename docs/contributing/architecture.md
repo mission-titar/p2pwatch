@@ -220,8 +220,7 @@ flowchart TB
 - Chaque hexagone expose `build_command_line(...)` dans `composition/command_line.py`, qui
   construit les adaptateurs, les cas d'usage et la ligne de commande ; `__main__.py` lit l'état du
   processus et appelle `build_command_line(...).run(argv)`. La composition construit chaque graphe
-  quand ce qu'il lui faut existe : au démarrage, dans `build_command_line` ; pendant un appel, en
-  implémentant le port pilotant qui le fait (`UnitCoverageComposition`).
+  quand ce qu'il lui faut existe : au démarrage, dans `build_command_line`.
 - Seul un `__main__.py` lit l'état du processus (`argv`, l'environnement, le répertoire courant, le
   logger racine, le répertoire temporaire) et le passe en valeurs ; un adaptateur reçoit de la composition ce qu'il pilote (un
   répertoire, une URL, un exécutable). Aucun test ne patche un module : `monkeypatch` et

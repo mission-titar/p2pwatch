@@ -158,7 +158,6 @@ depends_on = [
   "coverage_checks.adapters.driven.coverage_py_test_coverage_reader",
   "coverage_checks.adapters.driven.filesystem_package_tree_reader",
   "coverage_checks.adapters.driving.cli",
-  "coverage_checks.application.ports.driving.unit_coverage_checker",
   "coverage_checks.application.use_cases",
 ]
 

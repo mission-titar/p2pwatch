@@ -1,4 +1,5 @@
-"""The command line, wired to the real check in the given cwd and temporary directory."""
+"""``main``: the subcommand ``argv`` names, run on the real check in the given cwd and temporary
+directory."""
 
 import importlib.util
 from pathlib import Path
@@ -8,7 +9,7 @@ from typing import Protocol
 import pytest
 from coverage import Coverage
 
-from coverage_checks.composition.command_line import build_command_line
+from coverage_checks.composition.main import main
 
 SIZES = """\
 def is_short(size):
@@ -64,9 +65,10 @@ def test_unit_coverage_checks_the_package_in_the_cwd_and_names_it_in_the_summary
         },
     )
     temporary_directory.mkdir()
-    command_line = build_command_line(cwd=cwd, temporary_directory=temporary_directory)
 
-    assert command_line.run(["unit-coverage"]) == 0
+    exit_code = main(["unit-coverage"], cwd=cwd, temporary_directory=temporary_directory)
+
+    assert exit_code == 0
 
     assert capsys.readouterr().out == (
         "pkg: 1 test files map to 1 of 1 modules, 0 are listed without a unit;"
@@ -81,9 +83,10 @@ def test_unit_coverage_without_recorded_coverage_ends_in_one_error_line_naming_t
     (tmp_path / "src" / "pkg").mkdir(parents=True)
     (tmp_path / "src" / "pkg" / "sizes.py").write_text(SIZES)
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "pkg"\n')
-    command_line = build_command_line(cwd=tmp_path, temporary_directory=tmp_path)
 
-    assert command_line.run(["unit-coverage"]) == 1
+    exit_code = main(["unit-coverage"], cwd=tmp_path, temporary_directory=tmp_path)
+
+    assert exit_code == 1
 
     assert capsys.readouterr() == (
         "",
@@ -95,11 +98,37 @@ def test_unit_coverage_without_recorded_coverage_ends_in_one_error_line_naming_t
 def test_unit_coverage_outside_a_package_ends_in_one_error_line_naming_its_pyproject(
     *, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    command_line = build_command_line(cwd=tmp_path, temporary_directory=tmp_path)
+    exit_code = main(["unit-coverage"], cwd=tmp_path, temporary_directory=tmp_path)
 
-    assert command_line.run(["unit-coverage"]) == 1
+    assert exit_code == 1
 
     assert capsys.readouterr() == (
         "",
         f"error: {tmp_path / 'pyproject.toml'}: No such file or directory\n",
     )
+
+
+def test_unit_coverage_leaves_the_temporary_directory_as_it_found_it_even_on_a_broken_input(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "src" / "pkg").mkdir(parents=True)
+    (tmp_path / "src" / "pkg" / "sizes.py").write_text("LIMIT = 10\n")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "pkg"\n')
+    temporary_directory = tmp_path / "tmp"
+    temporary_directory.mkdir()
+
+    exit_code = main(["unit-coverage"], cwd=tmp_path, temporary_directory=temporary_directory)
+
+    assert exit_code == 1  # no coverage recorded
+    assert list(temporary_directory.iterdir()) == []
+
+
+def test_unit_coverage_makes_its_report_directory_in_the_temporary_directory(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "pkg"\n')
+
+    with pytest.raises(FileNotFoundError) as raised:
+        main(["unit-coverage"], cwd=tmp_path, temporary_directory=tmp_path / "absent")
+
+    assert Path(raised.value.filename).parent == tmp_path / "absent"

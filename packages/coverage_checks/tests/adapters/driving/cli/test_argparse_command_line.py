@@ -1,10 +1,13 @@
-"""The command line: one subcommand, which prints the unit coverage report of the package."""
+"""The command line: its one subcommand parsed, the package's report printed with its exit code."""
 
 from pathlib import PurePath
 
 import pytest
 
-from coverage_checks.adapters.driving.cli.argparse_command_line import ArgparseCommandLine
+from coverage_checks.adapters.driving.cli.argparse_command_line import (
+    ArgparseCommandLine,
+    UnitCoverageArguments,
+)
 from coverage_checks.application.ports.driving.unit_coverage_checker import (
     UnitCoverageProblem,
     UnitCoverageReport,
@@ -18,7 +21,7 @@ from coverage_checks.domain.own_tests import (
     UnmappedTestFile,
 )
 from coverage_checks.domain.shortfall import Shortfall
-from tests.fakes.composition.fake_unit_coverage_checker import FakeUnitCoverageChecker
+from tests.fakes.application.use_cases.fake_unit_coverage_checker import FakeUnitCoverageChecker
 
 SIZES = PurePath("src/pkg/sizes.py")
 
@@ -34,8 +37,12 @@ def _report(*problems: UnitCoverageProblem) -> UnitCoverageReport:
     )
 
 
-def _command_line(unit_coverage_checker: FakeUnitCoverageChecker) -> ArgparseCommandLine:
-    return ArgparseCommandLine(unit_coverage_checker=unit_coverage_checker, package_name="pkg")
+def _command_line() -> ArgparseCommandLine:
+    return ArgparseCommandLine(package_name="pkg")
+
+
+def test_unit_coverage_is_parsed() -> None:
+    assert _command_line().parse_arguments(["unit-coverage"]) == UnitCoverageArguments()
 
 
 def test_unit_coverage_prints_each_problem_then_the_package_s_summary_and_fails(
@@ -47,7 +54,7 @@ def test_unit_coverage_prints_each_problem_then_the_package_s_summary_and_fails(
         )
     )
 
-    assert _command_line(unit_coverage_checker).run(["unit-coverage"]) == 1
+    assert _command_line().unit_coverage(unit_coverage_checker) == 1
 
     assert capsys.readouterr().out == (
         "tests/gone/: listed in tests_without_unit, but names no test file\n"
@@ -111,7 +118,7 @@ def test_unit_coverage_prints_each_problem_then_the_package_s_summary_and_fails(
 def test_unit_coverage_words_each_kind_of_problem_on_a_line_of_its_own(
     *, problem: UnitCoverageProblem, problem_line: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _command_line(FakeUnitCoverageChecker(_report(problem))).run(["unit-coverage"]) == 1
+    assert _command_line().unit_coverage(FakeUnitCoverageChecker(_report(problem))) == 1
 
     assert capsys.readouterr().out.splitlines()[0] == problem_line
 
@@ -119,7 +126,7 @@ def test_unit_coverage_words_each_kind_of_problem_on_a_line_of_its_own(
 def test_unit_coverage_without_a_problem_prints_the_summary_and_passes(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _command_line(FakeUnitCoverageChecker(_report())).run(["unit-coverage"]) == 0
+    assert _command_line().unit_coverage(FakeUnitCoverageChecker(_report())) == 0
 
     assert capsys.readouterr().out == (
         "pkg: 4 test files map to 2 of 3 modules, 1 are listed without a unit;"
@@ -131,9 +138,9 @@ def test_unit_coverage_on_a_broken_input_prints_its_error_on_one_line_and_fails(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     broken_input = BrokenInputError("/work/packages/pkg/.coverage: no per-test branch coverage")
-    command_line = _command_line(FakeUnitCoverageChecker(_report(), broken_input=broken_input))
+    unit_coverage_checker = FakeUnitCoverageChecker(_report(), broken_input=broken_input)
 
-    assert command_line.run(["unit-coverage"]) == 1
+    assert _command_line().unit_coverage(unit_coverage_checker) == 1
 
     assert capsys.readouterr() == (
         "",
@@ -144,19 +151,16 @@ def test_unit_coverage_on_a_broken_input_prints_its_error_on_one_line_and_fails(
 def test_the_bare_invocation_is_refused_with_a_usage_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    unit_coverage_checker = FakeUnitCoverageChecker(_report())
-
     with pytest.raises(SystemExit) as exit_info:
-        _command_line(unit_coverage_checker).run([])
+        _command_line().parse_arguments([])
 
     assert exit_info.value.code == 2
     assert capsys.readouterr().err.startswith("usage: coverage_checks ")
-    assert unit_coverage_checker.check_count == 0
 
 
 def test_the_help_lists_the_subcommands(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
-        _command_line(FakeUnitCoverageChecker(_report())).run(["--help"])
+        _command_line().parse_arguments(["--help"])
 
     assert exit_info.value.code == 0
     assert "{unit-coverage}" in capsys.readouterr().out
