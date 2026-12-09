@@ -1,7 +1,8 @@
 # Handoff: each `main` parses its command line, then builds and runs the chosen subcommand (tier Spec)
 
 Drafted by block 50's teammate from the block reports (#927, #928, #930, #931, #932, the collapsed "Block report" of
-each pull request body) and its own, for the closing block (60) to correct with the holistic review's findings.
+each pull request body) and its own; corrected by the closing block (60) with the holistic review's findings and their
+exits, the lot's counts, the current state and the next step.
 Spec: `agents/specs/2026-12-09-main-runs-the-chosen-subcommand.md`, decisions D1 to D5, a lot inserted before lot 5 of
 `agents/specs/2026-11-04-v5-release-readiness.md`. It replaces the decisions its section 6 lists: D7's correction of
 2026-10-18 in `agents/specs/2026-10-18-hexagonal-architecture.md` (`CrawlerRunner` implemented by the composition),
@@ -13,6 +14,8 @@ base is `main` at `766f9983`.
 
 ## Current state
 
+- **The stack is open for the operator's review**: #927, #928, #930, #931, #932, #933 and the closing block's pull
+  request, the runs of the first six green (`gh run list --branch <head>`, 2026-12-10).
 - **Each of the six packages' `main` parses, then builds the chosen subcommand's objects alone** (D1).
   `composition/main.py`'s `main(argv, *, ...)` constructs `ArgparseCommandLine`, calls `parse_arguments(argv)`, then
   `match`es the `<Subcommand>Arguments` it returns, one `case` per subcommand building its objects by their class,
@@ -71,18 +74,18 @@ The spec's section 6 (the operator, 2026-12-09):
 | 30 | #930 | `refactor/coverage-checks-main` | `coverage_checks`'s `main`, the check's temporary directory opened there | 223, 13 (250, 14) |
 | 40 | #931 | `refactor/dev-tools-main` | the same shape in `amule_bump` and `template_checks` | 304, 11 (465, 17 with 45) |
 | 45 | #932 | `refactor/vex-checks-main` | the same shape in `vex_checks`; the architecture page's paragraph | 446, 9 (with 40) |
-| 50 | (this block) | `chore/no-driving-port-in-composition` | the gate's rule, the reading composer's annotation and its test | 60, 8 (45, 6) |
-| 60 | | `docs/main-runs-the-chosen-subcommand-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | (40, 3) |
+| 50 | #933 | `chore/no-driving-port-in-composition` | the gate's rule, the reading composer's annotation and its test | 60, 8 (45, 6) |
+| 60 | (this block) | `docs/main-runs-the-chosen-subcommand-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 58, 3 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
-  spec's section 5. The lot at block 50's tip: 71 files, +1 498 / -1 254 outside `agents/`
-  (`git diff --shortstat main...HEAD -- . ':!agents'`, 2026-12-09).
+  spec's section 5. The lot outside `agents/` (`git diff --shortstat main...HEAD -- . ':!agents'`): 71 files,
+  +1 498 / -1 254 at block 50's tip (2026-12-09), +1 523 / -1 264 at block 60's (2026-12-10).
 - **Past the bounds by the spec** (section 5): block 10, 616 lines, and block 20, 671 lines and 20 files, each one
   package's entry kept whole. Block 20 asked about its 20 files; the lead: open as is, section 5 covering the file
   bound too.
 - **Block 40's split**: measured whole at 750 lines and 20 files, it split by package as section 5 says, into 40
-  (`amule_bump`, `template_checks`) and 45 (`vex_checks`, the architecture page). Section 5's table still lists one
-  block 40.
+  (`amule_bump`, `template_checks`) and 45 (`vex_checks`, the architecture page); section 5 carries the split as a
+  correction since block 60.
 - **A move counted twice**: git pairs neither `composition/command_line.py` with `composition/main.py` (under 50 %
   alike, blocks 10 and 20) nor the fake booter's move (34 %, block 20).
 - **Departures, per block** (each as its report states it):
@@ -114,7 +117,18 @@ The spec's section 6 (the operator, 2026-12-09):
 
 ## The holistic review's findings, and their exits
 
-Written by the closing block (60) from the review's report.
+Over `git diff origin/main...origin/chore/no-driving-port-in-composition`
+(`.reviews/main-runs-the-chosen-subcommand-holistic.md`): 0 CRITICAL, 1 MAJOR, 5 MINOR, each fixed in the closing
+block (60), the default exit.
+
+| # | Severity | Finding | Exit |
+|---|---|---|---|
+| 1 | MAJOR | No test pinned that a lifecycle's block configures logging at its entry (D3): the crawl's and port-sync's logging tests read the root logger after the block, so `_configure_logging` moved after the `yield` passed every test, where in production the crawl and port-sync would run on an unconfigured root logger, every INFO line lost | fixed: `test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry` and `test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry` assert inside the block; the use cases' subcommands keep the parametrized test, renamed `test_every_use_case_s_subcommand_logs_at_info_with_its_logger_name`; each asserts `len(root_logger.handlers) == 1` before reading the handler |
+| 2 | MINOR | Spec claims changed after the operator's approval carried no `(Corrected: ...)`: section 5's one block 40, D1's `assert_never(command)` | fixed: section 5's rows 40 and 45, D1's and D3's "Blocks 10 to 40", D1's `arguments`, appendix A's block 40, and appendix B's "no expected line changes" (block 20's refused variable checked on its whole line) |
+| 3 | MINOR | Two tests passing on their stub went unnamed: block 10's `test_health_takes_no_argument`, block 20's `test_each_subcommand_is_parsed_alone[health]` | fixed: named in the red steps' notes below, the pitfall reading (10, 20, 30, 45) |
+| 4 | MINOR | `test_lot4_extra.py` read as broken by the lot | fixed: "Not validated" says it was unimportable at the base already |
+| 5 | MINOR | Port-sync's crash test raised a `ListenPortError`, which port-sync's rounds never let out | fixed: `test_port_sync_lets_a_bug_escape_as_a_crash` raises `RuntimeError("a bug")` |
+| 6 | MINOR | The crawler `main`'s loopback comment trailed a lone `),`; the merge branch wrote its two `free_bytes` lambdas in two shapes | fixed: the comment above `url_opener=`, as in the aMule `main`; both lambdas on one line, their parameter named `path`, as `FreeBytesMeter`'s is |
 
 ## The tests watched failing
 
@@ -122,12 +136,13 @@ Each block's report lists every red step with its failure line, in its pull requ
 
 | Block | Red steps, against | Notes |
 |---|---|---|
-| 10 | stubs (`parse_arguments` returning `HealthArguments()`, a block swallowing every error and setting nothing, methods returning 0): the parses (`assert HealthArguments() == CrawlArguments(...)`, `DID NOT RAISE SystemExit`); the crawl's block, each refusal `assert 0 == 1`, the deadline `assert 'Shutdown deadline elapsed' in ''`, the startup's `TimeoutError` `DID NOT RAISE TimeoutError`; the parse done, `validate_config` (`assert [] == [(PurePosixPa...node/m.yml'))]`, `assert 0 == 1`), `health` (`assert 0 == 1`), `merge` (`assert [] == [([PurePosixP...force=False))]`, each refusal `assert 0 == 2`); `main` returning 0, 12 of 14 (`assert '' == 'Config valid\n'`, `assert [] == ['GET /health HTTP/1.1']`) | the logging per subcommand failed on `ValueError: not enough values to unpack`, the test's form kept from `main`; `test_crawl_exits_zero_once_its_block_ends` passed on its stub, whose default is 0; `CrawlerComposition`'s paths and `run`: moved, its four test modules green, assertions unchanged |
-| 20 | stubs: the parses (`assert HealthArguments() == BootArguments()`, `== PortSyncArguments()`, `DID NOT RAISE SystemExit`); boot's settings (`assert [] == [BootSettings...enabled=True)]`); a refused variable, three cases, `assert 0 == 1`; port-sync's `SettingsError` (`assert 0 == 1`, `where 0 = ExitStatus(code=0).code`); `health`, `assert 0 == 1` twice | the logging, `ValueError` as in 10; the empty block's 0 and the crash's propagation passed on the stub, whose block held both; `BootContainer`'s settings at the call, `PortSyncComposition.run` and `main`: moved, their tests green |
+| 10 | stubs (`parse_arguments` returning `HealthArguments()`, a block swallowing every error and setting nothing, methods returning 0): the parses (`assert HealthArguments() == CrawlArguments(...)`, `DID NOT RAISE SystemExit`); the crawl's block, each refusal `assert 0 == 1`, the deadline `assert 'Shutdown deadline elapsed' in ''`, the startup's `TimeoutError` `DID NOT RAISE TimeoutError`; the parse done, `validate_config` (`assert [] == [(PurePosixPa...node/m.yml'))]`, `assert 0 == 1`), `health` (`assert 0 == 1`), `merge` (`assert [] == [([PurePosixP...force=False))]`, each refusal `assert 0 == 2`); `main` returning 0, 12 of 14 (`assert '' == 'Config valid\n'`, `assert [] == ['GET /health HTTP/1.1']`) | the logging per subcommand failed on `ValueError: not enough values to unpack`, the test's form kept from `main`; passed on their stub: `test_crawl_exits_zero_once_its_block_ends`, whose default is 0, and `test_health_takes_no_argument`, `HealthArguments()` being the stub's value (the holistic review); `CrawlerComposition`'s paths and `run`: moved, its four test modules green, assertions unchanged |
+| 20 | stubs: the parses (`assert HealthArguments() == BootArguments()`, `== PortSyncArguments()`, `DID NOT RAISE SystemExit`); boot's settings (`assert [] == [BootSettings...enabled=True)]`); a refused variable, three cases, `assert 0 == 1`; port-sync's `SettingsError` (`assert 0 == 1`, `where 0 = ExitStatus(code=0).code`); `health`, `assert 0 == 1` twice | the logging, `ValueError` as in 10; passed on the stub: the empty block's 0 and the crash's propagation, its block holding both, and `test_each_subcommand_is_parsed_alone[health]`, `HealthArguments()` being the stub's value (the holistic review); `BootContainer`'s settings at the call, `PortSyncComposition.run` and `main`: moved, their tests green |
 | 30 | stubs: the command line, 13 of 14 (`assert 0 == 1`, `assert '' == 'pkg: 4 test ...r own tests\n'`, `DID NOT RAISE SystemExit`); `main`, 5 of 5 (`assert 0 == 1` three times, `DID NOT RAISE FileNotFoundError`) | `test_unit_coverage_is_parsed` passed on its stub, which returns the only value there is |
 | 40 | stubs: `amule_bump`'s command line, 10 of 11 (`dockerfile_path: PurePosixPath('.') != PurePosixPath('/repo/Dockerfile')`, `assert '' == 'aMule 3.1.0 ...thing to do\n'`), its `main` 1 of 3 (`assert 0 == 1`); `template_checks`' command line 11 of 12 (`assert '' == 'filename,size_mib\n'`), its `main` 5 of 5 | passed on their stubs: `test_a_bump_prints_nothing_of_what_it_wrote`, `test_logic_free_on_logic_free_templates_prints_nothing_and_exits_0`; `amule_bump`'s `main` two others test `build_amule_bumper`, unchanged |
 | 45 | stubs: the command line, 25 of 30 (`assert ClaimCoverageArguments() == ImageClaimsArguments(...)`, `assert [] == [ImageClaimsC...po/o.sarif'))]`, `assert 0 == 1`, `DID NOT RAISE SystemExit`); `main`, 3 of 4 (`assert 0 == 1`) | passed on their stubs: `test_claim_coverage_is_parsed`, the four image-check cases printing nothing and returning 0, `main`'s clean `claim-coverage` |
 | 50 | the rule's four invalid cases against a stub rule matching nothing (`regex: ^$`): `[Missing] Expect rule no-driving-port-in-composition to report issues, but none found in: ...`, `FAIL no-driving-port-in-composition .....MMMM` | the test before any rule: `Configuration not found!`, not counted; the restart's test rewritten on a real `RequestShutdown`, green before and after, no behaviour changed |
+| 60 | the holistic review's mutants: `_configure_logging` moved after the crawl's `yield`, `test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry`: `assert 0 == 1`, `where 0 = len([])`, `where [] = <Logger root (NOTSET)>.handlers` (the 47 other tests of the command line and `main` passing); the same in port-sync's block, `test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry`, the same line (the aMule suite's 236 others passing); port-sync's block catching `Exception`, `test_port_sync_lets_a_bug_escape_as_a_crash`: `Failed: DID NOT RAISE RuntimeError` | each green once restored; `main`'s comment and lambdas change no behaviour, the gate green |
 
 ## Section 4's rows, where each is held
 
@@ -148,15 +163,16 @@ Each block's report lists every red step with its failure line, in its pull requ
 | The crawl's run | the crawler's four composition test modules, assertions unchanged (block 10); `orchestration_integration`, 1 passed against a throwaway `p2pwatch-amule:dev` on port 14711 (block 10) |
 | A refused boot variable | `boot`'s tests: its line, exit 1, the booter never called (block 20) |
 | The coverage check's report directory | `main`'s two tests, from `test_unit_coverage_composition.py`: the temporary directory left empty on a broken input, now through exit 1 rather than the raised `BrokenInputError`, the report directory made in it (block 30) |
-| The logging of the crawler's and the container's command lines | the per-subcommand logging tests (blocks 10, 20) |
+| The logging of the crawler's and the container's command lines | the per-subcommand logging tests (blocks 10, 20); the crawl's and port-sync's read inside their block since block 60 (the holistic review's MAJOR) |
 
 ## The lot's counts
 
-- **Fix-backs: none so far. Cascaded rebases: none so far.** (Block 50's draft; the closing block completes them.)
-- **Runs**, one `pull_request` run per pull request (`gh run list --branch <head>`, 2026-12-09): #927 `48418093588`,
-  #928 `48420240179`, #930 `48421619166`, each green; #931 `48424601757` and #932 `48424619627` in progress at the
-  draft; block 50's started at its push.
-- No body called unreadable so far.
+- **Fixes made to a lower block: none. Cascaded rebases: none. Runs they re-triggered: none.** The holistic
+  findings went to the closing block, on top.
+- **Runs**, one `pull_request` run per pull request (`gh run list --branch <head>`, 2026-12-10): #927 `48418093588`,
+  #928 `48420240179`, #930 `48421619166`, #931 `48424601757`, #932 `48424619627`, #933 `48426433018`, each green;
+  the closing block's started at its push.
+- No body called unreadable so far: the operator has not read the stack yet.
 
 ## For the next lots
 
@@ -170,14 +186,17 @@ Each block's report lists every red step with its failure line, in its pull requ
 
 - **An error caught in a `@contextmanager`'s `except` arm is swallowed** (10): the `with` statement goes on after its
   block, so a refusal raised in `exit_status_of_crawl()`'s block falls through to `return exit_status.code`.
-- **The logging tests' red step is a `ValueError`** (10, 20), at `[handler] = root_logger.handlers` with no handler
-  added, not an assertion.
-- **A parse test whose expected value is the stub's only one passes on the stub** (30, 45): the bare invocation's and
-  the help's tests hold the parse.
+- **The logging tests' red step was a `ValueError`** (10, 20), at `[handler] = root_logger.handlers` with no handler
+  added, not an assertion; since block 60 they assert `len(root_logger.handlers) == 1` first.
+- **A test reading after a `@contextmanager`'s block what the block's entry does passes on a mutant moving it after
+  the `yield`** (60, the holistic review's MAJOR): the logging is read inside the block.
+- **A parse test whose expected value is the stub's only one passes on the stub** (10, 20, 30, 45): the bare
+  invocation's and the help's tests hold the parse.
 - **`ast-grep test` on a test whose rule does not exist** prints `Configuration not found!` and `1 test case(s)
   matched no rule`, exit 4 (50): an error, not an assertion, so the red step takes a stub rule matching nothing.
 - **The removed `PortSyncLoopRunner`'s docstring promised a `ListenPortError`** (20), which `PortSyncLifecycle`
-  catches in every round; `PortSyncComposition.run`'s docstring names `SettingsError` alone.
+  catches in every round; `PortSyncComposition.run`'s docstring names `SettingsError` alone, and port-sync's crash
+  test raises a bug since block 60, where it raised a `ListenPortError`.
 - **`FakeLastResortExit(on_arming=armings.append)` passes mypy since block 50**, `Arming`'s parameter being
   positional-only; `tests/application/steps/test_last_resort_at_run_end.py` keeps its lambda.
 
@@ -188,12 +207,23 @@ Each block's report lists every red step with its failure line, in its pull requ
 - **The Docker integration suites** but `orchestration_integration` (block 10) locally: continuous integration runs
   them on each pull request.
 - **A node running the lot**: the deployed node stays stopped until v5.
-- **`agents/reference/2026-11-09-v5-lot4-instruments/test_lot4_extra.py`** imports the removed `FakeCrawlerRunner` and
-  the old `_command_line` helper (10): a dated instrument the spec does not name, left as is.
+- **`agents/reference/2026-11-09-v5-lot4-instruments/test_lot4_extra.py`** was unimportable at the base already: it
+  imports `p2pwatch.adapters.driven.asyncio_run_state_store`, absent at `766f9983`. The lot removes
+  `FakeCrawlerRunner`, which it imports too, and changes the `_command_line` helper it calls with a runner (10): a
+  dated instrument the spec does not name, left as is.
+- **A use case's subcommand configuring logging before its use case** (crawler and aMule container): no test pins
+  it, the parametrized test reading the root logger after the call (a probe with the crawler's `health` configuring it
+  after its check: 49 passed, 2026-12-10). The holistic review's MAJOR covers the lifecycles' blocks alone.
 
 ## `BACKLOG.md`
 
-Block 10 wrote section 6's two entries; the closing block reconciles the rest.
+Block 10 wrote section 6's two entries. Reconciled by the closing block: the lot ships no entry, and touches none of
+the others (section 6's adjacent items).
+
+- **"A rule test naming no rule fails the gate" reads as already done**: ast-grep-cli 0.51.3, the floor since
+  Dependabot's `e19f75a8` (2026-12-05), exits 4 on a test file whose rule id no rule declares
+  (`Error: 1 test case(s) matched no rule.`; a probe on a copy of `ast-grep/` with one such test, 2026-12-10), as
+  block 70 of the 2026-12-08 lot and block 50 met. Left in place for the operator's decision.
 
 ## Friction
 
@@ -202,7 +232,7 @@ Block 10 wrote section 6's two entries; the closing block reconciles the rest.
 
 ## Next step
 
-The holistic review over `git diff origin/main...origin/chore/no-driving-port-in-composition`, then the closing block
-(60) with its findings, `BACKLOG.md` and this handoff corrected. The operator reads the stack and merges it with
-`gh stack merge --rebase`, the lead first rebasing it onto `main` if it moved. A release is the operator's decision,
-v5 planned after lots 5 to 7. Then the names lot, before lot 5.
+The operator reads the stack, #927 to the closing block's pull request, and merges it with `gh stack merge --rebase`,
+the lead first rebasing it onto `main` if it moved. A release is the operator's decision, v5 planned after lots 5 to
+7. Then the lot of the driving ports' and the use cases' names (`BACKLOG.md`), its convention settled in its Discuss;
+then lot 5 of the v5, the webui.
