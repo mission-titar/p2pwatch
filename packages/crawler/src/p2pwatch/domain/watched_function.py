@@ -21,5 +21,5 @@ class WatchedDownloads:
     client_name: ClientName
 
 
-# Never a part, which is an external dependency.
+# Never an external dependency.
 type WatchedFunction = WatchedCrawl | WatchedDownloads

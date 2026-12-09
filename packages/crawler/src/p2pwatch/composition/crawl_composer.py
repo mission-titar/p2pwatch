@@ -203,7 +203,7 @@ class CrawlComposer:
             logger=self._logger_factory(ObservabilityDispatcher.__module__),
             node_metric_writer=self._node_metric_writer,
             leave_notification=self.outbox.leave,
-            services=tuple(self.service_parts),
+            services=tuple(self.service_dependencies),
         ).dispatch
 
     @LockedCachedProperty
@@ -216,13 +216,15 @@ class CrawlComposer:
         )
 
     @LockedCachedProperty
-    def service_parts(self) -> Mapping[NotificationService, ExternalDependency]:
-        """The part of each service the works' notifier sends to, such as a Discord webhook."""
+    def service_dependencies(self) -> Mapping[NotificationService, ExternalDependency]:
+        """The dependency of each service the works' notifier sends to, such as a Discord
+        webhook."""
         return notification_service_dependencies(self._notifier.services(), node_id=self._node_id)
 
     @LockedCachedProperty
-    def channel_parts(self) -> Mapping[Channel, ExternalDependency]:
-        """Each channel's part, its readings and the refusals of its searches recorded on it."""
+    def channel_dependencies(self) -> Mapping[Channel, ExternalDependency]:
+        """Each channel's dependency, its readings and the refusals of its searches recorded on
+        it."""
         return {
             channel: channel_dependency(
                 client_name=self._client_name,
@@ -326,7 +328,7 @@ class CrawlComposer:
                 client_dependency=client_dependency(
                     self._client_name, status_interval=status_interval, node_id=self._node_id
                 ),
-                channel_dependencies=self.channel_parts,
+                channel_dependencies=self.channel_dependencies,
                 status_interval=status_interval,
             ),
             time_limit=self.time_limits.of_status_reading(),
@@ -448,7 +450,7 @@ class CrawlComposer:
                     backoff_saver=backoff_saver,
                     monotonic_clock=self._monotonic_clock,
                     node_health=self.node_health,
-                    channel_dependency=self.channel_parts[channel],
+                    channel_dependency=self.channel_dependencies[channel],
                     function_progress=self.function_progress,
                 ),
                 time_limit=self.time_limits.of_search(keyword, channel=channel),
@@ -498,10 +500,10 @@ class CrawlComposer:
                 notifier=notifier,
                 notification_timeout_seconds=self._notification_timeout_seconds,
                 node_health=self.node_health,
-                service_dependencies=self.service_parts,
+                service_dependencies=self.service_dependencies,
                 logger=self._logger_factory(NotificationSender.__module__),
             )
-            for service in self.service_parts
+            for service in self.service_dependencies
         ]
 
     @property

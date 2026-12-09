@@ -70,7 +70,7 @@ def test_a_fourth_detection_changes_nothing() -> None:
     assert amule.record(rule=_UNREACHABLE, detected=True) is None
 
 
-def test_a_part_starts_healthy_so_checks_not_detected_change_nothing() -> None:
+def test_a_dependency_starts_healthy_so_checks_not_detected_change_nothing() -> None:
     amule = _amule()
     assert [amule.record(rule=_UNREACHABLE, detected=False) for _ in range(10)] == [None] * 10
 

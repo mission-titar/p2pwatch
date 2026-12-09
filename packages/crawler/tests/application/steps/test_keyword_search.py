@@ -150,7 +150,7 @@ class _Searches:
         backoff_saver = BackoffSaver(
             backoff=self.backoff, backoff_state_writer=self.state, logger=FakeLogger()
         )
-        # The searches of one channel record on one part.
+        # The searches of one channel record on one dependency.
         channel_dependencies = {
             channel: channel_dependency(
                 client_name=worker.client_name,

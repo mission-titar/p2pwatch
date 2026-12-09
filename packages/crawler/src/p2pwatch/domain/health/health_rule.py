@@ -1,11 +1,11 @@
-"""How a part's latest checks decide its health."""
+"""How a dependency's latest checks decide its health."""
 
 from dataclasses import dataclass
 from enum import Enum
 
 
 class HealthState(Enum):
-    """A part's state of health, as one rule sees it: healthy at first."""
+    """A dependency's state of health, as one rule sees it: healthy at first."""
 
     HEALTHY = "healthy"
     FAILING = "failing"
@@ -13,7 +13,7 @@ class HealthState(Enum):
 
 @dataclass(kw_only=True, frozen=True)
 class HealthRule:
-    """A rule judging a part's health from its latest checks, such as "aMule does not answer":
+    """A rule judging a dependency's health from its latest checks, such as "aMule does not answer":
     failing once detected 3 times in a row, healthy again once not detected 3 times in a row."""
 
     name: str

@@ -1,6 +1,6 @@
 """The crawl's composer: its works, in the order the supervisor starts them, those over its aMule
-client sending their requests to it, their checks recorded on its parts. The supervisor it builds
-takes their turns on the virtual-time loop, so that they share one simulated time."""
+client sending their requests to it, their checks recorded on its dependencies. The supervisor it
+builds takes their turns on the virtual-time loop, so that they share one simulated time."""
 
 import json
 import sqlite3
@@ -186,9 +186,9 @@ class _Node:
         """amuled, unreachable until ``instant``, logs the client in from there on."""
         self.loop.call_later(instant.total_seconds(), self.api.overrides.pop, _LOGIN)
 
-    def parts_changed_under(self, rule: HealthRule) -> list[str]:
-        """The part of each change of health its works recorded under ``rule``, as the log names
-        it: "channel amuled kad"."""
+    def dependencies_changed_under(self, rule: HealthRule) -> list[str]:
+        """The dependency of each change of health its works recorded under ``rule``, as the log
+        names it: "channel amuled kad"."""
         changes = [line.message for line in self.loggers.lines(NodeHealth.__module__)]
         return [change.split(", ")[0] for change in changes if f", {rule.name}: " in change]
 
@@ -307,7 +307,7 @@ def test_the_status_reading_the_tracking_and_each_search_send_their_requests_to_
     ]
 
 
-def test_the_status_reading_records_a_channel_on_the_part_its_searches_record_on(
+def test_the_status_reading_records_a_channel_on_the_dependency_its_searches_record_on(
     node_on: _NodeFactory,
 ) -> None:
     # aMule's status by default: neither channel connected.
@@ -316,8 +316,8 @@ def test_the_status_reading_records_a_channel_on_the_part_its_searches_record_on
 
     node.supervise_for(timedelta(minutes=10))
 
-    assert node.parts_changed_under(SEARCHES_FAILED) == ["channel amuled kad"]
-    assert "channel amuled kad" in node.parts_changed_under(CHANNEL_NOT_CONNECTED)
+    assert node.dependencies_changed_under(SEARCHES_FAILED) == ["channel amuled kad"]
+    assert "channel amuled kad" in node.dependencies_changed_under(CHANNEL_NOT_CONNECTED)
 
 
 def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_stalling_not(
