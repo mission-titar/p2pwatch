@@ -296,13 +296,13 @@ d'auteur et peut s'en passer avec `node_prefix: false`.
 En mode téléchargement, toutes les `download.sources_interval_seconds` (5 minutes par défaut, voir
 [Régler le nœud](settings.md#la-fréquence-de-relevé-des-sources)), le crawler relève les sources de
 chacun de ses téléchargements en cours : les pairs qui détiennent le fichier, sous leur user hash
-eD2k, avec leur nom, leur logiciel et leur rôle. Chaque relevé ajoute une observation par source : son
-instant et le compteur d'octets qu'aMule tient pour elle. Le catalogue web en tire, à l'affichage,
-des périodes de présence : une période dure tant que la source est revue avec les mêmes propriétés,
-sans plus de `webui.source_period_gap_seconds` entre deux observations (16,5 minutes par défaut, une
-lecture manquée comprise). Un téléchargement ajouté à la main dans aMule n'est pas relevé. Ce qui
-est enregistré, et ce qui ne l'est jamais, est détaillé dans
-[Légalité et vie privée](legal.md#ce-que-votre-nœud-enregistre).
+eD2k, avec leur nom, leur logiciel et leur rôle. Chaque relevé ajoute une observation par source :
+son instant et le compteur d'octets qu'aMule tient pour elle. Le catalogue web en tire, à
+l'affichage, des périodes de présence : une période dure tant que la source est revue avec les mêmes
+propriétés, sans plus de `webui.source_period_gap_seconds` entre deux observations (16,5 minutes par
+défaut, une lecture manquée comprise). Un téléchargement ajouté à la main dans aMule n'est pas
+relevé. Ce qui est enregistré, et ce qui ne l'est jamais, est détaillé dans [Légalité et vie
+privée](legal.md#ce-que-votre-nœud-enregistre).
 
 Le rôle dit ce que le nœud sait de ce que la source détient :
 
@@ -405,8 +405,8 @@ les périodes à chaque affichage coûterait trop. Le bloc « Interval » de ces
 L'intervalle vit dans l'adresse de la page (`?from=` et `?to=`) : un lien le garde. Un intervalle
 demandé de plus de 7 jours est ramené aux 7 jours qui finissent à sa fin, et la page le dit. Les
 périodes sont coupées aux bords de l'intervalle : une période commencée avant montre sa première
-observation dans l'intervalle. Les listes de ces pages, les noms d'une source et les user hashes d'un nom,
-restent paginées et ne dépendent pas de l'intervalle.
+observation dans l'intervalle. Les listes de ces pages, les noms d'une source et les user hashes
+d'un nom, restent paginées et ne dépendent pas de l'intervalle.
 
 ### Suivre un téléchargement
 

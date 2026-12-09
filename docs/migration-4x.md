@@ -259,8 +259,9 @@ Un nœud direct dont la box redirige ses ports redirige désormais `4672/udp` (K
   `amuled unreachable at startup (...): tolerated, the jobs retry` au lieu de
   `... tolerated, backoff at cycle`, et le démarrage d'un nœud qui télécharge
   `download enabled: download jobs armed` au lieu de `full mode: download loop armed`. Les échecs
-  d'écriture du suivi des téléchargements disent `store failure` au lieu de `repo failure`. Un catalogue web qui ne démarre pas le dit désormais par `webui degraded`. Les
-  lignes de démarrage `crawler started` et `download enabled` journalisent sous
+  d'écriture du suivi des téléchargements disent `store failure` au lieu de `repo failure`. Un
+  catalogue web qui ne démarre pas le dit désormais par `webui degraded`. Les lignes de démarrage
+  `crawler started` et `download enabled` journalisent sous
   `p2pwatch.application.crawler_lifecycle`, la version au démarrage sous
   `p2pwatch.composition.crawler_composition`, le dispatcher des événements sous
   `p2pwatch.application.steps.observability_dispatcher`, l'envoi des notifications sous
@@ -272,8 +273,8 @@ Un nœud direct dont la box redirige ses ports redirige désormais `4672/udp` (K
   au premier appel, et un amuled injoignable reste signalé par
   `client <nom> unreachable (...), client down, backoff ...`. Le port-sync,
   `mulewatch.application.port_sync_loop` en 4.x, journalise lui aussi sous le nom du module qui
-  écrit la ligne : `p2pwatch_amule.application.port_sync_lifecycle`, et ses échecs à joindre
-  gluetun sous `p2pwatch_amule.adapters.driven.gluetun_forwarded_port_client`.
+  écrit la ligne : `p2pwatch_amule.application.port_sync_lifecycle`, et ses échecs à joindre gluetun
+  sous `p2pwatch_amule.adapters.driven.gluetun_forwarded_port_client`.
 - **La documentation** est désormais sur <https://mission-titar.github.io/p2pwatch/>.
 
 ## Retour arrière
