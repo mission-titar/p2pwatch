@@ -53,7 +53,7 @@ ON CONFLICT DO NOTHING
 
 _INSERT_VARIANT = """
 INSERT INTO source_variants (
-    file_id, source_id, name, software, role, contact_point, connectable, raw_metadata,
+    file_id, source_id, name, software, role, server, connectable, raw_metadata,
     node_id, content_hash
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (content_hash) DO NOTHING
@@ -192,7 +192,7 @@ def _variant_columns(
         reading.source_name,
         reading.software,
         source_observation.role.value,
-        None if reading.contact_point is None else reading.contact_point.server,
+        None if reading.server is None else reading.server.address,
         reading.connectable,
         reading.raw_metadata.text,
         source_observation.node_id,

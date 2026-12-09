@@ -125,7 +125,7 @@ def test_every_period_read_is_described_on_every_page() -> None:
         source=None,
         source_name="AnimuseeFMR",
         role=SourceRole.QUEUED,
-        contact_point=None,
+        server=None,
         connectable=None,
         first_seen_at=_NOW,
         last_seen_at=_NOW,

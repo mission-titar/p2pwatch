@@ -105,16 +105,16 @@ def insert_source_variant(
     user_hash: str | None,
     name: str | None = "AnimuseeFMR",
     role: str = "queued",
-    contact_point: str | None = None,
+    server: str | None = None,
     connectable: bool | None = None,
     node_id: str = "n1",
 ) -> int:
     """The new variant's ``variant_id``, its ``content_hash`` the writer's."""
     sid = source_id(user_hash) if user_hash is not None else None
-    columns = (file_id(native_id), sid, name, None, role, contact_point, connectable, "{}", node_id)
+    columns = (file_id(native_id), sid, name, None, role, server, connectable, "{}", node_id)
     [variant] = rows(
         connection,
-        sql="INSERT INTO source_variants (file_id, source_id, name, software, role, contact_point,"
+        sql="INSERT INTO source_variants (file_id, source_id, name, software, role, server,"
         " connectable, raw_metadata, node_id, content_hash)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING variant_id",
         parameters=(*columns, source_content_hash(columns)),

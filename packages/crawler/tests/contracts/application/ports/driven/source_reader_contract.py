@@ -89,7 +89,7 @@ def _period(
         source=reading.source,
         source_name=reading.source_name,
         role=first.role,
-        contact_point=None if reading.contact_point is None else reading.contact_point.server,
+        server=None if reading.server is None else reading.server.address,
         connectable=reading.connectable,
         first_seen_at=first.observed_at,
         last_seen_at=last.observed_at,
@@ -505,9 +505,7 @@ class SourceReaderContract(ABC):
         )
         unnamed = replace(
             drawn_unnamed,
-            reading=replace(
-                drawn_unnamed.reading, source_name=None, contact_point=None, connectable=None
-            ),
+            reading=replace(drawn_unnamed.reading, source_name=None, server=None, connectable=None),
         )
         elsewhere = replace(first, node_id=NodeId(draw_text(randomness)), observed_at=elsewhere_at)
         latest = replace(first, observed_at=latest_at)

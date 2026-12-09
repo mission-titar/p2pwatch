@@ -17,11 +17,11 @@ from p2pwatch.domain.identifiers import Channel, Keyword
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.observation import ReportedFile, fold_raw_metadata
 from p2pwatch.domain.source import (
-    ContactPoint,
     SourceKey,
     SourceReading,
     SourceRole,
-    parse_contact_point,
+    SourceServer,
+    parse_source_server,
 )
 from p2pwatch.domain.status_reading import ChannelStatus, ClientStatus
 from p2pwatch.domain.value_bounds import is_quantity, replace_surrogates
@@ -193,7 +193,7 @@ def map_source(row: dict[str, Any], *, detail: dict[str, Any]) -> SourceReading:
         source_name=_string(row.get("name")),
         software=" ".join(part for part in software if part) or None,
         role=_source_role(row.get("download_state")) if asked else SourceRole.STANDBY,
-        contact_point=_contact_point(detail),
+        server=_source_server(detail),
         connectable=_connectable(detail),
         raw_metadata=JsonObjectText.from_object(
             {
@@ -237,11 +237,11 @@ def _source_role(state: object) -> SourceRole | None:
     return _SOURCE_ROLES.get(state, SourceRole.UNDETERMINED)
 
 
-def _contact_point(detail: dict[str, Any]) -> ContactPoint | None:
+def _source_server(detail: dict[str, Any]) -> SourceServer | None:
     """The eD2k server the source connects through (D3); ``None`` when ``ip:port`` names none, an
     unknown server's ``null`` included."""
-    return parse_contact_point(
-        Network.ED2K, server=f"{detail.get('server_ip')}:{detail.get('server_port')}"
+    return parse_source_server(
+        Network.ED2K, address=f"{detail.get('server_ip')}:{detail.get('server_port')}"
     )
 
 

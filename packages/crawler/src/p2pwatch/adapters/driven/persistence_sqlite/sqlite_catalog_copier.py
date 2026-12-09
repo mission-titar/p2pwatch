@@ -117,7 +117,7 @@ _COPY_SOURCES = (
 )
 
 _SOURCE_VARIANT_COLUMNS = (
-    "file_id, source_id, name, software, role, contact_point, connectable, raw_metadata,"
+    "file_id, source_id, name, software, role, server, connectable, raw_metadata,"
     " node_id, content_hash"
 )
 
@@ -180,7 +180,7 @@ _OBSERVATION_VARIANT_HASH = (
     " node_id)"
 )
 _SOURCE_VARIANT_HASH = (
-    "source_content_hash(file_id, source_id, name, software, role, contact_point, connectable,"
+    "source_content_hash(file_id, source_id, name, software, role, server, connectable,"
     " raw_metadata, node_id)"
 )
 

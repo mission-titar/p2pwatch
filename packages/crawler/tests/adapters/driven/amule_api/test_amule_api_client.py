@@ -26,7 +26,7 @@ from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
-from p2pwatch.domain.source import ContactPoint, SourceRole
+from p2pwatch.domain.source import SourceRole, SourceServer
 from p2pwatch.domain.status_reading import ChannelStatus
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
@@ -1154,13 +1154,13 @@ async def test_sources_ask_the_detail_of_only_the_rows_that_offer_us_the_file(
     readings = await client.sources(_KEY)
 
     assert [
-        (reading.source_name, reading.role, reading.contact_point, reading.connectable)
+        (reading.source_name, reading.role, reading.server, reading.connectable)
         for reading in readings
     ] == [
         (
             "peer 1",
             SourceRole.QUEUED,
-            ContactPoint(network=Network.ED2K, server="176.103.48.36:4184"),
+            SourceServer(network=Network.ED2K, address="176.103.48.36:4184"),
             False,
         ),
         ("peer 3", SourceRole.STANDBY, None, None),

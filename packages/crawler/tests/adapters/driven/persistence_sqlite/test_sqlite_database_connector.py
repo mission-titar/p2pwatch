@@ -89,7 +89,7 @@ def _strict_by_table(connection: sqlite3.Connection) -> dict[str, int]:
 def test_a_catalog_scope_creates_the_tables_and_versions_the_schema(tmp_path: Path) -> None:
     with database_connector().catalog(tmp_path / "catalog.db") as connection:
         assert _table_names(connection) == _CATALOG_TABLES
-        assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 15}]
+        assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 16}]
 
 
 def test_a_catalog_scope_makes_every_table_strict(tmp_path: Path) -> None:
@@ -353,7 +353,7 @@ def test_a_version_5_catalog_leaves_one_copy_at_version_5_holding_its_rows(
     assert [table for table, table_rows in rows_before.items() if not table_rows] == [
         "file_observation_ranges"
     ]
-    assert _version(path) == 15
+    assert _version(path) == 16
 
 
 def test_a_version_5_catalog_migrates_into_strict_tables_its_quick_check_ok(
@@ -363,7 +363,7 @@ def test_a_version_5_catalog_migrates_into_strict_tables_its_quick_check_ok(
     _write_catalog_at_5(path)
 
     with database_connector().catalog(path) as connection:
-        assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 15}]
+        assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 16}]
         assert _strict_by_table(connection) == dict.fromkeys(_CATALOG_TABLES, 1)
         assert rows(connection, sql="PRAGMA quick_check") == [{"quick_check": "ok"}]
         assert rows(
@@ -493,7 +493,7 @@ def test_reopen_is_idempotent_and_keeps_data(tmp_path: Path) -> None:
     with catalog_scope(path) as first:
         insert_file(first, native_id=_CANONICAL_HASH, size_bytes=1)
     with catalog_scope(path) as second:  # versions already applied: NO script replays
-        assert rows(second, sql="PRAGMA user_version") == [{"user_version": 15}]
+        assert rows(second, sql="PRAGMA user_version") == [{"user_version": 16}]
         assert rows(second, sql="SELECT count(*) AS file_count FROM files") == [{"file_count": 1}]
 
 

@@ -224,6 +224,26 @@ def insert_v13_observation(
     )
 
 
+def insert_v13_source_variant(
+    connection: sqlite3.Connection, *, native_id: str, user_hash: str
+) -> int:
+    """A ``source_variants`` row of versions 13 to 15, its server unknown; its ``variant_id``."""
+    key = hashlib.blake2b(repr((native_id, user_hash)).encode(), digest_size=16).digest()
+    [variant] = rows(
+        connection,
+        sql="INSERT INTO source_variants (file_id, source_id, name, role, raw_metadata, node_id,"
+        " content_hash) VALUES (?, ?, 'AnimuseeFMR', 'queued', '{}', 'n1', ?)"
+        " RETURNING variant_id",
+        parameters=(
+            FileKey(network=Network.ED2K, native_id=native_id).file_id,
+            SourceKey(network=Network.ED2K, native_id=user_hash).source_id,
+            key,
+        ),
+    )
+    variant_id: int = variant["variant_id"]
+    return variant_id
+
+
 def insert_v13_source_observation(connection: sqlite3.Connection, *, variant_id: int) -> None:
     """An observation of version 13 on ``variant_id``, before 0014 renamed ``observed_at``."""
     connection.execute(

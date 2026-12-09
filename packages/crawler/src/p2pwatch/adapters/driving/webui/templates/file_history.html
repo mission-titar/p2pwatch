@@ -106,7 +106,7 @@
         <th>Name</th>
         <th>User hash</th>
         <th>Role</th>
-        <th>Contact point</th>
+        <th>Server</th>
         <th>Connectable</th>
         <th>First seen</th>
         <th>Last seen</th>
@@ -121,7 +121,7 @@
         <td>{% for href in row.name_link %}<a href="{{ href }}">{{ row.source_name }}</a>{% else %}{{ row.source_name }}{% endfor %}</td>
         <td>{% for href in row.source_link %}<a href="{{ href }}">{{ row.short_hash }}</a>{% else %}{{ row.short_hash }}{% endfor %}</td>
         <td>{{ row.role }}</td>
-        <td>{{ row.contact_point }}</td>
+        <td>{{ row.server }}</td>
         <td>{{ row.connectable }}</td>
         <td>{{ row.first_seen }}</td>
         <td>{{ row.last_seen }}</td>
