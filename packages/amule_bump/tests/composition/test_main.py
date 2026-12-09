@@ -1,11 +1,11 @@
-"""The command line and the bump, wired to the real adapters."""
+"""``main`` and the bump, wired to the real adapters."""
 
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from amule_bump.composition.command_line import build_amule_bumper, build_command_line
+from amule_bump.composition.main import build_amule_bumper, main
 from tests.fakes.fake_github_server import FakeGithubServer
 
 NEW_COMMIT = "909d304d993ee07df6c6f6acf501a6d791d53666"
@@ -64,10 +64,8 @@ def test_bump_outside_actions_prints_its_step_outputs(
 def test_bump_reads_the_dockerfile_under_cwd_before_upstream(
     *, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    command_line = build_command_line(env={}, cwd=tmp_path, temporary_directory=tmp_path)
-
     # Refused on the missing Dockerfile, before GitHub is asked anything.
-    assert command_line.run(["bump"]) == 1
+    assert main(["bump"], env={}, cwd=tmp_path, temporary_directory=tmp_path) == 1
 
     dockerfile = tmp_path / "packages" / "amule" / "Dockerfile"
     assert capsys.readouterr().err == (

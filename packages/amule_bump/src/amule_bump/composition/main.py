@@ -1,7 +1,9 @@
-"""The command line of ``python -m amule_bump``, on the bump reading upstream on GitHub."""
+"""``python -m amule_bump``'s entry: parses the command line, then builds and runs the subcommand
+it names."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import assert_never
 from urllib.request import OpenerDirector, build_opener
 
 from amule_bump.adapters.driven.filesystem_dockerfile_store import FilesystemDockerfileStore
@@ -11,7 +13,10 @@ from amule_bump.adapters.driven.filesystem_pull_request_drafter import (
 from amule_bump.adapters.driven.github_actions_bump_announcer import GithubActionsBumpAnnouncer
 from amule_bump.adapters.driven.github_upstream_client import GithubUpstreamClient
 from amule_bump.adapters.driven.terminal_bump_announcer import TerminalBumpAnnouncer
-from amule_bump.adapters.driving.cli.argparse_command_line import ArgparseCommandLine
+from amule_bump.adapters.driving.cli.argparse_command_line import (
+    ArgparseCommandLine,
+    BumpArguments,
+)
 from amule_bump.application.use_cases.bump_amule import BumpAmule
 from amule_bump.domain.upstream import UPSTREAM
 
@@ -20,20 +25,25 @@ _GITHUB_API_URL = "https://api.github.com"
 _GITHUB_TIMEOUT_SECONDS = 30
 
 
-def build_command_line(
-    *, env: Mapping[str, str], cwd: Path, temporary_directory: Path
-) -> ArgparseCommandLine:
-    """The command line run in the environment ``env``, a relative path under ``cwd``, the PR
-    body by default in ``temporary_directory``."""
-    return ArgparseCommandLine(
-        amule_bumper=build_amule_bumper(
-            env=env,
-            github_api_url=_GITHUB_API_URL,
-            url_opener=build_opener(),  # the environment's proxies, wanted for GitHub
-        ),
-        cwd=cwd,
-        temporary_directory=temporary_directory,
-    )
+def main(
+    argv: Sequence[str], *, env: Mapping[str, str], cwd: Path, temporary_directory: Path
+) -> int:
+    """Runs the subcommand ``argv`` names in the environment ``env``, a relative path under
+    ``cwd``, the PR body by default in ``temporary_directory``."""
+    command_line = ArgparseCommandLine(cwd=cwd, temporary_directory=temporary_directory)
+    arguments = command_line.parse_arguments(argv)
+    match arguments:
+        case BumpArguments():
+            return command_line.bump(
+                arguments,
+                amule_bumper=build_amule_bumper(
+                    env=env,
+                    github_api_url=_GITHUB_API_URL,
+                    url_opener=build_opener(),  # the environment's proxies, wanted for GitHub
+                ),
+            )
+        case _:
+            assert_never(arguments)  # pragma: no cover
 
 
 def build_amule_bumper(
