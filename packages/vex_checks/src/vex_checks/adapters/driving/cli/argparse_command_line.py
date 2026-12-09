@@ -1,8 +1,9 @@
-"""The command line: parses a subcommand, calls its check, returns the exit code."""
+"""The command line: parses a subcommand, then prints its check's problems and its exit code."""
 
 import argparse
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Protocol
 
@@ -40,25 +41,40 @@ def _print_problems(
     return 1 if problems else 0
 
 
-class ArgparseCommandLine:
-    """``image-claims``, ``applied-claims`` and ``claim-coverage`` over their checkers. A relative
-    path is taken under ``cwd``."""
+@dataclass(frozen=True, kw_only=True)
+class ImageClaimsArguments:
+    """``image-claims``' SBOM and VEX, and the SARIF file its problems go to instead, if any."""
 
-    def __init__(
-        self,
-        *,
-        image_claims_checker: ImageClaimsChecker,
-        applied_claims_checker: AppliedClaimsChecker,
-        claim_coverage_checker: ClaimCoverageChecker,
-        cwd: PurePath,
-    ) -> None:
-        self._image_claims_checker = image_claims_checker
-        self._applied_claims_checker = applied_claims_checker
-        self._claim_coverage_checker = claim_coverage_checker
+    sbom_path: PurePath
+    vex_path: PurePath
+    sarif_path: PurePath | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class AppliedClaimsArguments:
+    """``applied-claims``' SBOM and VEX, and the SARIF file its problems go to instead, if any."""
+
+    sbom_path: PurePath
+    vex_path: PurePath
+    sarif_path: PurePath | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClaimCoverageArguments:
+    """``claim-coverage``, which takes none."""
+
+
+class ArgparseCommandLine:
+    """``image-claims``, ``applied-claims`` and ``claim-coverage``. A relative path is taken under
+    ``cwd``."""
+
+    def __init__(self, *, cwd: PurePath) -> None:
         self._cwd = cwd
 
-    def run(self, argv: Sequence[str]) -> int:
-        """Runs the subcommand ``argv`` names, returns its exit code."""
+    def parse_arguments(
+        self, argv: Sequence[str]
+    ) -> ImageClaimsArguments | AppliedClaimsArguments | ClaimCoverageArguments:
+        """The subcommand ``argv`` names, with its paths; argparse exits on a refused one."""
         parser = argparse.ArgumentParser(
             prog="vex_checks", description="keep our OpenVEX not_affected claims honest"
         )
@@ -76,38 +92,55 @@ class ArgparseCommandLine:
             help="check that every claim maps to one image premise or code rule, and back",
         )
         args = parser.parse_args(argv)
+        if args.command == "image-claims":
+            return ImageClaimsArguments(
+                sbom_path=args.sbom, vex_path=args.vex, sarif_path=args.sarif
+            )
+        if args.command == "applied-claims":
+            return AppliedClaimsArguments(
+                sbom_path=args.sbom, vex_path=args.vex, sarif_path=args.sarif
+            )
+        return ClaimCoverageArguments()
+
+    def image_claims(
+        self, arguments: ImageClaimsArguments, *, image_claims_checker: ImageClaimsChecker
+    ) -> int:
+        """Prints each problem, exit 1 on any, or nothing, exit 0, once the check wrote them as
+        SARIF; a broken input prints its line, exit 1."""
         try:
-            if args.command == "image-claims":
-                return self._check_image_claims(args.sbom, vex=args.vex, sarif_output=args.sarif)
-            if args.command == "applied-claims":
-                return self._check_applied_claims(args.sbom, vex=args.vex, sarif_output=args.sarif)
-            return self._check_claim_coverage()
+            report = image_claims_checker.check_image_claims(
+                arguments.sbom_path, vex_path=arguments.vex_path, sarif_path=arguments.sarif_path
+            )
         except BrokenInputError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
-
-    def _check_image_claims(
-        self, sbom: PurePath, *, vex: PurePath, sarif_output: PurePath | None
-    ) -> int:
-        report = self._image_claims_checker.check_image_claims(
-            sbom, vex_path=vex, sarif_path=sarif_output
-        )
         return _print_problems(
-            report.problems, vex_location=report.vex_location, sarif_output=sarif_output
+            report.problems, vex_location=report.vex_location, sarif_output=arguments.sarif_path
         )
 
-    def _check_applied_claims(
-        self, sbom: PurePath, *, vex: PurePath, sarif_output: PurePath | None
+    def applied_claims(
+        self, arguments: AppliedClaimsArguments, *, applied_claims_checker: AppliedClaimsChecker
     ) -> int:
-        report = self._applied_claims_checker.check_applied_claims(
-            sbom, vex_path=vex, sarif_path=sarif_output
-        )
+        """Prints each problem, exit 1 on any, or nothing, exit 0, once the check wrote them as
+        SARIF; a broken input prints its line, exit 1."""
+        try:
+            report = applied_claims_checker.check_applied_claims(
+                arguments.sbom_path, vex_path=arguments.vex_path, sarif_path=arguments.sarif_path
+            )
+        except BrokenInputError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
         return _print_problems(
-            report.problems, vex_location=report.vex_location, sarif_output=sarif_output
+            report.problems, vex_location=report.vex_location, sarif_output=arguments.sarif_path
         )
 
-    def _check_claim_coverage(self) -> int:
-        report = self._claim_coverage_checker.check_claim_coverage()
+    def claim_coverage(self, claim_coverage_checker: ClaimCoverageChecker) -> int:
+        """Prints each problem, exit 1 on any problem or a broken input."""
+        try:
+            report = claim_coverage_checker.check_claim_coverage()
+        except BrokenInputError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
         for problem in report.problems:
             print(f"::error::{problem.advisory_id}: {problem.message}")
         return 1 if report.problems else 0

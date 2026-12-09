@@ -1,17 +1,13 @@
-"""The command line, wired to the real checks."""
+"""``main``: the subcommand ``argv`` names, run on the real checks."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-from vex_checks.composition.command_line import build_command_line
+from vex_checks.composition.main import main
 
 _REPOSITORY_ROOT = Path(__file__).parents[4]
-
-
-def _run(argv: list[str], *, env: dict[str, str], cwd: Path) -> int:
-    return build_command_line(env=env, cwd=cwd).run(argv)
 
 
 def _write(path: Path, *, document: object) -> Path:
@@ -28,7 +24,7 @@ def test_image_claims_locates_the_problems_at_the_vex_relative_to_the_cwd(
     vex = "security/amule.vex.openvex.json"
 
     assert (
-        _run(["image-claims", "--sbom", str(sbom), "--vex", vex], env={}, cwd=_REPOSITORY_ROOT) == 1
+        main(["image-claims", "--sbom", str(sbom), "--vex", vex], env={}, cwd=_REPOSITORY_ROOT) == 1
     )
 
     assert capsys.readouterr().out == (
@@ -49,7 +45,7 @@ def test_applied_claims_runs_the_grype_found_on_the_path_of_its_environment(
     sbom = _write(tmp_path / "sbom.syft.json", document={"artifacts": []})
     argv = ["applied-claims", "--sbom", str(sbom), "--vex", "security/amule.vex.openvex.json"]
 
-    assert _run(argv, env={"PATH": str(tmp_path)}, cwd=_REPOSITORY_ROOT) == 1
+    assert main(argv, env={"PATH": str(tmp_path)}, cwd=_REPOSITORY_ROOT) == 1
 
     lines = capsys.readouterr().out.splitlines()
     assert lines
@@ -68,7 +64,7 @@ def test_image_claims_locates_a_vex_outside_the_cwd_at_its_path_as_given(
     vex = _REPOSITORY_ROOT / "security" / "amule.vex.openvex.json"
     argv = ["image-claims", "--sbom", str(sbom), "--vex", str(vex)]
 
-    assert _run(argv, env={}, cwd=tmp_path) == 1
+    assert main(argv, env={}, cwd=tmp_path) == 1
 
     assert capsys.readouterr().out.splitlines()[0].endswith(f"is below 2.1.2 ({vex})")
 
@@ -76,6 +72,6 @@ def test_image_claims_locates_a_vex_outside_the_cwd_at_its_path_as_given(
 def test_claim_coverage_reads_the_claims_premises_and_code_rules_under_the_cwd(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _run(["claim-coverage"], env={}, cwd=_REPOSITORY_ROOT) == 0
+    assert main(["claim-coverage"], env={}, cwd=_REPOSITORY_ROOT) == 0
 
     assert capsys.readouterr().out == ""

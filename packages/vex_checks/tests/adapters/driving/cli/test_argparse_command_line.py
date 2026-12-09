@@ -1,7 +1,8 @@
-"""The command line: one subcommand per check, which it calls with typed arguments."""
+"""The command line: one subcommand per check, parsed into its paths, its problems printed."""
 
 from collections.abc import Sequence
 from pathlib import PurePath
+from typing import Protocol
 
 import pytest
 
@@ -14,14 +15,21 @@ from tests.fakes.application.use_cases.fake_image_claims_checker import (
     FakeImageClaimsChecker,
     ImageClaimsCheck,
 )
-from vex_checks.adapters.driving.cli.argparse_command_line import ArgparseCommandLine
+from vex_checks.adapters.driving.cli.argparse_command_line import (
+    AppliedClaimsArguments,
+    ArgparseCommandLine,
+    ClaimCoverageArguments,
+    ImageClaimsArguments,
+)
 from vex_checks.domain.broken_input_error import BrokenInputError
 from vex_checks.domain.claim_problem import ClaimProblem
 
 _CWD = PurePath("/work/repo")
+_SBOM_PATH = _CWD / "s.json"
+_VEX_PATH = _CWD / "v.json"
 _IMAGE_COMMANDS = ["image-claims", "applied-claims"]
 _SARIF_OPTIONS = pytest.mark.parametrize(
-    ("options", "sarif_output"),
+    ("options", "sarif_path"),
     [([], None), (["--sarif", "o.sarif"], _CWD / "o.sarif")],
     ids=["printed-by-default", "sarif-to-its-path"],
 )
@@ -30,51 +38,80 @@ _PROBLEMS = (
     ClaimProblem(advisory_id="CVE-B", message="declared amule 2.1.1 is below 2.1.2"),
 )
 _VEX_LOCATION = "security/crawler.vex.openvex.json"
+_BROKEN_INPUT = BrokenInputError("/work/repo/security/crawler.vex.json: no such file")
 
 
-class _Checks:
-    """The two image checkers, answering the same report, and the claim coverage checker."""
+def _command_line() -> ArgparseCommandLine:
+    return ArgparseCommandLine(cwd=_CWD)
 
-    def __init__(
+
+class _ImageCheck(Protocol):
+    def __call__(
         self,
-        problems: Sequence[ClaimProblem] = (),
         *,
-        claim_coverage_problems: Sequence[ClaimProblem] = (),
-    ) -> None:
-        self.image_claims_checker = FakeImageClaimsChecker(problems, vex_location=_VEX_LOCATION)
-        self.applied_claims_checker = FakeAppliedClaimsChecker(problems, vex_location=_VEX_LOCATION)
-        self.claim_coverage_checker = FakeClaimCoverageChecker(claim_coverage_problems)
+        problems: Sequence[ClaimProblem] = (),
+        sarif_path: PurePath | None = None,
+        broken_input_error: BrokenInputError | None = None,
+    ) -> int: ...
 
-    def command_line(self) -> ArgparseCommandLine:
-        return ArgparseCommandLine(
-            image_claims_checker=self.image_claims_checker,
-            applied_claims_checker=self.applied_claims_checker,
-            claim_coverage_checker=self.claim_coverage_checker,
-            cwd=_CWD,
-        )
 
-    def ran_none(self) -> bool:
-        return (
-            self.image_claims_checker.checks == []
-            and self.applied_claims_checker.checks == []
-            and self.claim_coverage_checker.check_count == 0
-        )
+def _image_claims(
+    *,
+    problems: Sequence[ClaimProblem] = (),
+    sarif_path: PurePath | None = None,
+    broken_input_error: BrokenInputError | None = None,
+) -> int:
+    """``image-claims``' exit code on a checker answering ``problems`` or raising."""
+    image_claims_checker = FakeImageClaimsChecker(
+        problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
+    )
+    arguments = ImageClaimsArguments(
+        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
+    )
+    return _command_line().image_claims(arguments, image_claims_checker=image_claims_checker)
+
+
+def _applied_claims(
+    *,
+    problems: Sequence[ClaimProblem] = (),
+    sarif_path: PurePath | None = None,
+    broken_input_error: BrokenInputError | None = None,
+) -> int:
+    """``applied-claims``' exit code on a checker answering ``problems`` or raising."""
+    applied_claims_checker = FakeAppliedClaimsChecker(
+        problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
+    )
+    arguments = AppliedClaimsArguments(
+        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
+    )
+    return _command_line().applied_claims(arguments, applied_claims_checker=applied_claims_checker)
+
+
+_IMAGE_CHECKS = pytest.mark.parametrize(
+    "image_check", [_image_claims, _applied_claims], ids=_IMAGE_COMMANDS
+)
 
 
 @_SARIF_OPTIONS
-def test_image_claims_checks_the_sbom_the_vex_and_its_sarif_output_under_the_cwd(
-    *, options: list[str], sarif_output: PurePath | None
+def test_image_claims_takes_the_sbom_the_vex_and_its_sarif_output_under_the_cwd(
+    *, options: list[str], sarif_path: PurePath | None
 ) -> None:
-    checks = _Checks()
+    argv = ["image-claims", "--sbom", "s.json", "--vex", "v.json", *options]
 
-    checks.command_line().run(["image-claims", "--sbom", "s.json", "--vex", "v.json", *options])
+    assert _command_line().parse_arguments(argv) == ImageClaimsArguments(
+        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
+    )
 
-    assert checks.image_claims_checker.checks == [
-        ImageClaimsCheck(
-            sbom_path=_CWD / "s.json", vex_path=_CWD / "v.json", sarif_path=sarif_output
-        )
-    ]
-    assert checks.applied_claims_checker.checks == []
+
+@_SARIF_OPTIONS
+def test_applied_claims_takes_the_sbom_the_vex_and_its_sarif_output_under_the_cwd(
+    *, options: list[str], sarif_path: PurePath | None
+) -> None:
+    argv = ["applied-claims", "--sbom", "s.json", "--vex", "v.json", *options]
+
+    assert _command_line().parse_arguments(argv) == AppliedClaimsArguments(
+        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
+    )
 
 
 @pytest.mark.parametrize(
@@ -85,78 +122,89 @@ def test_image_claims_checks_the_sbom_the_vex_and_its_sarif_output_under_the_cwd
     ],
     ids=["relative-under-the-cwd-unresolved", "absolute-as-given"],
 )
-def test_an_image_check_is_given_the_vex_under_the_cwd_as_written(
+def test_an_image_check_takes_the_vex_under_the_cwd_as_written(
     *, vex: str, vex_path: PurePath
 ) -> None:
-    checks = _Checks()
-
-    checks.command_line().run(["image-claims", "--sbom", "/s.json", "--vex", vex])
-    checks.command_line().run(["applied-claims", "--sbom", "/s.json", "--vex", vex])
-
     sbom_path = PurePath("/s.json")
-    assert checks.image_claims_checker.checks == [
-        ImageClaimsCheck(sbom_path=sbom_path, vex_path=vex_path, sarif_path=None)
-    ]
-    assert checks.applied_claims_checker.checks == [
-        AppliedClaimsCheck(sbom_path=sbom_path, vex_path=vex_path, sarif_path=None)
+
+    assert _command_line().parse_arguments(
+        ["image-claims", "--sbom", "/s.json", "--vex", vex]
+    ) == ImageClaimsArguments(sbom_path=sbom_path, vex_path=vex_path, sarif_path=None)
+    assert _command_line().parse_arguments(
+        ["applied-claims", "--sbom", "/s.json", "--vex", vex]
+    ) == AppliedClaimsArguments(sbom_path=sbom_path, vex_path=vex_path, sarif_path=None)
+
+
+def test_claim_coverage_is_parsed() -> None:
+    assert _command_line().parse_arguments(["claim-coverage"]) == ClaimCoverageArguments()
+
+
+def test_image_claims_hands_the_checker_its_paths() -> None:
+    image_claims_checker = FakeImageClaimsChecker()
+    arguments = ImageClaimsArguments(
+        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif"
+    )
+
+    _command_line().image_claims(arguments, image_claims_checker=image_claims_checker)
+
+    assert image_claims_checker.checks == [
+        ImageClaimsCheck(sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif")
     ]
 
 
-@pytest.mark.parametrize("command", _IMAGE_COMMANDS)
+def test_applied_claims_hands_the_checker_its_paths() -> None:
+    applied_claims_checker = FakeAppliedClaimsChecker()
+    arguments = AppliedClaimsArguments(
+        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif"
+    )
+
+    _command_line().applied_claims(arguments, applied_claims_checker=applied_claims_checker)
+
+    assert applied_claims_checker.checks == [
+        AppliedClaimsCheck(sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif")
+    ]
+
+
+@_IMAGE_CHECKS
 def test_an_image_check_prints_each_problem_as_an_error_and_returns_one(
-    *, command: str, capsys: pytest.CaptureFixture[str]
+    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checks = _Checks(_PROBLEMS)
+    assert image_check(problems=_PROBLEMS) == 1
 
-    exit_code = checks.command_line().run([command, "--sbom", "s.json", "--vex", "v.json"])
-
-    assert exit_code == 1
     assert capsys.readouterr().out == (
         "::error::CVE-A: dpkg package 'nghttp2' is present (security/crawler.vex.openvex.json)\n"
         "::error::CVE-B: declared amule 2.1.1 is below 2.1.2 (security/crawler.vex.openvex.json)\n"
     )
 
 
-@pytest.mark.parametrize("command", _IMAGE_COMMANDS)
+@_IMAGE_CHECKS
 def test_an_image_check_with_no_problem_prints_nothing_and_returns_zero(
-    *, command: str, capsys: pytest.CaptureFixture[str]
+    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checks = _Checks()
+    assert image_check() == 0
 
-    exit_code = checks.command_line().run([command, "--sbom", "s.json", "--vex", "v.json"])
-
-    assert exit_code == 0
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.parametrize("command", _IMAGE_COMMANDS)
+@_IMAGE_CHECKS
 def test_an_image_check_asked_for_sarif_prints_nothing_and_returns_zero_despite_problems(
-    *, command: str, capsys: pytest.CaptureFixture[str]
+    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checks = _Checks(_PROBLEMS)
+    assert image_check(problems=_PROBLEMS, sarif_path=_CWD / "o") == 0
 
-    exit_code = checks.command_line().run(
-        [command, "--sbom", "s.json", "--vex", "v.json", "--sarif", "o"]
-    )
-
-    assert exit_code == 0
     assert capsys.readouterr().out == ""
 
 
-@_SARIF_OPTIONS
-def test_applied_claims_checks_the_sbom_the_vex_and_its_sarif_output_under_the_cwd(
-    *, options: list[str], sarif_output: PurePath | None
+@_IMAGE_CHECKS
+def test_an_image_check_on_a_broken_input_prints_one_error_line_and_returns_one(
+    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checks = _Checks()
+    assert image_check(broken_input_error=_BROKEN_INPUT) == 1
 
-    checks.command_line().run(["applied-claims", "--sbom", "s.json", "--vex", "v.json", *options])
-
-    assert checks.applied_claims_checker.checks == [
-        AppliedClaimsCheck(
-            sbom_path=_CWD / "s.json", vex_path=_CWD / "v.json", sarif_path=sarif_output
-        )
-    ]
-    assert checks.image_claims_checker.checks == []
+    assert capsys.readouterr() == (
+        "",
+        "error: /work/repo/security/crawler.vex.json: no such file\n",
+    )
 
 
 @pytest.mark.parametrize("command", _IMAGE_COMMANDS)
@@ -164,70 +212,61 @@ def test_applied_claims_checks_the_sbom_the_vex_and_its_sarif_output_under_the_c
 def test_an_image_check_refuses_the_former_format_and_output_options(
     *, command: str, option: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checks = _Checks()
-
     with pytest.raises(SystemExit) as exit_info:
-        checks.command_line().run([command, "--sbom", "s.json", "--vex", "v.json", option, "o"])
+        _command_line().parse_arguments(
+            [command, "--sbom", "s.json", "--vex", "v.json", option, "o"]
+        )
 
     assert exit_info.value.code == 2
     assert f"unrecognized arguments: {option} o" in capsys.readouterr().err
-    assert checks.ran_none()
 
 
 @pytest.mark.parametrize("command", _IMAGE_COMMANDS)
 def test_an_image_check_requires_the_sbom_and_the_vex(
     *, command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checks = _Checks()
-
     with pytest.raises(SystemExit) as exit_info:
-        checks.command_line().run([command])
+        _command_line().parse_arguments([command])
 
     assert exit_info.value.code == 2
     assert "the following arguments are required: --sbom, --vex" in capsys.readouterr().err
-    assert checks.ran_none()
 
 
 def test_claim_coverage_prints_each_problem_as_an_error_and_returns_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    checks = _Checks(
-        claim_coverage_problems=[
+    claim_coverage_checker = FakeClaimCoverageChecker(
+        [
             ClaimProblem(advisory_id="CVE-A", message="claim has no premise or code rule"),
             ClaimProblem(advisory_id="CVE-B", message="premise has no claim"),
         ]
     )
 
-    assert checks.command_line().run(["claim-coverage"]) == 1
+    assert _command_line().claim_coverage(claim_coverage_checker) == 1
 
     assert capsys.readouterr().out == (
         "::error::CVE-A: claim has no premise or code rule\n::error::CVE-B: premise has no claim\n"
     )
-    assert checks.claim_coverage_checker.check_count == 1
-    assert checks.image_claims_checker.checks == []
-    assert checks.applied_claims_checker.checks == []
+    assert claim_coverage_checker.check_count == 1
 
 
 def test_claim_coverage_with_no_problem_prints_nothing_and_returns_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    checks = _Checks()
+    claim_coverage_checker = FakeClaimCoverageChecker()
 
-    assert checks.command_line().run(["claim-coverage"]) == 0
+    assert _command_line().claim_coverage(claim_coverage_checker) == 0
 
     assert capsys.readouterr().out == ""
-    assert checks.claim_coverage_checker.check_count == 1
+    assert claim_coverage_checker.check_count == 1
 
 
 def test_a_broken_input_is_printed_as_one_error_line_and_returns_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    checks = _Checks()
-    checks.claim_coverage_checker = FakeClaimCoverageChecker(
-        broken_input_error=BrokenInputError("/work/repo/security/crawler.vex.json: no such file")
-    )
+    claim_coverage_checker = FakeClaimCoverageChecker(broken_input_error=_BROKEN_INPUT)
 
-    assert checks.command_line().run(["claim-coverage"]) == 1
+    assert _command_line().claim_coverage(claim_coverage_checker) == 1
 
     captured = capsys.readouterr()
     assert captured.err == "error: /work/repo/security/crawler.vex.json: no such file\n"
@@ -238,32 +277,26 @@ def test_a_broken_input_is_printed_as_one_error_line_and_returns_one(
 def test_a_former_check_is_no_subcommand(
     *, command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checks = _Checks()
-
     with pytest.raises(SystemExit) as exit_info:
-        checks.command_line().run([command])
+        _command_line().parse_arguments([command])
 
     assert exit_info.value.code == 2
     assert f"invalid choice: '{command}'" in capsys.readouterr().err
-    assert checks.ran_none()
 
 
 def test_the_bare_invocation_is_refused_with_a_usage_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    checks = _Checks()
-
     with pytest.raises(SystemExit) as exit_info:
-        checks.command_line().run([])
+        _command_line().parse_arguments([])
 
     assert exit_info.value.code == 2
     assert capsys.readouterr().err.startswith("usage: vex_checks ")
-    assert checks.ran_none()
 
 
 def test_the_help_lists_the_subcommands(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
-        _Checks().command_line().run(["--help"])
+        _command_line().parse_arguments(["--help"])
 
     assert exit_info.value.code == 0
     assert "{image-claims,applied-claims,claim-coverage}" in capsys.readouterr().out
