@@ -68,8 +68,5 @@ An agent adds an entry only after the operator has agreed to it.
 - **Adopt ty**, first as the gate's type checker in mypy's place, then as Serena's language server, once it reaches
   parity. Section "ty: the parity conditions" of `agents/specs/2026-10-17-serena-and-the-language-servers.md`.
 
-- **A rule test naming no rule fails the gate**: raise the `ast-grep-cli` floor once `ast-grep test` fails on a test
-  whose rule id no rule declares, as asked by https://github.com/ast-grep/ast-grep/issues/2994 (its PR #3000 unmerged).
-
 - **Drop the wxWidgets build of the aMule image** once its Debian base ships wx 3.2.12 or the fix: likely sid first,
   so trixie only through a stable backport, else forky. D6 of `agents/specs/2026-11-04-v5-amule-container.md`.
