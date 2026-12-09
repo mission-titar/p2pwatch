@@ -174,8 +174,8 @@ Un nœud direct dont la box redirige ses ports redirige désormais `4672/udp` (K
   vos requêtes de la console SQL. Un backoff en cours à la mise à niveau est oublié : la recherche
   qu'il retenait repart aussitôt.
 - **Dans le catalogue, la colonne `media_length_sec` devient `duration_seconds`**, désormais dans
-  `observation_variants`, et la colonne `raw_meta` de `observation_variants` et de
-  `source_variants` devient `raw_metadata`. Adaptez vos requêtes de la console SQL.
+  `observation_variants`, et la colonne `raw_meta` devient `raw_metadata`, elle aussi dans
+  `observation_variants`. Adaptez vos requêtes de la console SQL.
 - **Dans le catalogue, le `raw_metadata` d'un fichier devient un objet JSON**, au lieu d'une liste
   de paires `[nom, valeur]` : `codec`, `file_type` et `complete_source_count` à son premier
   niveau, et sous `unmapped`, toujours présent, ce que le réseau a envoyé sans qu'aucun champ ne le
