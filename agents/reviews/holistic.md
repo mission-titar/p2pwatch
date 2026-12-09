@@ -34,8 +34,8 @@ because the failure the file leaves is the short return message being cut, and t
 ## What you look for
 
 1. **Cross-cutting invariants.** Taken together, do the changes break an invariant no single block owns? The design
-   invariants of `AGENTS.md`, layering and dependency direction, purity of the domain, package boundaries, atomicity
-   across steps, ordering assumptions, resource lifetimes.
+   invariants of `.claude/CLAUDE.md`, layering and dependency direction, purity of the domain, package boundaries,
+   atomicity across steps, ordering assumptions, resource lifetimes.
 2. **Contract uniformity.** Are public surfaces consistent across the whole change, not only correct one by one?
    Configuration key naming, metric and label names, webui routes and status codes, log fields, timestamp formats.
 3. **Spec conformance.** Implemented exactly: nothing invented, nothing silently dropped. List what the specification
@@ -49,22 +49,24 @@ because the failure the file leaves is the short return message being cut, and t
 6. **Covered but unrequested.** For each new conditional, option, parameter, fallback and error path, name the line of
    the specification that demanded it; code whose only justification is the test covering it is an unrequested feature,
    and you say what to delete. A branch outside a coverage perimeter may have no test at all, which is its own finding.
-7. **Living documentation.** Are the living documents (`docs/`, `AGENTS.md`, `BACKLOG.md`, `agents/workflow.md`)
-   updated in the same commits as the behaviour they describe? Does any of them now describe behaviour the lot changed?
+7. **Living documentation.** Are the living documents (`docs/`, `.claude/CLAUDE.md`, `BACKLOG.md`,
+   `agents/workflow.md`) updated in the same commits as the behaviour they describe? Does any of them now describe
+   behaviour the lot changed?
 8. **Reference integrity.** Do cross-file references, relative links and heading anchors still resolve?
 9. **Diff hygiene.** Files that should not have changed, refactors nobody requested, generated or build artefacts,
    leftover scaffolding, formatting churn unrelated to the work.
-10. **Test evidence, across the lot.** Strict TDD (`AGENTS.md`): behaviour that arrived with no failing test watched
-    first is a finding, read from each pull request body's block report, which names per new behaviour the test watched
-    failing and the line of its failure output. So are behaviour no test exercises, a structural assertion nothing was
-    shown to break, and a threshold met by a test that would pass against a broken implementation. **Never move the
-    shared working tree**: read a file with `git show <commit>:<path>`, and where a run needs a tree, make a detached
-    one with `git worktree add --detach` and remove it.
+10. **Test evidence, across the lot.** Strict TDD (`.claude/CLAUDE.md`): behaviour that arrived with no failing test
+    watched first is a finding, read from each pull request body's block report, which names per new behaviour the
+    test watched failing and the line of its failure output. So are behaviour no test exercises, a structural assertion
+    nothing was shown to break, and a threshold met by a test that would pass against a broken implementation. **Never
+    move the shared working tree**: read a file with `git show <commit>:<path>`, and where a run needs a tree, make a
+    detached one with `git worktree add --detach` and remove it.
 11. **Self-sufficient comments.** A comment states the why where it stands. One that defers to an identifier the reader
     must open elsewhere (a decision id, a section number, a ticket) explains nothing without that document. External
     references and clickable links are acceptable when they carry enough context.
-12. **Names.** Does every name the lot adds or renames follow `AGENTS.md`'s Naming? A concept with two names across
-    the diff, a name with two concepts, or a word the glossary maps elsewhere is a finding.
+12. **Names.** Does every name the lot adds or renames follow `.claude/CLAUDE.md`'s Naming? A coined term the diff
+    introduces, a concept with two names across the diff, a name with two concepts, or a word the glossary maps
+    elsewhere is a finding.
 
 **Detail.** One webui route left in the framework's default error format breaks what the others uphold, which is why
 contract uniformity is read across the whole change. The gate enforces 100 % branch coverage on each package's unit
