@@ -15,8 +15,6 @@ An agent adds an entry only after the operator has agreed to it.
 - **Test quality** (lot 3 of the gate tooling umbrella): every unit test keeps unique coverage of its unit, the others are
   pruned, mutmut proving no detected mutant is lost. D3 to D5 and D13 to D15 of `agents/specs/2026-10-14-gate-tooling-and-test-quality.md`, lot order in D12.
 - **No wait left unarmed in a session**: an agent waiting on a background task is woken by a mechanism (a hook, a watchdog of the lead), not by an instruction, which did not prevent it: lot 4c's block 120 waited 7 hours with nothing running. Pitfalls of `agents/handoffs/2026-11-28 - handoff - v5 lot 4c what the operator sees.md`.
-- **An inventory of the coined terms**: each term the project coined, kept where it is needed, removed elsewhere and
-  kept from coming back, since they make the project harder to follow. Section 6 of `agents/specs/2026-12-07-composition-composers-and-connection-scopes.md`.
 - **The tests stepping the virtual loop through a harness become coroutines**, which pytest-asyncio runs on the virtual
   loop, so that a test reads top to bottom and one way runs a test there. Section 6 of `agents/specs/2026-12-08-no-nested-definitions.md`.
 
@@ -46,6 +44,9 @@ An agent adds an entry only after the operator has agreed to it.
 
 - **The webui in the visitor's time zone**: UTC rendered, the browser converts each date with JavaScript; needs
   `.claude/CLAUDE.md`'s "Python only" amended and a JS test chain. Section 6's "Adjacent backlog items" of `agents/specs/2026-10-13-append-only-source-points.md`.
+
+- **A JSON Schema of `crawler.yml` and `matcher.yml`**, generated from the config's schema and named by a
+  `# yaml-language-server: $schema=...` comment, so that an editor checks a file's shape as it is written. Section 6 of `agents/specs/2026-12-09-coined-terms.md`.
 
 ## Technical improvements
 
