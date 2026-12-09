@@ -119,7 +119,7 @@ class SearchWorker:
         self._backoff.reset(channel_backoff_key)
         self._backoff.reset(self._client_backoff_key)
         self._logger.info(
-            "client %s: '%s'/%s → %d verdict(s) changed",
+            "client %s: '%s'/%s → %d decision(s) changed",
             self._client_name,
             keyword,
             channel,

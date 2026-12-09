@@ -253,8 +253,15 @@ Un nœud direct dont la box redirige ses ports redirige désormais `4672/udp` (K
   `search.backoff.cap_seconds: 1.0 < base_seconds (10.0): cap below floor`.
 - **Quelques lignes de journal et noms de loggers changent** : le crawler journalise sous le nom
   du module qui écrit la ligne, qui change avec lui ; filtrez sur le message plutôt que sur le
-  logger. Les échecs d'écriture de la boucle de téléchargement disent `store failure` au lieu de
-  `repo failure`. Un catalogue web qui ne démarre pas le dit désormais par `webui degraded`. Les
+  logger. Quatre lignes changent de texte : la fin d'une recherche se lit
+  `client <nom>: '<mot-clé>'/<canal> → N decision(s) changed` au lieu de
+  `instance <nom>: ... → N verdict(s) changed`, la réévaluation du catalogue
+  `Reevaluation: N files evaluated, N decisions changed` au lieu de
+  `catalogue re-evaluated: N files, N rows written`, un amuled injoignable au démarrage
+  `amuled unreachable at startup (...): tolerated, the jobs retry` au lieu de
+  `... tolerated, backoff at cycle`, et le démarrage d'un nœud qui télécharge
+  `download enabled: download jobs armed` au lieu de `full mode: download loop armed`. Les échecs
+  d'écriture du suivi des téléchargements disent `store failure` au lieu de `repo failure`. Un catalogue web qui ne démarre pas le dit désormais par `webui degraded`. Les
   lignes de démarrage `crawler started` et `download enabled` journalisent sous
   `p2pwatch.application.crawler_lifecycle`, la version au démarrage sous
   `p2pwatch.composition.crawler_composition`, le dispatcher des événements sous

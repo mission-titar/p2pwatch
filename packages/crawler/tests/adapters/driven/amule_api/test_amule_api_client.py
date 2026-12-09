@@ -388,7 +388,7 @@ async def test_a_call_after_a_tolerated_unreachable_entry_logs_in_and_succeeds(
 
     assert [record.getMessage() for record in caplog.records] == [
         "amuled unreachable at startup (POST /auth/login: connection refused): tolerated, "
-        "the loops retry"
+        "the jobs retry"
     ]
     del api.overrides[("POST", "/api/v1/auth/login")]
     await client.status()  # the session opens once the daemon listens

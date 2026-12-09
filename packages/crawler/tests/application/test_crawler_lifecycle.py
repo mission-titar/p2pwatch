@@ -291,7 +291,7 @@ async def test_download_enabled_shows_in_the_start(
 
     assert crawl.logger.lines == [
         LoggedLine(level="info", message="crawler started: node_id=titar-node"),
-        LoggedLine(level="info", message="download enabled: download loop armed"),
+        LoggedLine(level="info", message="download enabled: download jobs armed"),
     ]
     assert crawl.dispatch.events == [CrawlerStarted(download_enabled=True, node_id=_NODE_ID)]
 

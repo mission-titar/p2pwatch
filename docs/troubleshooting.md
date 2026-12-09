@@ -81,7 +81,7 @@ accumulé, mais vous redémarrez d'un état connu.
   ```
 - **Conséquence à garder en tête.** `healthy` ne concerne que `ed2k`, et ne dit qu'une chose :
   amuled tourne. Le crawler n'a pas de healthcheck. Un crawler qui tombe en boucle se voit en
-  `Restarting` dans `docker compose ps` ; un crawler vivant écrit des lignes `verdict(s) changed`
+  `Restarting` dans `docker compose ps` ; un crawler vivant écrit des lignes `decision(s) changed`
   dans `docker compose logs p2pwatch`, une par recherche terminée.
 
 ### Le crawler refuse de démarrer : « environment variable '…' referenced but not set »

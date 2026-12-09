@@ -272,12 +272,12 @@ def _plan_reevaluation(event: ReevaluationReported) -> ObservabilityPlan:
     summary = event.summary
     changed = f"{summary.rows_written} decisions changed"
     if summary.files_skipped == 0:
-        message = f"Reevaluation: {summary.files_evaluated} files judged, {changed}"
+        message = f"Reevaluation: {summary.files_evaluated} files evaluated, {changed}"
         return _relayed(Severity.INFO, message=message, node_id=event.node_id)
     files = summary.files_evaluated + summary.files_skipped
     return _relayed(
         Severity.WARNING,
-        message=f"Reevaluation: {summary.files_evaluated} of {files} files judged, {changed}, "
+        message=f"Reevaluation: {summary.files_evaluated} of {files} files evaluated, {changed}, "
         f"{summary.files_skipped} skipped (their decisions may be stale)",
         node_id=event.node_id,
     )
@@ -461,14 +461,16 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case JobBugsAlert():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.job_name}: a bug at each of its last {event.in_a_row} turns",
-                detail="cause: see this work's lines in the log",
+                message=(
+                    f"{event.job_name}: a bug at each of its latest {event.in_a_row} iterations"
+                ),
+                detail="cause: see this job's lines in the log",
                 node_id=event.node_id,
             )
         case JobBugsAlertEnded():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.job_name}: {event.in_a_row} turns in a row without a bug",
+                message=f"{event.job_name}: {event.in_a_row} iterations in a row without a bug",
                 node_id=event.node_id,
             )
         case ProgressStalledAlert():
