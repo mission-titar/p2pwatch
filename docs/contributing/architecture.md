@@ -850,7 +850,7 @@ qui s'ensuit :
 | un job rencontre un bug | le `Supervisor`, à chaque itération | 3 itérations d'affilée | 3 itérations d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its latest 3 iterations` |
 | une activité surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
 | le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
-| la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans une itération de la boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
+| la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans un tour de boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
 | un arrêt que quelque chose retient | `FaulthandlerExitTimer`, armé dès que l'arrêt est décidé (§13) | le délai d'arrêt plus 5 s après la décision | | la pile de chaque thread sur stderr et la sortie 1, que Docker relance quand l'arrêt venait du redémarrage de la webui ; aucune alerte |
 | une alerte ouverte, ou une webui qui ne répond plus | le healthcheck de Docker, sur `/health` (§13) | 3 sondes, 30 s d'écart | 1 sonde | `unhealthy` dans `docker compose ps`, rien n'est relancé |
 
@@ -1050,8 +1050,8 @@ le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, su
 pose pour tout le run un seul gestionnaire simple de SIGINT et de SIGTERM, que CPython exécute à la
 prochaine instruction du thread principal, quoi que tienne la boucle ; une requête SQLite le retarde
 jusqu'à son prochain contrôle ou sa fin. Le premier signal écrit sa ligne et demande l'arrêt : le
-dernier recours est armé dans le gestionnaire même, la demande d'arrêt atteint la boucle à son itération
-suivante. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le gestionnaire
+dernier recours est armé dans le gestionnaire même, la demande d'arrêt est posée au tour suivant de
+la boucle. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le gestionnaire
 ne lève rien, sa ligne perdue quand stderr n'a plus de lecteur : `sqlite3` avale une exception levée
 dans un gestionnaire de progression, et une levée à n'importe quelle instruction couperait une
 fonction synchrone en pleine écriture.
@@ -1062,7 +1062,7 @@ demande par un signal ou le redémarrage de la webui (`RequestShutdown`), ou qua
 une erreur, à la sortie du dernier élément de son `async with`, le minuteur est réglé une dernière
 fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, les battements ne le
 repoussent plus, et seule la fin du processus l'annule, celles d'`asyncio` et de l'interpréteur
-comprises. Le délai d'arrêt est armé à la demande, à l'itération suivante de la boucle (`AsyncioShutdownDeadline`) :
+comprises. Le délai d'arrêt est armé à la demande, au tour suivant de la boucle (`AsyncioShutdownDeadline`) :
 il coupe aussi une étape du démarrage, la connexion à amuled surtout, `Shutdown deadline elapsed`,
 sortie 0. Ce qui retient encore le processus et que le délai ne coupe pas, une fermeture synchrone,
 une seconde fermeture après la coupure ou un thread que la sortie de l'interpréteur attend, tel un

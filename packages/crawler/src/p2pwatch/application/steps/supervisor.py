@@ -77,7 +77,7 @@ class Supervisor:
             requested = group.create_task(
                 self._shutdown_request_reader.wait_until_shutdown_requested()
             )
-            # Through asyncio.wait: the jobs see the shutdown a few loop iterations before it.
+            # Through asyncio.wait: the jobs see the shutdown a few loop turns before it.
             await asyncio.wait((requested,))
             # Every job, not only the searches: one asleep in its wait would hold the unwind
             # until the bound fires, and make a clean stop a forced one.
@@ -89,7 +89,7 @@ class Supervisor:
         met_a_bug = False
         while True:
             await self._wait(supervised.job, after_a_bug=met_a_bug)
-            # The supervision sees a shutdown a few loop iterations after the jobs: no iteration
+            # The supervision sees a shutdown a few loop turns after the jobs: no iteration
             # starts then.
             if self._shutdown_request_reader.is_shutdown_requested():
                 return
