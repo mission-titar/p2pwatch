@@ -1048,8 +1048,8 @@ le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, su
 pose pour tout le run un seul gestionnaire simple de SIGINT et de SIGTERM, que CPython exécute à la
 prochaine instruction du thread principal, quoi que tienne la boucle ; une requête SQLite le retarde
 jusqu'à son prochain contrôle ou sa fin. Le premier signal écrit sa ligne et demande l'arrêt : le
-dernier recours est armé dans le gestionnaire même, l'état du run change à l'itération suivante de la
-boucle. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le gestionnaire
+dernier recours est armé dans le gestionnaire même, la demande d'arrêt atteint la boucle à son itération
+suivante. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le gestionnaire
 ne lève rien, sa ligne perdue quand stderr n'a plus de lecteur : `sqlite3` avale une exception levée
 dans un gestionnaire de progression, et une levée à n'importe quelle instruction couperait une
 fonction synchrone en pleine écriture.

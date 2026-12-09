@@ -20,7 +20,7 @@ from p2pwatch.domain.observability.events import JobBugsAlert, JobBugsAlertEnded
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, VirtualLoop
@@ -100,8 +100,8 @@ def _watched_until(
     """Has the supervisor take the iterations of ``webui``'s watch, the first job of its list, until
     the shutdown requested at ``seconds``; returns the alerts left open."""
     open_alerts = InMemoryOpenAlertStore()
-    run_state = FakeRunStateStore()
-    loop.call_later(seconds, run_state.set_shutdown_requested)
+    shutdown_request = FakeShutdownRequestStore()
+    loop.call_later(seconds, shutdown_request.set_shutdown_requested)
     watch = WebuiThreadWatch(
         thread_alive=webui.is_alive,
         relaunch=webui.relaunch,
@@ -109,7 +109,7 @@ def _watched_until(
     )
     supervisor = Supervisor(
         jobs=[SupervisedJob(job=watch, time_limit=timedelta(minutes=5))],
-        run_state_reader=run_state,
+        shutdown_request_reader=shutdown_request,
         monotonic_clock=FakeLoopMonotonicClock(loop),
         node_health=build_node_health(
             open_alert_writer=open_alerts, wall_clock=FakeLoopWallClock(loop)

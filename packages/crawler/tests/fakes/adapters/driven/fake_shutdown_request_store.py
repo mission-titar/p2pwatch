@@ -1,10 +1,10 @@
 import asyncio
 
-from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
-from p2pwatch.application.ports.driven.run_state_writer import RunStateWriter
+from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
+from p2pwatch.application.ports.driven.shutdown_request_writer import ShutdownRequestWriter
 
 
-class FakeRunStateStore(RunStateWriter, RunStateReader):
+class FakeShutdownRequestStore(ShutdownRequestWriter, ShutdownRequestReader):
     """Applies each change at once, on the caller's thread."""
 
     def __init__(self) -> None:

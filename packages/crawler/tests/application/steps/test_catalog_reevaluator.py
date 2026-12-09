@@ -41,7 +41,7 @@ from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_raising_catalog_scan_reader import (
     FakeRaisingCatalogScanReader,
 )
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.adapters.driven.fake_wall_clock import FakeWallClock
@@ -84,7 +84,7 @@ class _Reevaluation:
         self.reports = FakeEventDispatch()
         self.waker = FakeWaker()
         self.logger = FakeLogger()
-        self.run_state = FakeRunStateStore()
+        self.shutdown_request = FakeShutdownRequestStore()
         self.observation_reader = FakeBuggyObservationReader(
             observation_store, buggy_files=buggy_files
         )
@@ -101,7 +101,7 @@ class _Reevaluation:
             ),
             catalog_scan_reader=catalog_scan_reader,
             progress_every_files=progress_every_files,
-            run_state_reader=self.run_state,
+            shutdown_request_reader=self.shutdown_request,
             monotonic_clock=FakeTime().monotonic,
             dispatch=self.reports,
             node_id=_NODE_ID,
@@ -559,9 +559,9 @@ async def test_progress_is_logged_at_each_multiple_of_the_cadence_only(
     ]
 
 
-async def _request_the_shutdown(run_state: FakeRunStateStore) -> None:
+async def _request_the_shutdown(shutdown_request: FakeShutdownRequestStore) -> None:
     """Runs only once the pass yields the loop, as a signal's or the webui's request does."""
-    run_state.set_shutdown_requested()
+    shutdown_request.set_shutdown_requested()
 
 
 @pytest.mark.asyncio
@@ -590,7 +590,7 @@ async def test_a_shutdown_requested_during_the_pass_stops_it_at_the_next_file_un
         wall_clock=wall_clock,
     )
 
-    requesting = asyncio.create_task(_request_the_shutdown(reevaluation.run_state))
+    requesting = asyncio.create_task(_request_the_shutdown(reevaluation.shutdown_request))
     await reevaluation.run()
     await requesting
 

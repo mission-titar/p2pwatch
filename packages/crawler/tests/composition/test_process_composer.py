@@ -114,10 +114,10 @@ async def test_a_shutdown_requested_on_another_thread_is_read_on_the_run_s_loop(
     await asyncio.to_thread(_request_the_shutdown, composer)
     with suppress(TimeoutError):
         await asyncio.wait_for(
-            composer.run_state_store.wait_until_shutdown_requested(), _WAIT_SECONDS
+            composer.shutdown_request_store.wait_until_shutdown_requested(), _WAIT_SECONDS
         )
 
-    assert composer.run_state_store.is_shutdown_requested()
+    assert composer.shutdown_request_store.is_shutdown_requested()
 
 
 @pytest.mark.asyncio

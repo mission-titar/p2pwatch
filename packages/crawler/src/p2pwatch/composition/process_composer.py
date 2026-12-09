@@ -16,7 +16,7 @@ from starlette.applications import Starlette
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
-from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.asyncio_waker import AsyncioWaker
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from p2pwatch.adapters.driven.glibc_memory_releaser import GlibcMemoryReleaser
@@ -144,14 +144,14 @@ class ProcessComposer:
         return timedelta(seconds=deadline_seconds + LAST_RESORT_MARGIN_SECONDS)
 
     @LockedCachedProperty
-    def run_state_store(self) -> AsyncioRunStateStore:
+    def shutdown_request_store(self) -> AsyncioShutdownRequestStore:
         """On the crawler's own loop, so that the webui's thread changes it thread-safely."""
-        return AsyncioRunStateStore(loop=self._loop)
+        return AsyncioShutdownRequestStore(loop=self._loop)
 
     @LockedCachedProperty
     def shutdown_requester(self) -> RequestShutdown:
         return RequestShutdown(
-            self.run_state_store,
+            self.shutdown_request_store,
             last_resort_exit=self.exit_timer,
             last_resort_delay=self.last_resort_delay,
         )
@@ -301,7 +301,7 @@ class ProcessComposer:
             status_reading_writer=self.status_reading_store,
             node_metric_writer=self.node_metric_store,
             open_alert_writer=self.open_alert_store,
-            run_state_reader=self.run_state_store,
+            shutdown_request_reader=self.shutdown_request_store,
             loop_watchdog=self.exit_timer,
             notifier=self.notifier(),
             # A notifier of its own, for the sends left once every job has stopped.

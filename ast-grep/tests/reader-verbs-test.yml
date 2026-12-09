@@ -9,7 +9,7 @@ valid:
     class CatalogScanReader(ABC):
         def iter_files(self) -> Iterator[FileKey]: ...
   - |
-    class RunStateReader(ABC):
+    class ShutdownRequestReader(ABC):
         def is_paused(self) -> bool: ...
         async def wait_until_resumed(self) -> None: ...
   - |
@@ -24,10 +24,10 @@ invalid:
         @abstractmethod
         def fetch_x(self) -> X: ...
   - |
-    class RunStateReader(ABC):
+    class ShutdownRequestReader(ABC):
         def paused(self) -> bool: ...
   - |
-    class RunStateReader(ABC):
+    class ShutdownRequestReader(ABC):
         async def wait_resumed(self) -> None: ...
   - |
     class ObservationReader(ABC):

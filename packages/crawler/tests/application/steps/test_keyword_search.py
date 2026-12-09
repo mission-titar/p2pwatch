@@ -47,8 +47,8 @@ from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_never_suspending_search_client import (
     FakeNeverSuspendingSearchClient,
 )
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_search_client import make_unreachable
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_timed_search_client import FakeTimedSearchClient
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
@@ -92,7 +92,7 @@ class _Searches:
             jitter_generator=FakeJitterGenerator(),
             backoff_state_reader=self.state,
         )
-        self.run_state = FakeRunStateStore()
+        self.shutdown_request = FakeShutdownRequestStore()
         self.supervisor_logger = FakeLogger()
         self.health_logger = FakeLogger()
         self.alert_dispatch = FakeEventDispatch()
@@ -183,7 +183,7 @@ class _Searches:
         shutdown is requested."""
         supervisor = Supervisor(
             jobs=self.jobs(client, keywords=keywords),
-            run_state_reader=self.run_state,
+            shutdown_request_reader=self.shutdown_request,
             monotonic_clock=self.monotonic_clock,
             node_health=build_node_health(),
             node_id=_NODE_ID,
@@ -192,7 +192,7 @@ class _Searches:
         await supervisor.supervise()
 
     def run_for(self, seconds: float, *, client: Any, keywords: list[str]) -> None:
-        self.loop.call_later(seconds, self.run_state.set_shutdown_requested)
+        self.loop.call_later(seconds, self.shutdown_request.set_shutdown_requested)
         self.loop.run_until_complete(self.searching(client, keywords=keywords))
 
 

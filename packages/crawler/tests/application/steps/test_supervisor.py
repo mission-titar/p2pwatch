@@ -28,7 +28,7 @@ from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlocki
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, VirtualLoop
 
@@ -45,7 +45,7 @@ class _CountedJob(Job):
 
     def __init__(self, *, iterations: int) -> None:
         self.calls: list[str] = []
-        self.run_state = FakeRunStateStore()
+        self.shutdown_request = FakeShutdownRequestStore()
         self._iterations_left = iterations
 
     def __str__(self) -> str:
@@ -58,7 +58,7 @@ class _CountedJob(Job):
         self.calls.append("iteration")
         self._iterations_left -= 1
         if self._iterations_left == 0:
-            self.run_state.set_shutdown_requested()
+            self.shutdown_request.set_shutdown_requested()
 
 
 class _TimedJob(Job):
@@ -170,7 +170,7 @@ class _JobStoppingTheNode(Job):
     """Requests the shutdown at each iteration, as the webui's restart button does; never waits."""
 
     def __init__(self) -> None:
-        self.run_state = FakeRunStateStore()
+        self.shutdown_request = FakeShutdownRequestStore()
         self.iterations = 0
 
     def __str__(self) -> str:
@@ -181,7 +181,7 @@ class _JobStoppingTheNode(Job):
 
     async def run_once(self) -> None:
         self.iterations += 1
-        self.run_state.set_shutdown_requested()
+        self.shutdown_request.set_shutdown_requested()
 
 
 def _supervised(*jobs: Job, time_limit: timedelta = _DAY) -> list[SupervisedJob]:
@@ -190,15 +190,16 @@ def _supervised(*jobs: Job, time_limit: timedelta = _DAY) -> list[SupervisedJob]
 
 
 async def _supervise(
-    run_state: FakeRunStateStore,
+    shutdown_request: FakeShutdownRequestStore,
     /,
     *jobs: SupervisedJob,
 ) -> None:
-    """Takes the iterations of ``jobs`` until the shutdown is requested through ``run_state``, in
-    the tests where no iteration meets a bug or its time limit: the clock's sleep never ends."""
+    """Takes the iterations of ``jobs`` until the shutdown is requested through
+    ``shutdown_request``, in the tests where no iteration meets a bug or its time limit: the clock's
+    sleep never ends."""
     supervisor = Supervisor(
         jobs=jobs,
-        run_state_reader=run_state,
+        shutdown_request_reader=shutdown_request,
         monotonic_clock=FakeBlockingMonotonicClock(),
         node_health=build_node_health(),
         node_id=NodeId("n1"),
@@ -217,14 +218,14 @@ def _supervise_until(
 ) -> None:
     """Takes the iterations of ``jobs`` on ``loop``, each a job alone with ``time_limit``, until the
     shutdown requested at ``seconds``, their alerts opened through ``node_health``."""
-    run_state = FakeRunStateStore()
-    loop.call_later(seconds, run_state.set_shutdown_requested)
+    shutdown_request = FakeShutdownRequestStore()
+    loop.call_later(seconds, shutdown_request.set_shutdown_requested)
     supervisor = Supervisor(
         jobs=[
             job if isinstance(job, SupervisedJob) else _supervised(job, time_limit=time_limit)[0]
             for job in jobs
         ],
-        run_state_reader=run_state,
+        shutdown_request_reader=shutdown_request,
         monotonic_clock=FakeLoopMonotonicClock(loop),
         node_health=node_health or build_node_health(),
         node_id=NodeId("n1"),
@@ -237,7 +238,7 @@ def _supervise_until(
 async def test_each_iteration_comes_after_its_wait_the_first_included() -> None:
     job = _CountedJob(iterations=2)
 
-    await asyncio.wait_for(_supervise(job.run_state, *_supervised(job)), 1.0)
+    await asyncio.wait_for(_supervise(job.shutdown_request, *_supervised(job)), 1.0)
 
     # Its last wait, which never suspends, ends before the supervision cancels it: no iteration
     # after.
@@ -247,7 +248,7 @@ async def test_each_iteration_comes_after_its_wait_the_first_included() -> None:
 @pytest.mark.asyncio
 async def test_an_iteration_that_never_suspends_still_lets_other_tasks_run_after_it() -> None:
     job = _CountedJob(iterations=3)
-    supervision = asyncio.create_task(_supervise(job.run_state, *_supervised(job)))
+    supervision = asyncio.create_task(_supervise(job.shutdown_request, *_supervised(job)))
 
     await asyncio.sleep(0)  # noqa: TID251  # the supervisor starts the job's task
     await asyncio.sleep(0)  # noqa: TID251  # the job takes its first iteration, then lets this test run
@@ -621,13 +622,14 @@ def test_two_jobs_cut_at_each_iteration_between_two_others_healthy_ones_open_the
 @pytest.mark.asyncio
 async def test_a_stop_without_a_signal_cancels_every_job() -> None:
     events: list[str] = []
-    run_state = FakeRunStateStore()
+    shutdown_request = FakeShutdownRequestStore()
     search, status = _BlockedJob("search", events=events), _BlockedJob("status", events=events)
-    supervision = asyncio.create_task(_supervise(run_state, *_supervised(search, status)))
+    supervision = asyncio.create_task(_supervise(shutdown_request, *_supervised(search, status)))
     await asyncio.wait_for(search.started.wait(), _START_BOUND_SECONDS)
     await asyncio.wait_for(status.started.wait(), _START_BOUND_SECONDS)
 
-    run_state.set_shutdown_requested()  # as the webui's restart button does: no signal involved
+    # As the webui's restart button does: no signal involved.
+    shutdown_request.set_shutdown_requested()
     await asyncio.wait_for(supervision, 1.0)
 
     assert sorted(events) == ["search cancelled", "status cancelled"]
@@ -638,7 +640,9 @@ async def test_a_wait_that_raises_escapes_as_an_exception_group() -> None:
     events: list[str] = []
     status = _BlockedJob("status", events=events)
 
-    supervision = _supervise(FakeRunStateStore(), *_supervised(status, _JobWhoseWaitRaises()))
+    supervision = _supervise(
+        FakeShutdownRequestStore(), *_supervised(status, _JobWhoseWaitRaises())
+    )
 
     with pytest.RaisesGroup(pytest.RaisesExc(ValueError, match="a wait raised")):
         await asyncio.wait_for(supervision, 1.0)
@@ -648,11 +652,11 @@ async def test_a_wait_that_raises_escapes_as_an_exception_group() -> None:
 
 @pytest.mark.asyncio
 async def test_a_shutdown_requested_before_the_start_starts_no_iteration() -> None:
-    run_state = FakeRunStateStore()
-    run_state.set_shutdown_requested()
+    shutdown_request = FakeShutdownRequestStore()
+    shutdown_request.set_shutdown_requested()
     status = _BlockedJob("status", events=[])
 
-    await asyncio.wait_for(_supervise(run_state, *_supervised(status)), 1)
+    await asyncio.wait_for(_supervise(shutdown_request, *_supervised(status)), 1)
 
     assert not status.started.is_set()
 
@@ -661,6 +665,6 @@ async def test_a_shutdown_requested_before_the_start_starts_no_iteration() -> No
 async def test_a_shutdown_requested_during_an_iteration_lets_that_job_take_no_other() -> None:
     job = _JobStoppingTheNode()
 
-    await asyncio.wait_for(_supervise(job.run_state, *_supervised(job)), 1)
+    await asyncio.wait_for(_supervise(job.shutdown_request, *_supervised(job)), 1)
 
     assert job.iterations == 1

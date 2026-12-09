@@ -87,21 +87,23 @@ def test_unit_coverage_prints_each_problem_then_the_package_s_summary_and_fails(
             Shortfall(
                 module=SIZES,
                 own_test_files=(PurePath("tests/test_sizes.py"), PurePath("tests/test_sizes_x.py")),
-                unrun_statements=(5, 6, 7),
+                unshutdown_requestments=(5, 6, 7),
                 unrun_branches=((5, 6), (5, 7)),
             ),
             "src/pkg/sizes.py: statements 5, 6, 7 and branches 5->6, 5->7 run by none of its own"
             " tests (tests/test_sizes.py, tests/test_sizes_x.py)",
         ),
         (
-            Shortfall(module=SIZES, own_test_files=(), unrun_statements=(7,), unrun_branches=()),
+            Shortfall(
+                module=SIZES, own_test_files=(), unshutdown_requestments=(7,), unrun_branches=()
+            ),
             "src/pkg/sizes.py: statements 7 run by none of its own tests (it has none)",
         ),
         (
             Shortfall(
                 module=SIZES,
                 own_test_files=(PurePath("tests/test_sizes.py"),),
-                unrun_statements=(),
+                unshutdown_requestments=(),
                 unrun_branches=((2, -1),),
             ),
             "src/pkg/sizes.py: branches 2->exit run by none of its own tests (tests/test_sizes.py)",

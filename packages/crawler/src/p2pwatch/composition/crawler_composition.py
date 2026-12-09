@@ -81,7 +81,7 @@ class CrawlerComposition(CrawlerRunner):
                 # Entered disarmed, the steady state unbounded: armed at the shutdown's request.
                 AsyncioShutdownDeadline(
                     deadline_seconds=crawler_config.shutdown_deadline_seconds,
-                    run_state_reader=composer.run_state_store,
+                    shutdown_request_reader=composer.shutdown_request_store,
                 ),
                 composer.connector.catalog(Path(crawler_config.catalog_db_path)) as catalog,
                 composer.connector.local(Path(crawler_config.local_db_path)) as local,

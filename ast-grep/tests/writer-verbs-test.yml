@@ -6,7 +6,7 @@ valid:
         def record_observation(self, observation: FileObservation) -> None:
             """Adds one."""
   - |
-    class RunStateWriter(ABC):
+    class ShutdownRequestWriter(ABC):
         def set_paused(self, paused: bool) -> None: ...
   - |
     class ObservationReader(ABC):
@@ -17,7 +17,7 @@ invalid:
         @abstractmethod
         def write_x(self) -> None: ...
   - |
-    class RunStateWriter(ABC):
+    class ShutdownRequestWriter(ABC):
         def pause(self) -> None: ...
   - |
     class TrackedDownloadWriter(ABC):

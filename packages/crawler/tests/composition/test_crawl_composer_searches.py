@@ -15,7 +15,7 @@ import pytest
 from p2pwatch.application.steps.supervisor import Supervisor
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.fake_amule_api import FakeAmuleApi
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
@@ -61,7 +61,7 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
         wall_clock=FakeLoopWallClock(virtual_loop),
         request_bound_seconds=request_bound.total_seconds(),
     )
-    loggers, run_state = Loggers(), FakeRunStateStore()
+    loggers, shutdown_request = Loggers(), FakeShutdownRequestStore()
     composer = build_crawl_composer(
         virtual_loop,
         catalog=catalog_connection,
@@ -69,10 +69,10 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
         amule_client=client,
         config=loaded_config(keywords=keywords),
         loggers=loggers,
-        run_state=run_state,
+        shutdown_request=shutdown_request,
     )
 
-    virtual_loop.call_later(3000.0, run_state.set_shutdown_requested)
+    virtual_loop.call_later(3000.0, shutdown_request.set_shutdown_requested)
     virtual_loop.run_until_complete(supervise(composer, client=client))
 
     ed2k_starts = [
