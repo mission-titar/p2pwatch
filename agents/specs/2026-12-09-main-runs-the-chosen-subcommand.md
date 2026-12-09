@@ -155,7 +155,9 @@ package. They measured the earlier draft of D3, a run handed to the command line
   left unarmed in a session**, **the tests stepping the virtual loop become coroutines**, **lot 6**, **the Grype scan
   back on p2pwatch**, **multi network**, **sort the files view by first seen**, **the webui in the visitor's time
   zone**, **`merge` refuses a source whose schema is not the node's**, **adopt ty**, **a rule test naming no rule
-  fails the gate**, **drop the wxWidgets build**: untouched.
+  fails the gate**, **drop the wxWidgets build**: untouched (Corrected: but **a rule test naming no rule fails the
+  gate**, deleted by block 60 with the operator's agreement, 2026-12-10: ast-grep-cli 0.51.3, the floor since
+  `e19f75a8`, already exits 4 on such a test).
 
 ## Appendix A. Design, block by block
 

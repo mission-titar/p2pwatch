@@ -50,7 +50,8 @@ base is `main` at `766f9983`.
   `build_command_line` (block 45) and names the rule (block 50); the hexagons' table and the map follow each package
   (blocks 10, 20, 30).
 - **`BACKLOG.md`** gains section 6's two entries (block 10): the driving ports' and the use cases' names, a lot of its
-  own before lot 5 (Must be done before the next release); when a callback typed by a Protocol stays (Debt).
+  own before lot 5 (Must be done before the next release); when a callback typed by a Protocol stays (Debt). It loses
+  "A rule test naming no rule fails the gate", already satisfied (block 60).
 - **`crawl_with_trim.py`** (`agents/reference/2026-11-04-v5-audit-instruments/migration-e2e/`), which the rc reruns:
   its patch on `SqliteDatabaseConnector._open`, its last lines calling `main` (block 10).
 
@@ -75,11 +76,11 @@ The spec's section 6 (the operator, 2026-12-09):
 | 40 | #931 | `refactor/dev-tools-main` | the same shape in `amule_bump` and `template_checks` | 304, 11 (465, 17 with 45) |
 | 45 | #932 | `refactor/vex-checks-main` | the same shape in `vex_checks`; the architecture page's paragraph | 446, 9 (with 40) |
 | 50 | #933 | `chore/no-driving-port-in-composition` | the gate's rule, the reading composer's annotation and its test | 60, 8 (45, 6) |
-| 60 | (this block) | `docs/main-runs-the-chosen-subcommand-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 149, 8 (40, 3) |
+| 60 | (this block) | `docs/main-runs-the-chosen-subcommand-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 152, 9 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5. The lot outside `agents/` (`git diff --shortstat main...HEAD -- . ':!agents'`): 71 files,
-  +1 498 / -1 254 at block 50's tip (2026-12-09); 75 files, +1 563 / -1 269 at block 60's (2026-12-10).
+  +1 498 / -1 254 at block 50's tip (2026-12-09); 75 files, +1 563 / -1 272 at block 60's (2026-12-10).
 - **Past the bounds by the spec** (section 5): block 10, 616 lines, and block 20, 671 lines and 20 files, each one
   package's entry kept whole. Block 20 asked about its 20 files; the lead: open as is, section 5 covering the file
   bound too.
@@ -225,20 +226,21 @@ Each block's report lists every red step with its failure line, in its pull requ
 
 ## `BACKLOG.md`
 
-Block 10 wrote section 6's two entries. Reconciled by the closing block: the lot ships no entry, and touches none of
-the others (section 6's adjacent items).
+Block 10 wrote section 6's two entries. Reconciled by the closing block (c): the lot ships no entry of its own, and
+touches none of the others but one, found already satisfied.
 
-- **"A rule test naming no rule fails the gate" reads as already done**: ast-grep-cli 0.51.3, the floor since
-  Dependabot's `e19f75a8` (2026-12-05), exits 4 on a test file whose rule id no rule declares
-  (`Error: 1 test case(s) matched no rule.`; a probe on a copy of `ast-grep/` with one such test, 2026-12-10), as
-  block 70 of the 2026-12-08 lot and block 50 met. Left in place for the operator's decision.
+- **"A rule test naming no rule fails the gate" deleted** (block 60, the operator's agreement, 2026-12-10; the spec's
+  section 6 marked): ast-grep-cli 0.51.3, the floor since Dependabot's `e19f75a8` (2026-12-05), exits 4 on a test
+  file whose rule id no rule declares (`Error: 1 test case(s) matched no rule.`), and 0 without it: a probe on a copy
+  of `ast-grep/` with one such test, by block 60 and reproduced by the lead (2026-12-10), as block 70 of the
+  2026-12-08 lot and block 50 met.
 
 ## Friction
 
 - **Block 40 past its estimate**: 465 lines and 17 files estimated, 750 and 20 measured whole, split into 40 and 45.
 - **Blocks 10 and 20 past 500 lines** by the spec's choice, each move of `command_line.py` counted twice.
-- **Block 60 past its estimate**, within both bounds: 40 lines and 3 files estimated, 149 and 8 measured, the
-  holistic findings' tests and the adjacent defect's five fakes and tests.
+- **Block 60 past its estimate**, within both bounds: 40 lines and 3 files estimated, 152 and 9 measured, the
+  holistic findings' tests, the adjacent defect's five fakes and tests, and the backlog's deletion.
 
 ## Next step
 
