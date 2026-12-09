@@ -84,12 +84,10 @@ def main(
                         SqlitePreMigrationCopier(
                             SystemWallClock(),
                             ticker=ticker,
-                            free_bytes=lambda directory: ShutilFreeSpaceMeter(
-                                directory
-                            ).free_bytes(),
+                            free_bytes=lambda path: ShutilFreeSpaceMeter(path).free_bytes(),
                         ),
                         ticker=ticker,
-                        free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
+                        free_bytes=lambda path: ShutilFreeSpaceMeter(path).free_bytes(),
                         # None: the process's own symbols, the C library's included.
                         memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
                         # A merge keeps Python's own Ctrl-C.
@@ -105,9 +103,8 @@ def main(
                     health_endpoint_client=UrllibHealthEndpointClient(
                         url=f"http://127.0.0.1:{webui_port}/health",
                         timeout_seconds=HEALTH_TIMEOUT_SECONDS,
-                        url_opener=build_opener(
-                            ProxyHandler({})
-                        ),  # loopback, never through a proxy
+                        # loopback, never through a proxy
+                        url_opener=build_opener(ProxyHandler({})),
                     )
                 )
             )
