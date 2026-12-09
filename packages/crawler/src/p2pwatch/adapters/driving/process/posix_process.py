@@ -38,7 +38,7 @@ class PosixProcess:
 
     def is_signalled(self) -> bool:
         """Whether a signal requested the shutdown, set by its handler: the databases' opening
-        reads it, the shutdown request reaching the loop only at its next turn."""
+        reads it, the shutdown request taking effect only at the loop's next turn."""
         return self._signal_count > 0
 
     def _on_signal(self, *_signal_and_frame: object) -> None:
