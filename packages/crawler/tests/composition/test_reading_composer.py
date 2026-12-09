@@ -4,6 +4,7 @@ the database or the process's store the crawl writes it in."""
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMet
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
+from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.composition.reading_composer import ReadingComposer
 from p2pwatch.domain.crawler_config import LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
@@ -21,8 +23,9 @@ from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.node_metric import GaugeSetting, NodeGauge
 from p2pwatch.domain.status_reading import ClientStatus, StatusReading
+from tests.fakes.adapters.driven.fake_last_resort_exit import FakeLastResortExit
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.application.use_cases.fake_shutdown_requester import FakeShutdownRequester
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
     database_connector,
@@ -45,6 +48,7 @@ _AMULED = ClientName("amuled")
 _HASH = "a" * 32
 _FILENAME = "Keroro N°062A Les demoiselles cambrioleuses.avi"
 _TIME = FakeTime()
+_LAST_RESORT_DELAY = timedelta(seconds=15)
 
 
 def _config(tmp_path: Path) -> LoadedConfig:
@@ -90,8 +94,24 @@ def open_alert_store() -> InMemoryOpenAlertStore:
 
 
 @pytest.fixture
-def shutdown_requester() -> FakeShutdownRequester:
-    return FakeShutdownRequester()
+def shutdown_request() -> FakeShutdownRequestStore:
+    return FakeShutdownRequestStore()
+
+
+@pytest.fixture
+def armings() -> list[timedelta]:
+    return []
+
+
+@pytest.fixture
+def shutdown_requester(
+    *, shutdown_request: FakeShutdownRequestStore, armings: list[timedelta]
+) -> RequestShutdown:
+    return RequestShutdown(
+        shutdown_request,
+        last_resort_exit=FakeLastResortExit(on_arming=armings.append),
+        last_resort_delay=_LAST_RESORT_DELAY,
+    )
 
 
 @pytest.fixture
@@ -103,7 +123,7 @@ def app(
     status_reading_store: InMemoryStatusReadingStore,
     node_metric_store: InMemoryNodeMetricStore,
     open_alert_store: InMemoryOpenAlertStore,
-    shutdown_requester: FakeShutdownRequester,
+    shutdown_requester: RequestShutdown,
 ) -> Iterator[Starlette]:
     """The app of a reading composer on this thread's read connections to the two databases
     ``catalog`` and ``local`` created."""
@@ -254,8 +274,12 @@ async def test_the_console_reads_each_database_the_config_names(
 
 @pytest.mark.asyncio
 async def test_a_restart_requests_the_node_s_shutdown(
-    *, app: Starlette, shutdown_requester: FakeShutdownRequester
+    *, app: Starlette, shutdown_request: FakeShutdownRequestStore, armings: list[timedelta]
 ) -> None:
     restart = await _post(app, path="/controls/restart")
 
-    assert (restart.status_code, shutdown_requester.calls) == (303, ["request_shutdown"])
+    assert (restart.status_code, shutdown_request.is_shutdown_requested(), armings) == (
+        303,
+        True,
+        [_LAST_RESORT_DELAY],
+    )

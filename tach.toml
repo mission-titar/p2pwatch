@@ -517,7 +517,6 @@ depends_on = [
   "p2pwatch.application.ports.driven.status_reading_writer",
   "p2pwatch.application.ports.driven.waker",
   "p2pwatch.application.ports.driven.wall_clock",
-  "p2pwatch.application.ports.driving.shutdown_requester",
   "p2pwatch.application.steps",
   "p2pwatch.application.use_cases",
   "p2pwatch.domain",

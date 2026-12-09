@@ -5,7 +5,7 @@ from p2pwatch.application.ports.driven.last_resort_exit import LastResortExit
 
 
 class Arming(Protocol):
-    def __call__(self, delay: timedelta) -> None: ...
+    def __call__(self, delay: timedelta, /) -> None: ...
 
 
 class FakeLastResortExit(LastResortExit):
