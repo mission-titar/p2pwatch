@@ -68,7 +68,7 @@ Integration suites (Docker, deselected by default): `docs/contributing/testing.m
 - **`Reader` and `Writer` name ports over our own state only (databases, files, memory)**: such a port is a `<Thing>Writer` or a `<Thing>Reader`, never both, and a `Writer` is always half of a store: its `<Thing>Reader` reads what it wrote, and one adapter implements the pair.
 - **An adapter is named by the system, the thing and the role**: `SqliteObservationStore`, `GluetunForwardedPortClient`. The system is what would need another adapter if replaced (`AmuleApi`, `Sqlite`, `Posix`, else `Filesystem`), never a syntax (`Json`, `Yaml`).
 - **`latest` is the most recent of a series; `last` only pairs with `first`.**
-- **No abbreviation but the glossary's**, units and protocol names (`kbps`, `tcp`, `md4`, `ed2k`) aside.
+- **No abbreviation but `id`, `db`, `sql`, `url`, `api`, `json`, `ecid`, `mib`, `iso`, `min`, `max`, `conf` (aMule's `amule.conf`), `argv`, `env`, `cwd` (what a `__main__.py` reads of its process), `uid` and `gid` (POSIX's)**, units and protocol names (`kbps`, `tcp`, `md4`, `ed2k`) aside: never `dir` for `directory`.
 - **No coined term**: a new name takes a plain English word, the domain's or the literature's; a word of the project's own only when nothing plainer says it, with its glossary row.
 
 The project's glossary (the words a reader would misread without it, what each means, what it is never called) is `.claude/rules/glossary.md`, which loads when you touch `packages/` or `agents/specs/`: read it before naming a concept anywhere else.
