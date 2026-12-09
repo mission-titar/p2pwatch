@@ -1,4 +1,4 @@
-"""CheckClaimCoverage: the claims of every VEX, the registry's image premises and the source
+"""CheckClaimCoverage: the claims of every VEX, the registry's image premises and the code
 rules, read and handed to their bijection."""
 
 from pathlib import PurePath

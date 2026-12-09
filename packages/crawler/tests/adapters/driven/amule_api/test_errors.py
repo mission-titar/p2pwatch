@@ -34,8 +34,8 @@ def test_a_refusal_inherits_no_port_error() -> None:
     assert not issubclass(ApiRejectedError, ClientError)
 
 
-def test_auth_error_is_not_a_loop_error() -> None:
-    # An auth failure is a config problem (fail-fast at startup), not a loop case.
+def test_auth_error_is_not_an_unreachable_error() -> None:
+    # An auth failure is a config problem (fail-fast at startup), which no retry repairs.
     assert issubclass(ApiAuthError, ClientError)
     assert not issubclass(ApiAuthError, ClientUnreachableError)
     assert not issubclass(ApiAuthError, SearchFailedError)

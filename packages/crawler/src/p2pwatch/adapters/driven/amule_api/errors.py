@@ -22,7 +22,7 @@ class ApiUnreachableError(ApiError, ClientUnreachableError):
 
 
 class ApiAuthError(ApiError, ClientAuthError):
-    """Login refused (wrong admin password) - not a loop case, a config one."""
+    """Login refused (wrong admin password): a config problem, which no retry repairs."""
 
 
 class ApiRejectedError(ApiError):

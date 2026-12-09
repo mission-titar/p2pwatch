@@ -1,6 +1,6 @@
 """The crawl's composer: its jobs, in the order the supervisor starts them, those over its aMule
 client sending their requests to it, their checks recorded on its dependencies. The supervisor it
-builds takes their turns on the virtual-time loop, so that they share one simulated time."""
+builds runs their iterations on the virtual-time loop, so that they share one simulated time."""
 
 import json
 import sqlite3

@@ -17,8 +17,8 @@ from p2pwatch.domain.watched_activity import WatchedCrawl
 
 
 class KeywordSearch(Job):
-    """Searches one keyword on one channel, such as "keroro" on Kad, each turn once neither the
-    client nor the channel is backed off."""
+    """Searches one keyword on one channel, such as "keroro" on Kad, each iteration once neither
+    the client nor the channel is backed off."""
 
     def __init__(
         self,

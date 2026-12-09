@@ -541,7 +541,8 @@ observations (§8.3) : il supprime `source_ranges` et `source_variants`, et recr
 `session_received_bytes`) : un `RENAME COLUMN` réécrit le schéma, aucune ligne.
 `local/0006` efface l'état du cycle de recherche, qui n'existe plus, et la carte des backoffs.
 `local/0007` identifie un téléchargement par le même `file_id` que le catalogue, et garde
-`(network, native_id)` : `file_id` est à sens unique, et la boucle doit retrouver le fichier.
+`(network, native_id)` : `file_id` est à sens unique, et le suivi des téléchargements doit
+retrouver le fichier.
 `local/0008` ajoute le cycle de vie d'un téléchargement : octets reçus, dernier progrès, raison
 d'attente et raison d'échec. `bytes_done` reste `NULL` sur les lignes existantes, dont on ignore
 la progression passée, pour que la première lecture n'invente pas un progrès.
