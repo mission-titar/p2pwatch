@@ -45,9 +45,6 @@ An agent adds an entry only after the operator has agreed to it.
 - **The webui in the visitor's time zone**: UTC rendered, the browser converts each date with JavaScript; needs
   `.claude/CLAUDE.md`'s "Python only" amended and a JS test chain. Section 6's "Adjacent backlog items" of `agents/specs/2026-10-13-append-only-source-points.md`.
 
-- **A JSON Schema of `crawler.yml` and `matcher.yml`**, generated from the config's schema and named by a
-  `# yaml-language-server: $schema=...` comment, so that an editor checks a file's shape as it is written. Section 6 of `agents/specs/2026-12-09-coined-terms.md`.
-
 ## Technical improvements
 
 - **`merge` refuses a source whose schema is not the node's**: a catalog at the current version whose declarations
