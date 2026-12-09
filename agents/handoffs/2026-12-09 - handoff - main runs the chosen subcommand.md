@@ -75,11 +75,11 @@ The spec's section 6 (the operator, 2026-12-09):
 | 40 | #931 | `refactor/dev-tools-main` | the same shape in `amule_bump` and `template_checks` | 304, 11 (465, 17 with 45) |
 | 45 | #932 | `refactor/vex-checks-main` | the same shape in `vex_checks`; the architecture page's paragraph | 446, 9 (with 40) |
 | 50 | #933 | `chore/no-driving-port-in-composition` | the gate's rule, the reading composer's annotation and its test | 60, 8 (45, 6) |
-| 60 | (this block) | `docs/main-runs-the-chosen-subcommand-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 58, 3 (40, 3) |
+| 60 | (this block) | `docs/main-runs-the-chosen-subcommand-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 149, 8 (40, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5. The lot outside `agents/` (`git diff --shortstat main...HEAD -- . ':!agents'`): 71 files,
-  +1 498 / -1 254 at block 50's tip (2026-12-09), +1 523 / -1 264 at block 60's (2026-12-10).
+  +1 498 / -1 254 at block 50's tip (2026-12-09); 75 files, +1 563 / -1 269 at block 60's (2026-12-10).
 - **Past the bounds by the spec** (section 5): block 10, 616 lines, and block 20, 671 lines and 20 files, each one
   package's entry kept whole. Block 20 asked about its 20 files; the lead: open as is, section 5 covering the file
   bound too.
@@ -119,16 +119,25 @@ The spec's section 6 (the operator, 2026-12-09):
 
 Over `git diff origin/main...origin/chore/no-driving-port-in-composition`
 (`.reviews/main-runs-the-chosen-subcommand-holistic.md`): 0 CRITICAL, 1 MAJOR, 5 MINOR, each fixed in the closing
-block (60), the default exit.
+block (60), the default exit. The closing block found one more defect beside the MAJOR, fixed there too (below the
+table).
 
 | # | Severity | Finding | Exit |
 |---|---|---|---|
-| 1 | MAJOR | No test pinned that a lifecycle's block configures logging at its entry (D3): the crawl's and port-sync's logging tests read the root logger after the block, so `_configure_logging` moved after the `yield` passed every test, where in production the crawl and port-sync would run on an unconfigured root logger, every INFO line lost | fixed: `test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry` and `test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry` assert inside the block; the use cases' subcommands keep the parametrized test, renamed `test_every_use_case_s_subcommand_logs_at_info_with_its_logger_name`; each asserts `len(root_logger.handlers) == 1` before reading the handler |
+| 1 | MAJOR | No test pinned that a lifecycle's block configures logging at its entry (D3): the crawl's and port-sync's logging tests read the root logger after the block, so `_configure_logging` moved after the `yield` passed every test, where in production the crawl and port-sync would run on an unconfigured root logger, every INFO line lost | fixed: `test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry` and `test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry` assert inside the block; each asserts `len(root_logger.handlers) == 1` before reading the handler |
 | 2 | MINOR | Spec claims changed after the operator's approval carried no `(Corrected: ...)`: section 5's one block 40, D1's `assert_never(command)` | fixed: section 5's rows 40 and 45, D1's and D3's "Blocks 10 to 40", D1's `arguments`, appendix A's block 40, and appendix B's "no expected line changes" (block 20's refused variable checked on its whole line) |
 | 3 | MINOR | Two tests passing on their stub went unnamed: block 10's `test_health_takes_no_argument`, block 20's `test_each_subcommand_is_parsed_alone[health]` | fixed: named in the red steps' notes below, the pitfall reading (10, 20, 30, 45) |
 | 4 | MINOR | `test_lot4_extra.py` read as broken by the lot | fixed: "Not validated" says it was unimportable at the base already |
 | 5 | MINOR | Port-sync's crash test raised a `ListenPortError`, which port-sync's rounds never let out | fixed: `test_port_sync_lets_a_bug_escape_as_a_crash` raises `RuntimeError("a bug")` |
 | 6 | MINOR | The crawler `main`'s loopback comment trailed a lone `),`; the merge branch wrote its two `free_bytes` lambdas in two shapes | fixed: the comment above `url_opener=`, as in the aMule `main`; both lambdas on one line, their parameter named `path`, as `FreeBytesMeter`'s is |
+
+- **Adjacent defect, the MAJOR's twin for the use cases**: a use case's subcommand (`validate_config`, `merge`,
+  `health`; `boot`, `health`) configuring logging after its use case passed every test, the parametrized test reading
+  the root logger after the call (a probe with the crawler's `health` configuring it after its check: 49 passed). The
+  operator chose tests over configuring logging in the command line's constructor, "une mauvaise idée" (2026-12-10):
+  fixed in block 60. Each use case's fake calls a callback as it is called (`on_validation`, `on_merge`, `on_check`,
+  `on_boot`, as `FakeForwardedPortClient.on_read`), in which one test per subcommand asserts the root logger
+  configured; the parametrized test goes.
 
 ## The tests watched failing
 
@@ -142,7 +151,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | 40 | stubs: `amule_bump`'s command line, 10 of 11 (`dockerfile_path: PurePosixPath('.') != PurePosixPath('/repo/Dockerfile')`, `assert '' == 'aMule 3.1.0 ...thing to do\n'`), its `main` 1 of 3 (`assert 0 == 1`); `template_checks`' command line 11 of 12 (`assert '' == 'filename,size_mib\n'`), its `main` 5 of 5 | passed on their stubs: `test_a_bump_prints_nothing_of_what_it_wrote`, `test_logic_free_on_logic_free_templates_prints_nothing_and_exits_0`; `amule_bump`'s `main` two others test `build_amule_bumper`, unchanged |
 | 45 | stubs: the command line, 25 of 30 (`assert ClaimCoverageArguments() == ImageClaimsArguments(...)`, `assert [] == [ImageClaimsC...po/o.sarif'))]`, `assert 0 == 1`, `DID NOT RAISE SystemExit`); `main`, 3 of 4 (`assert 0 == 1`) | passed on their stubs: `test_claim_coverage_is_parsed`, the four image-check cases printing nothing and returning 0, `main`'s clean `claim-coverage` |
 | 50 | the rule's four invalid cases against a stub rule matching nothing (`regex: ^$`): `[Missing] Expect rule no-driving-port-in-composition to report issues, but none found in: ...`, `FAIL no-driving-port-in-composition .....MMMM` | the test before any rule: `Configuration not found!`, not counted; the restart's test rewritten on a real `RequestShutdown`, green before and after, no behaviour changed |
-| 60 | the holistic review's mutants: `_configure_logging` moved after the crawl's `yield`, `test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry`: `assert 0 == 1`, `where 0 = len([])`, `where [] = <Logger root (NOTSET)>.handlers` (the 47 other tests of the command line and `main` passing); the same in port-sync's block, `test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry`, the same line (the aMule suite's 236 others passing); port-sync's block catching `Exception`, `test_port_sync_lets_a_bug_escape_as_a_crash`: `Failed: DID NOT RAISE RuntimeError` | each green once restored; `main`'s comment and lambdas change no behaviour, the gate green |
+| 60 | the holistic review's mutants: `_configure_logging` moved after the crawl's `yield`, `test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry`: `assert 0 == 1`, `where 0 = len([])`, `where [] = <Logger root (NOTSET)>.handlers` (the 47 other tests of the command line and `main` passing); the same in port-sync's block, `test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry`, the same line (the aMule suite's 236 others passing); port-sync's block catching `Exception`, `test_port_sync_lets_a_bug_escape_as_a_crash`: `Failed: DID NOT RAISE RuntimeError`. The adjacent defect's mutants, `_configure_logging` moved after the use case's call, one method at a time: `test_validate_config_logs_at_info_with_its_logger_name_before_validating`, `test_merge_logs_at_info_with_its_logger_name_before_merging`, the crawler's and the aMule container's `test_health_logs_at_info_with_its_logger_name_before_checking` and `test_boot_logs_at_info_with_its_logger_name_before_booting`, each `assert 0 == 1`, `where 0 = len([])`, `where [] = <Logger root (NOTSET)>.handlers`, alone failing (crawler 141 others passed over the command line and `tests/composition`, aMule 24) | each green once restored; `main`'s comment and lambdas change no behaviour, the gate green |
 
 ## Section 4's rows, where each is held
 
@@ -163,7 +172,7 @@ Each block's report lists every red step with its failure line, in its pull requ
 | The crawl's run | the crawler's four composition test modules, assertions unchanged (block 10); `orchestration_integration`, 1 passed against a throwaway `p2pwatch-amule:dev` on port 14711 (block 10) |
 | A refused boot variable | `boot`'s tests: its line, exit 1, the booter never called (block 20) |
 | The coverage check's report directory | `main`'s two tests, from `test_unit_coverage_composition.py`: the temporary directory left empty on a broken input, now through exit 1 rather than the raised `BrokenInputError`, the report directory made in it (block 30) |
-| The logging of the crawler's and the container's command lines | the per-subcommand logging tests (blocks 10, 20); the crawl's and port-sync's read inside their block since block 60 (the holistic review's MAJOR) |
+| The logging of the crawler's and the container's command lines | the per-subcommand logging tests (blocks 10, 20), which since block 60 read the root logger inside the crawl's and port-sync's block (the holistic review's MAJOR) and as each use case is called (its adjacent defect) |
 
 ## The lot's counts
 
@@ -188,8 +197,10 @@ Each block's report lists every red step with its failure line, in its pull requ
   block, so a refusal raised in `exit_status_of_crawl()`'s block falls through to `return exit_status.code`.
 - **The logging tests' red step was a `ValueError`** (10, 20), at `[handler] = root_logger.handlers` with no handler
   added, not an assertion; since block 60 they assert `len(root_logger.handlers) == 1` first.
-- **A test reading after a `@contextmanager`'s block what the block's entry does passes on a mutant moving it after
-  the `yield`** (60, the holistic review's MAJOR): the logging is read inside the block.
+- **A test reading after a call what the call's start does passes on a mutant moving it to the end** (60): a
+  `@contextmanager`'s block configuring logging after its `yield` (the holistic review's MAJOR), a method configuring
+  it after its use case (its adjacent defect). The logging is read inside the block, and in a callback of the use
+  case's fake.
 - **A parse test whose expected value is the stub's only one passes on the stub** (10, 20, 30, 45): the bare
   invocation's and the help's tests hold the parse.
 - **`ast-grep test` on a test whose rule does not exist** prints `Configuration not found!` and `1 test case(s)
@@ -211,9 +222,6 @@ Each block's report lists every red step with its failure line, in its pull requ
   imports `p2pwatch.adapters.driven.asyncio_run_state_store`, absent at `766f9983`. The lot removes
   `FakeCrawlerRunner`, which it imports too, and changes the `_command_line` helper it calls with a runner (10): a
   dated instrument the spec does not name, left as is.
-- **A use case's subcommand configuring logging before its use case** (crawler and aMule container): no test pins
-  it, the parametrized test reading the root logger after the call (a probe with the crawler's `health` configuring it
-  after its check: 49 passed, 2026-12-10). The holistic review's MAJOR covers the lifecycles' blocks alone.
 
 ## `BACKLOG.md`
 
@@ -229,6 +237,8 @@ the others (section 6's adjacent items).
 
 - **Block 40 past its estimate**: 465 lines and 17 files estimated, 750 and 20 measured whole, split into 40 and 45.
 - **Blocks 10 and 20 past 500 lines** by the spec's choice, each move of `command_line.py` counted twice.
+- **Block 60 past its estimate**, within both bounds: 40 lines and 3 files estimated, 149 and 8 measured, the
+  holistic findings' tests and the adjacent defect's five fakes and tests.
 
 ## Next step
 
