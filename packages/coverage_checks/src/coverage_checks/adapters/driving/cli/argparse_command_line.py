@@ -1,8 +1,9 @@
-"""The command line: parses a subcommand, calls its check, prints its report."""
+"""The command line: parses a subcommand, then prints its check's report and its exit code."""
 
 import argparse
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import assert_never
 
 from coverage_checks.application.ports.driving.unit_coverage_checker import (
@@ -20,15 +21,19 @@ from coverage_checks.domain.own_tests import (
 from coverage_checks.domain.shortfall import Shortfall
 
 
+@dataclass(frozen=True, kw_only=True)
+class UnitCoverageArguments:
+    """``unit-coverage``, which takes none."""
+
+
 class ArgparseCommandLine:
     """``unit-coverage``, run once the package's pytest has recorded its coverage."""
 
-    def __init__(self, *, unit_coverage_checker: UnitCoverageChecker, package_name: str) -> None:
-        self._unit_coverage_checker = unit_coverage_checker
+    def __init__(self, *, package_name: str) -> None:
         self._package_name = package_name
 
-    def run(self, argv: Sequence[str]) -> int:
-        """Runs the subcommand ``argv`` names, returns its exit code."""
+    def parse_arguments(self, argv: Sequence[str]) -> UnitCoverageArguments:
+        """The subcommand ``argv`` names; argparse exits on a refused one."""
         parser = argparse.ArgumentParser(
             prog="coverage_checks", description="check each module is covered by its own tests"
         )
@@ -37,13 +42,13 @@ class ArgparseCommandLine:
             "unit-coverage", help="check each module's code is run by its own tests"
         )
         parser.parse_args(argv)
-        return self._check_unit_coverage()
+        return UnitCoverageArguments()
 
-    def _check_unit_coverage(self) -> int:
+    def unit_coverage(self, unit_coverage_checker: UnitCoverageChecker) -> int:
         """Prints each problem and the package's summary, returns 1 on any problem or a broken
         input."""
         try:
-            report = self._unit_coverage_checker.check_unit_coverage()
+            report = unit_coverage_checker.check_unit_coverage()
         except BrokenInputError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
