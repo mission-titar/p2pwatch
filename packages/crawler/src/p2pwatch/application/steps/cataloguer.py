@@ -5,8 +5,8 @@ file to ``FileEvaluator``, doing no I/O itself. For EACH observation (spec §4):
 
 1. ``record_observation`` ALWAYS (periodic re-observation is the goal, spec §3/§6).
 2. ``FileEvaluator.evaluate`` (``file_evaluator.py``) does the rest: evaluate via the pure
-   engine, compare against the latest known verdict, and append (or retract) + dispatch + wake
-   only on a genuine change. Identical verdict, or a file that was never matched and still
+   engine, compare against the latest known decision, and append (or retract) + dispatch + wake
+   only on a genuine change. Identical decision, or a file that was never matched and still
    isn't → no write, no dispatch, no wake.
 
 The stores are SYNCHRONOUS, called DIRECTLY (spec §3: sub-ms, no ``to_thread`` in the

@@ -196,7 +196,7 @@ class DecisionStoreContract(ABC):
         )
         assert reader.read_latest_decisions(file) == {record.target_id: record}
 
-    def test_a_target_whose_latest_verdict_is_download_is_a_candidate(
+    def test_a_target_whose_latest_decision_is_download_is_a_candidate(
         self,
         *,
         randomness: Random,
@@ -222,7 +222,7 @@ class DecisionStoreContract(ABC):
         )
 
     @pytest.mark.parametrize("latest_tier", [DecisionTier.CATALOG, DecisionTier.NOTIFY], ids=str)
-    def test_a_target_whose_latest_verdict_is_not_download_is_no_candidate(
+    def test_a_target_whose_latest_decision_is_not_download_is_no_candidate(
         self,
         *,
         randomness: Random,
@@ -241,7 +241,7 @@ class DecisionStoreContract(ABC):
             )
         assert reader.read_download_candidates() == ()
 
-    def test_each_file_is_a_candidate_on_its_own_latest_verdict(
+    def test_each_file_is_a_candidate_on_its_own_latest_decision(
         self,
         *,
         randomness: Random,

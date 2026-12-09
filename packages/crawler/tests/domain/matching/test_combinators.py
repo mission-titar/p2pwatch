@@ -9,13 +9,13 @@ from p2pwatch.domain.matching.models import FileCandidate
 
 
 class _Const(Matcher):
-    """Test matcher with a constant verdict."""
+    """Test matcher with a constant result."""
 
-    def __init__(self, verdict: bool) -> None:
-        self._verdict = verdict
+    def __init__(self, result: bool) -> None:
+        self._result = result
 
     def matches(self, candidate: FileCandidate) -> bool:
-        return self._verdict
+        return self._result
 
 
 _ANY = FileCandidate(filename="whatever.avi")

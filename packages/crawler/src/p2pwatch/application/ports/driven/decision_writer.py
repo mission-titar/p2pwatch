@@ -1,4 +1,4 @@
-"""``DecisionWriter``: appends the matcher's verdicts to the catalog, append-only (spec
+"""``DecisionWriter``: appends the matcher's decisions to the catalog, append-only (spec
 data-model §4); synchronous, as every catalog port (spec data-model §3)."""
 
 from abc import ABC, abstractmethod
@@ -8,7 +8,7 @@ from p2pwatch.domain.file_target_decision import DatedDecision, FileTargetDecisi
 
 
 class DecisionWriter(ABC):
-    """Appends the matcher's verdicts on a file, per target."""
+    """Appends the matcher's decisions on a file, per target."""
 
     @abstractmethod
     def record_decisions(
