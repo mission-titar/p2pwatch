@@ -1,7 +1,7 @@
-"""Tests for ``FileJudge`` (spec §7): set diff keyed by (hash, target_id).
+"""Tests for ``FileEvaluator`` (spec §7): set diff keyed by (hash, target_id).
 
 Real engine + real SQLite stores; ``waker``, ``wall_clock`` and the dispatch are fakes.
-``_record`` observes the name first: the judge reads every name the catalog knows.
+``_record`` observes the name first: the evaluator reads every name the catalog knows.
 """
 
 import sqlite3
@@ -16,7 +16,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
     SqliteObservationStore,
 )
 from p2pwatch.application.ports.driven.wall_clock import WallClock
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.file_target_decision import DatedDecision, FileTargetDecision, Retraction
 from p2pwatch.domain.identifiers import Keyword, NodeId
@@ -88,7 +88,7 @@ def _change(
 def _decisions(
     native_id: str, *, filename: str, changes: Sequence[DecisionChange]
 ) -> DecisionsRecorded:
-    """The event the judge dispatches for the file, every name of it the same size."""
+    """The event the evaluator dispatches for the file, every name of it the same size."""
     return DecisionsRecorded(
         file=_key(native_id),
         filename=filename,
@@ -143,7 +143,7 @@ def _seed_decision(
     )
 
 
-def _file_judge(
+def _file_evaluator(
     observation_store: SqliteObservationStore,
     *,
     decision_store: SqliteDecisionStore,
@@ -151,8 +151,8 @@ def _file_judge(
     waker: FakeWaker,
     dispatch: FakeEventDispatch,
     wall_clock: WallClock,
-) -> FileJudge:
-    return FileJudge(
+) -> FileEvaluator:
+    return FileEvaluator(
         observation_reader=observation_store,
         decision_writer=decision_store,
         decision_reader=decision_store,
@@ -182,7 +182,7 @@ async def _record(
             node_id=_NODE_ID,
         )
     )
-    judge = _file_judge(
+    evaluator = _file_evaluator(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -190,7 +190,7 @@ async def _record(
         dispatch=dispatch,
         wall_clock=wall_clock,
     )
-    return await judge.rejudge(
+    return await evaluator.evaluate(
         _key(native_id),
         base_candidate=_reported_file(native_id, filename=filename).to_candidate(),
     )
@@ -271,7 +271,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
 
 
 @pytest.mark.asyncio
-async def test_a_refused_second_decision_writes_none_and_the_next_judgement_redoes_them(
+async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_redoes_them(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -720,13 +720,13 @@ async def test_a_file_never_observed_raises_naming_it_before_any_write(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    # Only a forged merge source brings such a file, and the judge runs on observed files only.
+    # Only a forged merge source brings such a file, and the evaluator runs on observed files only.
     insert_file(catalog_connection, native_id=_HASH_CAT, size_bytes=1)
     _seed_decision(
         decision_store, native_id=_HASH_CAT, target_id=TargetId("062A"), decided_at=wall_clock.now()
     )
     dispatch, waker = FakeEventDispatch(), FakeWaker()
-    judge = _file_judge(
+    evaluator = _file_evaluator(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -735,7 +735,7 @@ async def test_a_file_never_observed_raises_naming_it_before_any_write(
         wall_clock=wall_clock,
     )
     with pytest.raises(RuntimeError, match=_HASH_CAT):
-        await judge.rejudge(
+        await evaluator.evaluate(
             _key(_HASH_CAT),
             base_candidate=_reported_file(_HASH_CAT, filename=_DISCARD_NAME).to_candidate(),
         )
@@ -763,7 +763,7 @@ async def test_each_row_carries_the_instant_read_right_before_its_write(
     _seed_decision(
         decision_store, native_id=_HASH_MULTI, target_id=TargetId("001A"), decided_at=seeded_at
     )
-    judge = _file_judge(
+    evaluator = _file_evaluator(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -771,7 +771,7 @@ async def test_each_row_carries_the_instant_read_right_before_its_write(
         dispatch=FakeEventDispatch(),
         wall_clock=FakeTickingWallClock(FakeTime(start)),
     )
-    await judge.rejudge(
+    await evaluator.evaluate(
         _key(_HASH_MULTI),
         base_candidate=_reported_file(_HASH_MULTI, filename=_MULTI_NAME).to_candidate(),
     )
@@ -803,7 +803,7 @@ async def test_nothing_is_awaited_between_a_decision_s_write_and_its_notificatio
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    # The next judgement sees no change, so a turn cut between the two would lose it for good.
+    # The next evaluation sees no change, so a turn cut between the two would lose it for good.
     dispatch = FakeEventDispatch()
     dispatch.watch_for_a_suspension()
 

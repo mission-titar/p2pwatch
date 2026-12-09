@@ -1,10 +1,10 @@
-"""The cataloguer, the per-observation pipeline: record → delegate to the file judge (spec §4).
+"""The cataloguer, the per-observation pipeline: record → delegate to the file evaluator (spec §4).
 
 APPLICATION ring (orchestration spec §4): writes through the ``ObservationWriter`` and hands the
-file to ``FileJudge``, doing no I/O itself. For EACH observation (spec §4):
+file to ``FileEvaluator``, doing no I/O itself. For EACH observation (spec §4):
 
 1. ``record_observation`` ALWAYS (periodic re-observation is the goal, spec §3/§6).
-2. ``FileJudge.rejudge`` (``file_judge.py``) does the rest: evaluate via the pure
+2. ``FileEvaluator.evaluate`` (``file_evaluator.py``) does the rest: evaluate via the pure
    engine, compare against the latest known verdict, and append (or retract) + dispatch + wake
    only on a genuine change. Identical verdict, or a file that was never matched and still
    isn't → no write, no dispatch, no wake.
@@ -20,7 +20,7 @@ VISIBLE (``error``-level log, so a persistent failure gets noticed).
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.observation_writer import ObservationWriter
 from p2pwatch.application.ports.driven.wall_clock import WallClock
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.events import ObservationRecorded
@@ -29,20 +29,20 @@ from p2pwatch.domain.store_error import StoreError
 
 
 class Cataloguer:
-    """Records each reported file as an observation, then has the file judged again."""
+    """Records each reported file as an observation, then has the file evaluated again."""
 
     def __init__(
         self,
         *,
         observation_writer: ObservationWriter,
-        file_judge: FileJudge,
+        file_evaluator: FileEvaluator,
         dispatch: EventDispatch,
         wall_clock: WallClock,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
         self._observation_writer = observation_writer
-        self._file_judge = file_judge
+        self._file_evaluator = file_evaluator
         self._dispatch = dispatch
         self._wall_clock = wall_clock
         self._node_id = node_id
@@ -69,7 +69,7 @@ class Cataloguer:
                 )
             )
             await self._dispatch(ObservationRecorded(client_name=client_name, channel=channel))
-            return await self._file_judge.rejudge(
+            return await self._file_evaluator.evaluate(
                 reported_file.file, base_candidate=reported_file.to_candidate()
             )
         except StoreError as error:

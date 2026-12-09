@@ -48,7 +48,7 @@ class DescribeFile(FileDescriber):
         )
         explanation = None
         if file_history.decisions:
-            # Every known name with the latest fields, as the crawler judges.
+            # Every known name with the latest fields, as the crawler evaluates.
             reported_file = file_history.latest_observation.reported_file
             explanation = self._explainer.explain(
                 filenames=file_history.known_filenames,

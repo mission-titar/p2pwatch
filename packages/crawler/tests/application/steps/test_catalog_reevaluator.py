@@ -1,8 +1,8 @@
-"""Each start re-judges every catalogued file, skipping one it fails on, and notifies what the
-pass did.
+"""Each start evaluates every catalogued file again, skipping one it fails on, and notifies what
+the pass did.
 
-Real engine and SQLite stores, the real file judge, each dispatch a fake. Each file under test is
-seeded through ``observation_store.record_observation`` so the scan reaches it.
+Real engine and SQLite stores, the real file evaluator, each dispatch a fake. Each file under test
+is seeded through ``observation_store.record_observation`` so the scan reaches it.
 """
 
 import asyncio
@@ -21,7 +21,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
 )
 from p2pwatch.application.ports.driven.catalog_scan_reader import CatalogScanReader
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.file_target_decision import DatedDecision, Retraction
 from p2pwatch.domain.identifiers import Keyword, NodeId
@@ -58,16 +58,16 @@ _CAT_NAME = "keroro something.avi"
 _MULTI_NAME = "Keroro 062 teletoon.avi"  # → 062A + 062B download (post-fan-out)
 
 
-def _report(*, judged: int, changed: int, skipped: int = 0) -> ReevaluationReported:
+def _report(*, evaluated: int, changed: int, skipped: int = 0) -> ReevaluationReported:
     summary = ReevaluationSummary(
-        files_evaluated=judged, files_skipped=skipped, rows_written=changed
+        files_evaluated=evaluated, files_skipped=skipped, rows_written=changed
     )
     return ReevaluationReported(summary=summary, node_id=_NODE_ID)
 
 
 class _Reevaluation:
     """A ``CatalogReevaluator`` over the real stores, its outputs landing in fakes: the file
-    judge's events in ``decisions``, the pass's in ``reports``."""
+    evaluator's events in ``decisions``, the pass's in ``reports``."""
 
     def __init__(
         self,
@@ -89,7 +89,7 @@ class _Reevaluation:
             observation_store, buggy_files=buggy_files
         )
         self.catalog_reevaluator = CatalogReevaluator(
-            file_judge=FileJudge(
+            file_evaluator=FileEvaluator(
                 observation_reader=self.observation_reader,
                 decision_writer=decision_store,
                 decision_reader=decision_store,
@@ -151,14 +151,14 @@ async def test_each_start_runs_the_pass_the_second_with_the_same_policy_writing_
     await reevaluation.run()
 
     assert reevaluation.reports.events == [
-        _report(judged=1, changed=1),
-        _report(judged=1, changed=0),
+        _report(evaluated=1, changed=1),
+        _report(evaluated=1, changed=0),
     ]
     assert count_decisions(catalog_connection) == 1
 
 
 @pytest.mark.asyncio
-async def test_an_empty_catalog_is_re_evaluated_in_a_pass_that_judges_nothing(
+async def test_an_empty_catalog_is_re_evaluated_in_a_pass_that_evaluates_nothing(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -176,7 +176,7 @@ async def test_an_empty_catalog_is_re_evaluated_in_a_pass_that_judges_nothing(
 
     await reevaluation.run()
 
-    assert reevaluation.reports.events == [_report(judged=0, changed=0)]
+    assert reevaluation.reports.events == [_report(evaluated=0, changed=0)]
     assert reevaluation.decisions.events == []
     assert reevaluation.waker.woken_subjects == []
 
@@ -241,7 +241,7 @@ async def test_two_changed_rows_are_all_evaluated_and_written(
 
     await reevaluation.run()
 
-    assert reevaluation.reports.events == [_report(judged=2, changed=2)]
+    assert reevaluation.reports.events == [_report(evaluated=2, changed=2)]
     tiers = dict(decision_tiers(catalog_connection))
     assert tiers == {_HASH_DL: "download", _HASH_CAT: "catalog"}
     assert decision_node_ids(catalog_connection) == {_NODE_ID}
@@ -297,7 +297,7 @@ async def test_unchanged_row_is_evaluated_but_not_written(
 
     await reevaluation.run()
 
-    assert reevaluation.reports.events == [_report(judged=1, changed=0)]
+    assert reevaluation.reports.events == [_report(evaluated=1, changed=0)]
     assert count_decisions(catalog_connection) == 1
     assert reevaluation.decisions.events == []
     assert reevaluation.waker.woken_subjects == []
@@ -356,7 +356,7 @@ async def test_a_refused_write_on_one_file_skips_it_in_one_line_and_the_pass_run
             " file skipped, the pass goes on",
         )
     ]
-    assert reevaluation.reports.events == [_report(judged=1, changed=1, skipped=1)]
+    assert reevaluation.reports.events == [_report(evaluated=1, changed=1, skipped=1)]
 
 
 @pytest.mark.asyncio
@@ -400,7 +400,7 @@ async def test_backfill_retracts_a_legacy_arbitrary_target_row(
     await reevaluation.run()
 
     assert reevaluation.reports.events == [  # 062A + 062B + retract 001A
-        _report(judged=1, changed=3)
+        _report(evaluated=1, changed=3)
     ]
     assert decision_store.read_latest_decisions(
         FileKey(network=Network.ED2K, native_id=_HASH_MULTI)
@@ -454,7 +454,7 @@ async def test_backfill_ignores_the_legacy_empty_sentinel(
     await reevaluation.run()
 
     assert reevaluation.reports.events == [  # only 062A + 062B; "" untouched
-        _report(judged=1, changed=2)
+        _report(evaluated=1, changed=2)
     ]
     assert set(
         decision_store.read_latest_decisions(FileKey(network=Network.ED2K, native_id=_HASH_MULTI))
@@ -469,7 +469,7 @@ async def test_backfill_ignores_the_legacy_empty_sentinel(
 
 
 @pytest.mark.asyncio
-async def test_backfill_judges_a_hash_on_all_its_names_not_only_the_latest(
+async def test_backfill_evaluates_a_hash_on_all_its_names_not_only_the_latest(
     *,
     observation_store: SqliteObservationStore,
     catalog_scan_reader: SqliteCatalogScanReader,
@@ -503,7 +503,7 @@ async def test_backfill_judges_a_hash_on_all_its_names_not_only_the_latest(
 
     await reevaluation.run()
 
-    assert reevaluation.reports.events == [_report(judged=1, changed=1)]
+    assert reevaluation.reports.events == [_report(evaluated=1, changed=1)]
     assert decision_store.read_latest_decisions(
         FileKey(network=Network.ED2K, native_id=_HASH_DL)
     ) == {
@@ -659,7 +659,7 @@ async def test_a_bug_on_a_file_skips_it_alone_its_trace_logged_for_the_first_bug
             " the pass goes on",
         ),
     ]
-    assert reevaluation.reports.events == [_report(judged=1, changed=1, skipped=2)]
+    assert reevaluation.reports.events == [_report(evaluated=1, changed=1, skipped=2)]
 
 
 @pytest.mark.asyncio
@@ -698,4 +698,4 @@ async def test_a_scan_raising_after_two_files_ends_the_pass_the_file_left_skippe
             error=error if traced else None,
         )
     ]
-    assert reevaluation.reports.events == [_report(judged=2, changed=2, skipped=1)]
+    assert reevaluation.reports.events == [_report(evaluated=2, changed=2, skipped=1)]

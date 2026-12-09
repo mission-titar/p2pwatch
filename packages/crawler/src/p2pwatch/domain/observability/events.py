@@ -45,7 +45,7 @@ class ObservationRecorded:
 class DecisionChange:
     target_id: TargetId
     title: str
-    previous_decision: FileTargetDecision | None  # None for a target never judged
+    previous_decision: FileTargetDecision | None  # None for a target never evaluated
     new_decision: FileTargetDecision
 
 
@@ -57,7 +57,7 @@ class TargetTitle:
 
 @dataclass(kw_only=True, frozen=True)
 class DecisionsRecorded:
-    # What one evaluation of a file changed in its judgement, all its targets together.
+    # What one evaluation of a file changed in its decisions, all its targets together.
     file: FileKey
     filename: str  # the clean name, the most sourced
     size_bytes: int
@@ -248,10 +248,10 @@ class CrawlerStarted:
 
 @dataclass(kw_only=True, frozen=True)
 class ReevaluationSummary:
-    # One pass: a file is judged or skipped, by a bug, a refused write or a scan that raised.
+    # One pass: a file is evaluated or skipped, by a bug, a refused write or a scan that raised.
     files_evaluated: int
     files_skipped: int
-    rows_written: int  # by the file judge, a retraction counting as one
+    rows_written: int  # by the file evaluator, a retraction counting as one
 
 
 @dataclass(kw_only=True, frozen=True)

@@ -16,7 +16,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.application.steps.supervisor import Supervisor
@@ -66,8 +66,8 @@ _COMPLETED = CompletedDownload(
 _ONLINE = RelayedLogLine(message="online", severity=Severity.INFO, node_id=_NODE_ID)
 
 
-def _reevaluation_reported(*, judged: int, changed: int) -> ReevaluationReported:
-    summary = ReevaluationSummary(files_evaluated=judged, files_skipped=0, rows_written=changed)
+def _reevaluation_reported(*, evaluated: int, changed: int) -> ReevaluationReported:
+    summary = ReevaluationSummary(files_evaluated=evaluated, files_skipped=0, rows_written=changed)
     return ReevaluationReported(summary=summary, node_id=_NODE_ID)
 
 
@@ -179,7 +179,7 @@ class _Crawl:
             node_id=_NODE_ID,
             dispatch=self.dispatch,
             catalog_reevaluator=CatalogReevaluator(
-                file_judge=FileJudge(
+                file_evaluator=FileEvaluator(
                     observation_reader=observation_store,
                     decision_writer=decision_store,
                     decision_reader=decision_store,
@@ -268,7 +268,7 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
         "status, 1 event(s) out",
         "watchdog disarmed, 1 event(s) out",
     ]
-    assert crawl.reports.events == [_reevaluation_reported(judged=0, changed=0)]
+    assert crawl.reports.events == [_reevaluation_reported(evaluated=0, changed=0)]
 
 
 @pytest.mark.asyncio
@@ -336,7 +336,7 @@ async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
         "status, 2 event(s) out",
         "watchdog disarmed, 2 event(s) out",
     ]
-    assert crawl.reports.events == [_reevaluation_reported(judged=1, changed=1)]
+    assert crawl.reports.events == [_reevaluation_reported(evaluated=1, changed=1)]
 
 
 @pytest.mark.asyncio

@@ -190,7 +190,7 @@ rules:
     assert "catalog" in explanation.rules_fired
 
 
-def test_explainer_judges_every_name_and_lists_the_vetoes_fired() -> None:
+def test_explainer_evaluates_every_name_and_lists_the_vetoes_fired() -> None:
     """A veto fired by one name of the file shows up, with the rules fired by another name."""
     matcher_config = matcher_config_from_document(
         yaml.safe_load(

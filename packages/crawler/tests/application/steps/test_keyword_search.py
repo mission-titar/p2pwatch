@@ -18,7 +18,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.cataloguer import Cataloguer
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.search_worker import SearchWorker
@@ -121,7 +121,7 @@ class _Searches:
         """The searches this test lists, one per channel of ``client`` and keyword of ``keywords``,
         over one client named ``amuled``."""
         dispatch = FakeEventDispatch()
-        file_judge = FileJudge(
+        file_evaluator = FileEvaluator(
             observation_reader=self.observation_store,
             decision_writer=self.decision_store,
             decision_reader=self.decision_store,
@@ -133,7 +133,7 @@ class _Searches:
         )
         cataloguer = Cataloguer(
             observation_writer=self.observation_store,
-            file_judge=file_judge,
+            file_evaluator=file_evaluator,
             dispatch=dispatch,
             wall_clock=self.wall_clock,
             node_id=_NODE_ID,

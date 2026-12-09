@@ -342,7 +342,7 @@ def test_every_fragment_citing_a_fragment_is_a_problem() -> None:
     )
 
 
-# --- vetoes: token names judged on every name of the file ---
+# --- vetoes: token names evaluated on every name of the file ---
 
 
 def test_a_veto_naming_an_unknown_token_is_a_problem() -> None:

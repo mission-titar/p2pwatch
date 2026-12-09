@@ -3,7 +3,7 @@
 # (packages/crawler/tests/domain/matching), crawler wiring, smoke stack. There is NO other copy
 # to keep in sync.
 #
-# vetoes say what a file is NOT (judged on every name of the file), rules say what it IS.
+# vetoes say what a file is NOT (evaluated on every name of the file), rules say what it IS.
 
 # Raw regex text, substituted as {name} into regex tokens at load time.
 fragments:

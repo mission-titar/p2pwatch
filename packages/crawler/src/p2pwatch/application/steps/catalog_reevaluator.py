@@ -1,4 +1,4 @@
-"""Re-judges the whole catalog at each start, so that every decision follows the current
+"""Evaluates the whole catalog again at each start, so that every decision follows the current
 policy."""
 
 from datetime import timedelta
@@ -7,7 +7,7 @@ from p2pwatch.application.ports.driven.catalog_scan_reader import CatalogScanRea
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
-from p2pwatch.application.steps.file_judge import FileJudge
+from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.identifiers import NodeId
@@ -19,13 +19,13 @@ _FILE_BUG = "bug on file=%s:%s (%r): file skipped, the pass goes on"
 
 
 class CatalogReevaluator:
-    """Re-judges every catalogued file's latest observation through the shared ``FileJudge``, so
-    a re-evaluation writes, wakes and dispatches as the live path does."""
+    """Evaluates every catalogued file's latest observation again through the shared
+    ``FileEvaluator``, so a re-evaluation writes, wakes and dispatches as the live path does."""
 
     def __init__(
         self,
         *,
-        file_judge: FileJudge,
+        file_evaluator: FileEvaluator,
         catalog_scan_reader: CatalogScanReader,
         progress_every_files: int,
         run_state_reader: RunStateReader,
@@ -34,7 +34,7 @@ class CatalogReevaluator:
         node_id: NodeId,
         logger: Logger,
     ) -> None:
-        self._file_judge = file_judge
+        self._file_evaluator = file_evaluator
         self._catalog_scan_reader = catalog_scan_reader
         self._progress_every_files = progress_every_files
         self._run_state_reader = run_state_reader
@@ -44,14 +44,14 @@ class CatalogReevaluator:
         self._logger = logger
 
     async def reevaluate(self) -> None:
-        """Re-judges every file and notifies what the pass did, unless a requested shutdown
+        """Evaluates every file again and notifies what the pass did, unless a requested shutdown
         stopped it; an unchanged policy writes nothing, since only a changed decision is."""
         summary = await self._reevaluate_catalog()
         if summary is not None:
             await self._dispatch(ReevaluationReported(summary=summary, node_id=self._node_id))
 
     async def _reevaluate_catalog(self) -> ReevaluationSummary | None:
-        """Judges each file in turn, skipping one it fails on; a raise from the scan ends the
+        """Evaluates each file in turn, skipping one it fails on; a raise from the scan ends the
         pass, the files left skipped; a requested shutdown stops it, and gives ``None``."""
         total = self._catalog_scan_reader.read_file_count()
         files_reached = 0
@@ -88,12 +88,12 @@ class CatalogReevaluator:
             files_reached += 1
             file = observation.reported_file.file
             try:
-                rows_written += await self._file_judge.rejudge(
+                rows_written += await self._file_evaluator.evaluate(
                     file, base_candidate=observation.reported_file.to_candidate()
                 )
             except ExpectedError as error:
                 self._logger.error(_FILE_FAILED, file.network, file.native_id, error)
-            except Exception as error:  # a bug on one file skips it alone, the others judged
+            except Exception as error:  # a bug on one file skips it alone, the others evaluated
                 bugs += 1
                 if bugs == 1:  # one trace: the next bugs are likely the same
                     self._logger.exception(
