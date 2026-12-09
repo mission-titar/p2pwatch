@@ -32,7 +32,7 @@ from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.node_metric_writer import NodeMetricWriter
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.application.ports.driven.open_alert_writer import OpenAlertWriter
-from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
+from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
@@ -115,7 +115,7 @@ class CrawlComposer:
         status_reading_writer: StatusReadingWriter,
         node_metric_writer: NodeMetricWriter,
         open_alert_writer: OpenAlertWriter,
-        run_state_reader: RunStateReader,
+        shutdown_request_reader: ShutdownRequestReader,
         loop_watchdog: LoopWatchdog,
         notifier: Notifier,
         last_sends_notifier: Notifier,
@@ -138,7 +138,7 @@ class CrawlComposer:
         self._status_reading_writer = status_reading_writer
         self._node_metric_writer = node_metric_writer
         self._open_alert_writer = open_alert_writer
-        self._run_state_reader = run_state_reader
+        self._shutdown_request_reader = shutdown_request_reader
         self._loop_watchdog = loop_watchdog
         self._notifier = notifier
         self._last_sends_notifier = last_sends_notifier
@@ -266,7 +266,7 @@ class CrawlComposer:
     def supervisor(self) -> Supervisor:
         return Supervisor(
             jobs=self.jobs,
-            run_state_reader=self._run_state_reader,
+            shutdown_request_reader=self._shutdown_request_reader,
             monotonic_clock=self._monotonic_clock,
             node_health=self.node_health,
             node_id=self._node_id,
@@ -283,7 +283,7 @@ class CrawlComposer:
                 file_evaluator=self.file_evaluator,
                 catalog_scan_reader=SqliteCatalogScanReader(self._catalog),
                 progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
-                run_state_reader=self._run_state_reader,
+                shutdown_request_reader=self._shutdown_request_reader,
                 monotonic_clock=self._monotonic_clock,
                 dispatch=self.dispatch,
                 node_id=self._node_id,

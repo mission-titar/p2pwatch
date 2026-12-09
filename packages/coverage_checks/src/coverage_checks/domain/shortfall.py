@@ -14,7 +14,7 @@ class Shortfall:
 
     module: PurePath
     own_test_files: tuple[PurePath, ...]
-    unrun_statements: tuple[int, ...]
+    unshutdown_requestments: tuple[int, ...]
     unrun_branches: tuple[Branch, ...]
 
 
@@ -27,7 +27,7 @@ def find_shortfall(
 ) -> Shortfall | None:
     """What of *module*, whose text is *source*, its own tests leave unrun, if anything."""
     body_lines = find_function_body_lines(source)
-    unrun_statements = tuple(
+    unshutdown_requestments = tuple(
         sorted(
             statement
             for statement in test_coverage.statements - test_coverage.statements_run_by_own_tests
@@ -41,11 +41,11 @@ def find_shortfall(
             if branch[0] in body_lines or branch not in test_coverage.branches_run
         )
     )
-    if not unrun_statements and not unrun_branches:
+    if not unshutdown_requestments and not unrun_branches:
         return None
     return Shortfall(
         module=module,
         own_test_files=tuple(own_test_files),
-        unrun_statements=unrun_statements,
+        unshutdown_requestments=unshutdown_requestments,
         unrun_branches=unrun_branches,
     )

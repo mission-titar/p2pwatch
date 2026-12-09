@@ -1,4 +1,4 @@
-"""The promise of the ``RunStateReader`` and ``RunStateWriter`` pair.
+"""The promise of the ``ShutdownRequestReader`` and ``ShutdownRequestWriter`` pair.
 
 A change is read after one ``asyncio.sleep(0)``: the port lets it follow the call, on the loop's
 next tick.
@@ -9,44 +9,44 @@ from abc import ABC, abstractmethod
 
 import pytest
 
-from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
-from p2pwatch.application.ports.driven.run_state_writer import RunStateWriter
+from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
+from p2pwatch.application.ports.driven.shutdown_request_writer import ShutdownRequestWriter
 
 
-class RunStateStoreContract(ABC):
+class ShutdownRequestStoreContract(ABC):
     pytestmark = pytest.mark.asyncio
 
     @pytest.fixture
     @abstractmethod
-    def writer(self) -> RunStateWriter:
-        """The writer of a run state no call has changed yet."""
+    def writer(self) -> ShutdownRequestWriter:
+        """The writer of a shutdown request no call has made yet."""
 
     @pytest.fixture
     @abstractmethod
-    def reader(self) -> RunStateReader:
-        """The reader of the writer's run state."""
+    def reader(self) -> ShutdownRequestReader:
+        """The reader of the writer's shutdown request."""
 
     async def test_the_crawler_starts_without_a_shutdown_request(
-        self, reader: RunStateReader
+        self, reader: ShutdownRequestReader
     ) -> None:
         assert reader.is_shutdown_requested() is False
 
     async def test_a_shutdown_request_is_read(
-        self, *, writer: RunStateWriter, reader: RunStateReader
+        self, *, writer: ShutdownRequestWriter, reader: ShutdownRequestReader
     ) -> None:
         writer.set_shutdown_requested()
         await asyncio.sleep(0)  # noqa: TID251
         assert reader.is_shutdown_requested() is True
 
     async def test_a_change_from_another_thread_is_read_from_another_thread(
-        self, *, writer: RunStateWriter, reader: RunStateReader
+        self, *, writer: ShutdownRequestWriter, reader: ShutdownRequestReader
     ) -> None:
         await asyncio.to_thread(writer.set_shutdown_requested)
         await asyncio.sleep(0)  # noqa: TID251
         assert await asyncio.to_thread(reader.is_shutdown_requested) is True
 
     async def test_waiting_until_shutdown_requested_returns_at_once_when_requested(
-        self, *, writer: RunStateWriter, reader: RunStateReader
+        self, *, writer: ShutdownRequestWriter, reader: ShutdownRequestReader
     ) -> None:
         writer.set_shutdown_requested()
         await asyncio.sleep(0)  # noqa: TID251
@@ -55,7 +55,7 @@ class RunStateStoreContract(ABC):
         assert waiting.done()
 
     async def test_waiting_until_shutdown_requested_returns_once_it_is_requested(
-        self, *, writer: RunStateWriter, reader: RunStateReader
+        self, *, writer: ShutdownRequestWriter, reader: ShutdownRequestReader
     ) -> None:
         waiting = asyncio.create_task(reader.wait_until_shutdown_requested())
         await asyncio.sleep(0)  # noqa: TID251

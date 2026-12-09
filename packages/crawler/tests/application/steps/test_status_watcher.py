@@ -37,8 +37,8 @@ from p2pwatch.domain.status_reading import (
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
 from tests.fakes.adapters.driven.fake_search_client import make_unreachable
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_status_client import FakeStatusClient
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
@@ -465,11 +465,11 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
         channel_dependencies={},
         status_interval=_A_MINUTE,
     )
-    run_state, logger = FakeRunStateStore(), FakeLogger()
-    virtual_loop.call_later(4 * 60.0 + 1.0, run_state.set_shutdown_requested)
+    shutdown_request, logger = FakeShutdownRequestStore(), FakeLogger()
+    virtual_loop.call_later(4 * 60.0 + 1.0, shutdown_request.set_shutdown_requested)
     supervisor = Supervisor(
         jobs=[SupervisedJob(job=watcher, time_limit=timedelta(hours=1))],
-        run_state_reader=run_state,
+        shutdown_request_reader=shutdown_request,
         monotonic_clock=monotonic_clock,
         node_health=dispatched.node_health,
         node_id=_NODE_ID,

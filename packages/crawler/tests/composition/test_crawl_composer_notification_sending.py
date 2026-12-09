@@ -21,7 +21,7 @@ from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonoto
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
@@ -73,7 +73,7 @@ class _Node:
         catalog, local = connections
         self.loop = loop
         self.open_alerts = InMemoryOpenAlertStore()
-        self.run_state = FakeRunStateStore()
+        self.shutdown_request = FakeShutdownRequestStore()
         self.client = amule_api_client(api, wall_clock=FakeLoopWallClock(loop))
         self.composer: CrawlComposer = build_crawl_composer(
             loop,
@@ -86,12 +86,12 @@ class _Node:
             notifier=notifier,
             last_sends_notifier=last_sends_notifier,
             open_alert_store=self.open_alerts,
-            run_state=self.run_state,
+            shutdown_request=self.shutdown_request,
         )
 
     def run_for(self, duration: timedelta) -> None:
         """Runs the composer's lifecycle until the shutdown, ``duration`` from now."""
-        self.loop.call_later(duration.total_seconds(), self.run_state.set_shutdown_requested)
+        self.loop.call_later(duration.total_seconds(), self.shutdown_request.set_shutdown_requested)
         self.loop.run_until_complete(run_lifecycle(self.composer, client=self.client))
 
 

@@ -47,7 +47,7 @@ from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerato
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
 from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
@@ -143,7 +143,7 @@ class _Crawl:
         self.notifier = FakeNotifier()
         self.logger = FakeLogger()
         self.reports = FakeEventDispatch()
-        self.run_state = FakeRunStateStore()
+        self.shutdown_request = FakeShutdownRequestStore()
         self.fake_time = FakeTime()
         self.backoff_state_store = FakeBackoffStateStore()
         self.backoff = BackoffRegistry(
@@ -168,7 +168,7 @@ class _Crawl:
         node_health = build_node_health(dispatch=self.dispatch)
         supervisor = Supervisor(
             jobs=[SupervisedJob(job=job, time_limit=timedelta(days=1)) for job in jobs],
-            run_state_reader=self.run_state,
+            shutdown_request_reader=self.shutdown_request,
             # Its sleeps never end: with instant ones, every time limit would expire at once.
             monotonic_clock=FakeBlockingMonotonicClock(),
             node_health=node_health,
@@ -191,7 +191,7 @@ class _Crawl:
                 ),
                 catalog_scan_reader=catalog_scan_reader,
                 progress_every_files=200,
-                run_state_reader=self.run_state,
+                shutdown_request_reader=self.shutdown_request,
                 monotonic_clock=self.fake_time.monotonic,
                 # Its own: the lifecycle's tests count the events of the start alone.
                 dispatch=self.reports,
@@ -237,7 +237,7 @@ class _Crawl:
         """Runs the crawler until both jobs have started, then stops it."""
         run = asyncio.create_task(self.crawler_lifecycle.run())
         await asyncio.wait_for(self._both_jobs_started.wait(), 1.0)
-        self.run_state.set_shutdown_requested()
+        self.shutdown_request.set_shutdown_requested()
         await asyncio.wait_for(run, 1.0)
 
 

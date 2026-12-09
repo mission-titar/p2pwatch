@@ -1,12 +1,13 @@
-"""``RunStateReader``: whether the crawler's shutdown was requested."""
+"""``ShutdownRequestReader``: whether the crawler's shutdown was requested."""
 
 from abc import ABC, abstractmethod
 
 
-class RunStateReader(ABC):
-    """Reads the run state: its predicate from any thread, its wait on the crawler's loop only.
+class ShutdownRequestReader(ABC):
+    """Reads the shutdown request: its predicate from any thread, its wait on the crawler's loop
+    only.
 
-    The run state starts without a shutdown request.
+    No shutdown is requested at first.
     """
 
     @abstractmethod

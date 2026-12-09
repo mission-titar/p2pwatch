@@ -1,9 +1,9 @@
-"""Requests the crawler's shutdown through its run state."""
+"""Requests the crawler's shutdown through its ``ShutdownRequestWriter``."""
 
 from datetime import timedelta
 
 from p2pwatch.application.ports.driven.last_resort_exit import LastResortExit
-from p2pwatch.application.ports.driven.run_state_writer import RunStateWriter
+from p2pwatch.application.ports.driven.shutdown_request_writer import ShutdownRequestWriter
 from p2pwatch.application.ports.driving.shutdown_requester import ShutdownRequester
 
 
@@ -13,15 +13,15 @@ class RequestShutdown(ShutdownRequester):
 
     def __init__(
         self,
-        run_state: RunStateWriter,
+        shutdown_request: ShutdownRequestWriter,
         *,
         last_resort_exit: LastResortExit,
         last_resort_delay: timedelta,
     ) -> None:
-        self._run_state = run_state
+        self._shutdown_request = shutdown_request
         self._last_resort_exit = last_resort_exit
         self._last_resort_delay = last_resort_delay
 
     def request_shutdown(self) -> None:
         self._last_resort_exit.exit_after(self._last_resort_delay)
-        self._run_state.set_shutdown_requested()
+        self._shutdown_request.set_shutdown_requested()

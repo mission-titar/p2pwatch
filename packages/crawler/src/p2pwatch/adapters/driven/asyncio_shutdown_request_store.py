@@ -1,4 +1,5 @@
-"""``AsyncioRunStateStore``: the run state on the crawler loop's events, changed from any thread.
+"""``AsyncioShutdownRequestStore``: the shutdown request on the crawler loop's events, made from
+any thread.
 
 The webui handlers run on the webui thread + loop; the store's ``asyncio.Event``s belong to the
 crawler's MAIN loop. The load-bearing primitive is ``loop.call_soon_threadsafe``:
@@ -10,11 +11,11 @@ change happens on the next crawler loop tick.
 
 import asyncio
 
-from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
-from p2pwatch.application.ports.driven.run_state_writer import RunStateWriter
+from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
+from p2pwatch.application.ports.driven.shutdown_request_writer import ShutdownRequestWriter
 
 
-class AsyncioRunStateStore(RunStateWriter, RunStateReader):
+class AsyncioShutdownRequestStore(ShutdownRequestWriter, ShutdownRequestReader):
     """Forwards each change onto the crawler loop via ``call_soon_threadsafe``.
 
     ``shutdown_requested`` is the graceful-shutdown signal, clear at start.

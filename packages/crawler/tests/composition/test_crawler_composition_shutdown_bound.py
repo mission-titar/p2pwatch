@@ -23,11 +23,11 @@ from typing import Protocol
 import pytest
 
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
-from p2pwatch.adapters.driven.asyncio_run_state_store import AsyncioRunStateStore
 from p2pwatch.adapters.driven.asyncio_shutdown_deadline import AsyncioShutdownDeadline
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
-from p2pwatch.application.ports.driven.run_state_writer import RunStateWriter
+from p2pwatch.application.ports.driven.shutdown_request_writer import ShutdownRequestWriter
 from p2pwatch.application.steps.last_resort_at_run_end import LastResortAtRunEnd
 from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.composition.crawler_composition import CrawlerComposition
@@ -65,25 +65,27 @@ def _child_exit_timer() -> FaulthandlerExitTimer:
     )
 
 
-def _child_run_state() -> AsyncioRunStateStore:
-    return AsyncioRunStateStore(loop=asyncio.get_running_loop())
+def _child_shutdown_request() -> AsyncioShutdownRequestStore:
+    return AsyncioShutdownRequestStore(loop=asyncio.get_running_loop())
 
 
-def _child_shutdown_requester(run_state: RunStateWriter) -> RequestShutdown:
+def _child_shutdown_requester(shutdown_request: ShutdownRequestWriter) -> RequestShutdown:
     """As the node's, its last resort armed the deadline plus the margin away."""
     return RequestShutdown(
-        run_state, last_resort_exit=_child_exit_timer(), last_resort_delay=_CHILD_LAST_RESORT_DELAY
+        shutdown_request,
+        last_resort_exit=_child_exit_timer(),
+        last_resort_delay=_CHILD_LAST_RESORT_DELAY,
     )
 
 
 @asynccontextmanager
 async def _child_bound() -> AsyncIterator[RequestShutdown]:
     """As the node's, armed at a request of the requester it yields."""
-    run_state = _child_run_state()
+    shutdown_request = _child_shutdown_request()
     async with AsyncioShutdownDeadline(
-        deadline_seconds=_CHILD_DEADLINE_SECONDS, run_state_reader=run_state
+        deadline_seconds=_CHILD_DEADLINE_SECONDS, shutdown_request_reader=shutdown_request
     ):
-        yield _child_shutdown_requester(run_state)
+        yield _child_shutdown_requester(shutdown_request)
 
 
 class _Bounded(Protocol):
@@ -109,7 +111,7 @@ def _run(bounded: _Bounded) -> None:
 
 
 async def _holding_once_requested() -> None:
-    _child_shutdown_requester(_child_run_state()).request_shutdown()
+    _child_shutdown_requester(_child_shutdown_request()).request_shutdown()
     threading.Event().wait(_HANG_SECONDS)
 
 
@@ -118,7 +120,7 @@ def hold_the_main_thread_once_requested() -> None:
 
 
 async def _holding_once_signalled() -> None:
-    async with PosixProcess(_child_shutdown_requester(_child_run_state())):
+    async with PosixProcess(_child_shutdown_requester(_child_shutdown_request())):
         await AsyncioMonotonicClock().sleep(timedelta(0))
         threading.Timer(_SIGNAL_SECONDS, os.kill, (os.getpid(), signal.SIGTERM)).start()
         threading.Event().wait(_HANG_SECONDS)

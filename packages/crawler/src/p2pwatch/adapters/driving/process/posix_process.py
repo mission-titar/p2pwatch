@@ -38,14 +38,14 @@ class PosixProcess:
 
     def is_signalled(self) -> bool:
         """Whether a signal requested the shutdown, set by its handler: the databases' opening
-        reads it, the run state changing only at the loop's next turn."""
+        reads it, the shutdown request reaching the loop only at its next turn."""
         return self._signal_count > 0
 
     def _on_signal(self, *_signal_and_frame: object) -> None:
         self._signal_count += 1
         if self._signal_count == 1:
             _write_progress("Shutdown requested: stopping, clean close… (Ctrl-C again to force)")
-            # Callable from a plain handler: the run state schedules its change on the loop.
+            # Callable from a plain handler: the shutdown request is scheduled on the loop.
             self._shutdown_requester.request_shutdown()
         else:
             _write_progress("Forced shutdown.")

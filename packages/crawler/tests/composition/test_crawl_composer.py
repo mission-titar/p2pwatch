@@ -34,7 +34,7 @@ from p2pwatch.domain.status_reading import CHANNEL_NOT_CONNECTED, SEARCHES_FAILE
 from p2pwatch.domain.watched_activity import WatchedActivity, WatchedCrawl, WatchedDownloads
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
+from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
@@ -148,7 +148,7 @@ class _Node:
         self.api = api
         self.loggers = Loggers()
         self.open_alerts = InMemoryOpenAlertStore()
-        self.run_state = FakeRunStateStore()
+        self.shutdown_request = FakeShutdownRequestStore()
         self.client = amule_api_client(api, wall_clock=FakeLoopWallClock(loop))
         download = _download_config(tmp_path) if downloading else None
         self.composer = build_crawl_composer(
@@ -159,13 +159,13 @@ class _Node:
             config=loaded_config(keywords=_KEYWORDS, download=download, health=health),
             loggers=self.loggers,
             open_alert_store=self.open_alerts,
-            run_state=self.run_state,
+            shutdown_request=self.shutdown_request,
         )
 
     def supervise_for(self, duration: timedelta) -> None:
         """Has the composer's supervisor take its jobs' iterations until the shutdown, ``duration``
         from now."""
-        self.loop.call_later(duration.total_seconds(), self.run_state.set_shutdown_requested)
+        self.loop.call_later(duration.total_seconds(), self.shutdown_request.set_shutdown_requested)
         self.loop.run_until_complete(supervise(self.composer, client=self.client))
 
     def alert_changes(self, *, looks: int, every: timedelta) -> list[tuple[timedelta, Event]]:

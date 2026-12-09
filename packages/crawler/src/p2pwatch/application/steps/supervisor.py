@@ -10,7 +10,7 @@ from typing import NoReturn
 
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
-from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
+from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
 from p2pwatch.application.steps.job import Job, SupervisedJob
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.domain.expected_error import ExpectedError
@@ -47,21 +47,21 @@ class _JobIterations:
 
 
 class Supervisor:
-    """Takes the iterations of the jobs of its list until the run state says the shutdown was
-    requested, each job judged on its own iterations."""
+    """Takes the iterations of the jobs of its list until the shutdown is requested, each job
+    judged on its own iterations."""
 
     def __init__(
         self,
         *,
         jobs: Sequence[SupervisedJob],
-        run_state_reader: RunStateReader,
+        shutdown_request_reader: ShutdownRequestReader,
         monotonic_clock: MonotonicClock,
         node_health: NodeHealth,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
         self._jobs = tuple(jobs)
-        self._run_state_reader = run_state_reader
+        self._shutdown_request_reader = shutdown_request_reader
         self._monotonic_clock = monotonic_clock
         self._node_health = node_health
         self._node_id = node_id
@@ -74,7 +74,9 @@ class Supervisor:
             taking_iterations = [
                 group.create_task(self._take_iterations(job)) for job in self._jobs
             ]
-            requested = group.create_task(self._run_state_reader.wait_until_shutdown_requested())
+            requested = group.create_task(
+                self._shutdown_request_reader.wait_until_shutdown_requested()
+            )
             # Through asyncio.wait: the jobs see the shutdown a few loop iterations before it.
             await asyncio.wait((requested,))
             # Every job, not only the searches: one asleep in its wait would hold the unwind
@@ -89,7 +91,7 @@ class Supervisor:
             await self._wait(supervised.job, after_a_bug=met_a_bug)
             # The supervision sees a shutdown a few loop iterations after the jobs: no iteration
             # starts then.
-            if self._run_state_reader.is_shutdown_requested():
+            if self._shutdown_request_reader.is_shutdown_requested():
                 return
             met_a_bug = await self._take_iteration(supervised)
             previous = iterations.record(met_a_bug=met_a_bug)

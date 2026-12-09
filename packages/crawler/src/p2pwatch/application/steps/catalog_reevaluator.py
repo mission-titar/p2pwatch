@@ -6,7 +6,7 @@ from datetime import timedelta
 from p2pwatch.application.ports.driven.catalog_scan_reader import CatalogScanReader
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
-from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
+from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
 from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.expected_error import ExpectedError
@@ -28,7 +28,7 @@ class CatalogReevaluator:
         file_evaluator: FileEvaluator,
         catalog_scan_reader: CatalogScanReader,
         progress_every_files: int,
-        run_state_reader: RunStateReader,
+        shutdown_request_reader: ShutdownRequestReader,
         monotonic_clock: MonotonicClock,
         dispatch: EventDispatch,
         node_id: NodeId,
@@ -37,7 +37,7 @@ class CatalogReevaluator:
         self._file_evaluator = file_evaluator
         self._catalog_scan_reader = catalog_scan_reader
         self._progress_every_files = progress_every_files
-        self._run_state_reader = run_state_reader
+        self._shutdown_request_reader = shutdown_request_reader
         self._monotonic_clock = monotonic_clock
         self._dispatch = dispatch
         self._node_id = node_id
@@ -77,7 +77,7 @@ class CatalogReevaluator:
                 break
             # Yields the loop, so a signal's or the webui's request lands before the next file.
             await self._monotonic_clock.sleep(timedelta(0))
-            if self._run_state_reader.is_shutdown_requested():
+            if self._shutdown_request_reader.is_shutdown_requested():
                 self._logger.info(
                     "reevaluation stopped by the shutdown at %d/%d files: the pass "
                     "runs again at the next start",

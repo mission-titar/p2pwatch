@@ -188,14 +188,14 @@ layer = "composition"
 depends_on = ["p2pwatch.composition"]
 
 [[modules]]
-path = "p2pwatch.adapters.driven.asyncio_run_state_store"
+path = "p2pwatch.adapters.driven.asyncio_shutdown_request_store"
 layer = "adapters"
-depends_on = ["p2pwatch.application.ports.driven.run_state_reader", "p2pwatch.application.ports.driven.run_state_writer"]
+depends_on = ["p2pwatch.application.ports.driven.shutdown_request_reader", "p2pwatch.application.ports.driven.shutdown_request_writer"]
 
 [[modules]]
 path = "p2pwatch.adapters.driven.asyncio_shutdown_deadline"
 layer = "adapters"
-depends_on = ["p2pwatch.domain", "p2pwatch.application.ports.driven.run_state_reader"]
+depends_on = ["p2pwatch.domain", "p2pwatch.application.ports.driven.shutdown_request_reader"]
 
 [[modules]]
 path = "p2pwatch.adapters.driven.asyncio_waker"
@@ -426,7 +426,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.observation_reader",
   "p2pwatch.application.ports.driven.observation_writer",
   "p2pwatch.application.ports.driven.open_alert_writer",
-  "p2pwatch.application.ports.driven.run_state_reader",
+  "p2pwatch.application.ports.driven.shutdown_request_reader",
   "p2pwatch.application.ports.driven.search_client",
   "p2pwatch.application.ports.driven.source_client",
   "p2pwatch.application.ports.driven.source_observation_reader",
@@ -455,7 +455,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.node_metric_reader",
   "p2pwatch.application.ports.driven.node_state_reader",
   "p2pwatch.application.ports.driven.open_alert_reader",
-  "p2pwatch.application.ports.driven.run_state_writer",
+  "p2pwatch.application.ports.driven.shutdown_request_writer",
   "p2pwatch.application.ports.driven.source_reader",
   "p2pwatch.application.ports.driven.sql_executor",
   "p2pwatch.application.ports.driven.wall_clock",
@@ -480,7 +480,7 @@ depends_on = [
 path = "p2pwatch.composition"
 layer = "composition"
 depends_on = [
-  "p2pwatch.adapters.driven.asyncio_run_state_store",
+  "p2pwatch.adapters.driven.asyncio_shutdown_request_store",
   "p2pwatch.adapters.driven.asyncio_shutdown_deadline",
   "p2pwatch.adapters.driven.asyncio_waker",
   "p2pwatch.adapters.driven.config",
@@ -514,7 +514,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.notifier",
   "p2pwatch.application.ports.driven.open_alert_reader",
   "p2pwatch.application.ports.driven.open_alert_writer",
-  "p2pwatch.application.ports.driven.run_state_reader",
+  "p2pwatch.application.ports.driven.shutdown_request_reader",
   "p2pwatch.application.ports.driven.status_reading_reader",
   "p2pwatch.application.ports.driven.status_reading_writer",
   "p2pwatch.application.ports.driven.waker",
@@ -707,12 +707,12 @@ layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driven.run_state_reader"
+path = "p2pwatch.application.ports.driven.shutdown_request_reader"
 layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "p2pwatch.application.ports.driven.run_state_writer"
+path = "p2pwatch.application.ports.driven.shutdown_request_writer"
 layer = "ports"
 depends_on = []
 
