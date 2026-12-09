@@ -218,7 +218,8 @@ class ProgressStalledAlertEnded:
 
 @dataclass(kw_only=True, frozen=True)
 class SourceFirstUseful:
-    # A source read useful for the first time on this node (source points spec, D5).
+    # A source read useful for the first time on this node
+    # (2026-10-13-append-only-source-points.md, D5).
     source: SourceKey
     source_name: str | None
     file: FileKey

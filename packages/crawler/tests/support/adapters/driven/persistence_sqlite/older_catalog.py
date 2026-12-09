@@ -118,7 +118,7 @@ def insert_v11_observation(
     )
 
 
-def insert_v11_source_point(
+def insert_v11_source_observation(
     connection: sqlite3.Connection,
     *,
     native_id: str,
@@ -126,7 +126,7 @@ def insert_v11_source_point(
     directly_reachable: bool,
     transfer_counter: int,
 ) -> None:
-    """A ``source_variants`` row of version 11 and one point of it, before 0012's renames."""
+    """A ``source_variants`` row of version 11 and one observation of it, before 0012's renames."""
     key = hashlib.blake2b(repr((native_id, user_hash)).encode(), digest_size=16).digest()
     [variant] = rows(
         connection,
@@ -173,10 +173,10 @@ def insert_v12_observation(
     )
 
 
-def insert_v12_source_point(
+def insert_v12_source_observation(
     connection: sqlite3.Connection, *, native_id: str, user_hash: str
 ) -> None:
-    """A ``source_variants`` row of version 12 and one point of it, before 0013's rename."""
+    """A ``source_variants`` row of version 12 and one observation of it, before 0013's rename."""
     key = hashlib.blake2b(repr((native_id, user_hash)).encode(), digest_size=16).digest()
     [variant] = rows(
         connection,
@@ -224,8 +224,8 @@ def insert_v13_observation(
     )
 
 
-def insert_v13_source_point(connection: sqlite3.Connection, *, variant_id: int) -> None:
-    """A point of version 13 on ``variant_id``, before 0014 renamed ``observed_at``."""
+def insert_v13_source_observation(connection: sqlite3.Connection, *, variant_id: int) -> None:
+    """An observation of version 13 on ``variant_id``, before 0014 renamed ``observed_at``."""
     connection.execute(
         "INSERT INTO source_observations (variant_id, observed_at, session_received_bytes)"
         " VALUES (?, 1781258400654321, 7)",

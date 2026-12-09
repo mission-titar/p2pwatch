@@ -9,8 +9,8 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.source import (
     ContactPoint,
-    EarlierPoints,
-    LatestPoint,
+    EarlierSourceObservations,
+    LatestSourceObservation,
     SourceKey,
     SourceReading,
     SourceRole,
@@ -173,19 +173,19 @@ def _passing(session_received_bytes: int) -> SourceReading:
         (SourceRole.UNDETERMINED, SourceRole.UNDETERMINED),
     ],
 )
-def test_a_passing_state_carries_the_group_of_the_latest_point(
+def test_a_passing_state_carries_the_group_of_the_latest_observation(
     *, previous: SourceRole, carried: SourceRole
 ) -> None:
     assert (
         carried_role(
-            LatestPoint(role=previous, observed_at=_T0, session_received_bytes=5),
+            LatestSourceObservation(role=previous, observed_at=_T0, session_received_bytes=5),
             reading=_passing(5),
         )
         is carried
     )
 
 
-def test_a_passing_state_without_a_latest_point_is_undetermined() -> None:
+def test_a_passing_state_without_a_latest_observation_is_undetermined() -> None:
     assert carried_role(None, reading=_passing(0)) is SourceRole.UNDETERMINED
 
 
@@ -198,7 +198,9 @@ def test_a_passing_state_carries_nothing_once_its_client_was_recreated(
     *, session_received_bytes: int, carried: SourceRole
 ) -> None:
     # aMule recreating the client restarts its session's received bytes.
-    latest = LatestPoint(role=SourceRole.QUEUED, observed_at=_T0, session_received_bytes=5)
+    latest = LatestSourceObservation(
+        role=SourceRole.QUEUED, observed_at=_T0, session_received_bytes=5
+    )
     assert carried_role(latest, reading=_passing(session_received_bytes)) is carried
 
 
@@ -206,37 +208,45 @@ def test_the_tolerance_lets_one_read_be_missed() -> None:
     assert carried_role_max_age(timedelta(seconds=330)) == timedelta(seconds=990)
 
 
-def test_earlier_points_of_no_point_tell_nothing() -> None:
-    assert EarlierPoints.of(()) == EarlierPoints(has_useful_point=False, latest_known_at=None)
+def test_earlier_observations_of_no_observation_tell_nothing() -> None:
+    assert EarlierSourceObservations.of(()) == EarlierSourceObservations(
+        has_useful_source_observation=False, latest_known_at=None
+    )
 
 
-def test_earlier_points_leave_unknown_points_out_of_the_latest_known_one() -> None:
-    points = (
-        LatestPoint(role=SourceRole.NOTHING_NEW, observed_at=_T0, session_received_bytes=0),
-        LatestPoint(
+def test_earlier_observations_leave_unknown_observations_out_of_the_latest_known_one() -> None:
+    source_observations = (
+        LatestSourceObservation(
+            role=SourceRole.NOTHING_NEW, observed_at=_T0, session_received_bytes=0
+        ),
+        LatestSourceObservation(
             role=SourceRole.STANDBY, observed_at=_T0 + timedelta(hours=1), session_received_bytes=0
         ),
-        LatestPoint(
+        LatestSourceObservation(
             role=SourceRole.UNDETERMINED,
             observed_at=_T0 + timedelta(hours=2),
             session_received_bytes=0,
         ),
     )
-    assert EarlierPoints.of(points) == EarlierPoints(has_useful_point=False, latest_known_at=_T0)
+    assert EarlierSourceObservations.of(source_observations) == EarlierSourceObservations(
+        has_useful_source_observation=False, latest_known_at=_T0
+    )
 
 
-def test_earlier_points_tell_a_useful_point_and_the_latest_known_one() -> None:
-    points = (
-        LatestPoint(
+def test_earlier_observations_tell_a_useful_observation_and_the_latest_known_one() -> None:
+    source_observations = (
+        LatestSourceObservation(
             role=SourceRole.QUEUED, observed_at=_T0 + timedelta(hours=1), session_received_bytes=0
         ),
-        LatestPoint(role=SourceRole.NOTHING_NEW, observed_at=_T0, session_received_bytes=0),
-        LatestPoint(
+        LatestSourceObservation(
+            role=SourceRole.NOTHING_NEW, observed_at=_T0, session_received_bytes=0
+        ),
+        LatestSourceObservation(
             role=SourceRole.STANDBY, observed_at=_T0 + timedelta(hours=2), session_received_bytes=0
         ),
     )
-    assert EarlierPoints.of(points) == EarlierPoints(
-        has_useful_point=True, latest_known_at=_T0 + timedelta(hours=1)
+    assert EarlierSourceObservations.of(source_observations) == EarlierSourceObservations(
+        has_useful_source_observation=True, latest_known_at=_T0 + timedelta(hours=1)
     )
 
 

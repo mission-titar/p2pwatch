@@ -23,9 +23,9 @@ never called. A threshold, a text or a procedure is no meaning: the code and the
 | `native_id` | the network's own file id (MD4 on eD2k) | `ed2k_hash` past the mapper |
 | `filename` | a file's name, a string: `latest_filename`, `best_filename`, `known_filenames` | `name`, `file_name` |
 | `source` | a peer sharing a file, `SourceKey`; `source_name` its advertised name | a bare `name` beside a filename |
-| `source point` | `SourcePoint`, one source's reading of one of our downloads with its role, a carried one included, and its node, kept in catalog.db; `EarlierPoints` what this node's earlier points tell of a source | a sharing period, which spans consecutive ones |
+| `source observation` | `SourceObservation`, one source's reading of one of our downloads with its role, a carried one included, and its node, kept in catalog.db; `EarlierSourceObservations` what this node's earlier source observations tell of a source | a file's `observation`; a sharing period, which spans consecutive ones |
 | `contact point` | `ContactPoint`, the server a source connects through, as its network names one (`ip:port` on eD2k), built only valid: `parse_contact_point` gives `None` for any other text | a peer's address, which the catalog never stores |
-| `latest point` | `LatestPoint`, a source's latest point under one of its variants: its role, its instant, its session's received bytes; `carried_role` carries its role to a reading in a passing state, `EarlierPoints.of` reduces a source's earlier ones | `last point` |
+| `latest source observation` | `LatestSourceObservation`, a source's latest observation under one of its variants: its role, its instant, its session's received bytes; `carried_role` carries its role to a reading in a passing state, `EarlierSourceObservations.of` reduces a source's earlier ones | `last source observation` |
 | `reported file` | `ReportedFile`, what the network reports of a file, with no instant: the mapper builds it, a `SearchAnswer` carries it | `observation` |
 | `observation` | `FileObservation`, a reported file, its `observed_at`, the instant the crawler learned of it, stamped right before the write, and its node; every catalog read returns it whole, at the size its file was first recorded at | a reported file, `sighting` |
 | `cataloguer` | `Cataloguer`, records a reported file as an observation, then has the file judge judge it again | `record_observation`, which is the Writer's |
@@ -59,7 +59,7 @@ never called. A threshold, a text or a procedure is no meaning: the code and the
 | `wake` | `Waker` wakes the loop waiting on a `WakeSubject` | `signal`, `nudge`, a string subject |
 | `run state` | whether the crawler's shutdown was requested: `RunStateWriter` requests it, `RunStateReader` reads it and waits until it is | `control` |
 | `fake` | a double that works, as its port promises: a store reads back what it was written, a clock moves | a stub or a spy, which keep the `Fake` prefix for now |
-| `stub` | a double whose reads return what its test gave it, whatever was written: `FakeSourcePointStore` | a fake |
+| `stub` | a double whose reads return what its test gave it, whatever was written: `FakeSourceObservationStore` | a fake |
 | `spy` | a double that keeps the calls it receives for its test to read: `FakeNotifier` | a fake |
 | `contract` | a port's promise as a test suite: `<Port>Contract`, run by a `Test<Implementation>` subclass per implementation | an adapter's error mapping |
 | `store` | one object implementing a `<Thing>Writer` and its `<Thing>Reader` over one state, the reader reading what the writer wrote: a fake's is `Fake<Thing>Store` | a fake for each port of the pair |

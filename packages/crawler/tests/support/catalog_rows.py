@@ -123,7 +123,7 @@ def insert_source_variant(
     return variant_id
 
 
-def insert_source_point(
+def insert_source_observation(
     connection: sqlite3.Connection,
     *,
     variant_id: int,

@@ -10,7 +10,7 @@ from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     catalog_scope_at,
     insert_v12_observation,
-    insert_v12_source_point,
+    insert_v12_source_observation,
     insert_v14_decision,
 )
 from tests.support.catalog_rows import insert_file, insert_source
@@ -48,7 +48,7 @@ def test_0013_renames_raw_meta_in_the_schema_and_keeps_every_value(tmp_path: Pat
         insert_v12_observation(connection, native_id=_A, filename="Keroro 062.avi")
         insert_v14_decision(connection, native_id=_A)
         insert_source(connection, user_hash=_USER)
-        insert_v12_source_point(connection, native_id=_A, user_hash=_USER)
+        insert_v12_source_observation(connection, native_id=_A, user_hash=_USER)
         schema, table_rows = _schema(connection), _table_rows(connection)
 
     with catalog_scope_at(path, version=13) as connection:

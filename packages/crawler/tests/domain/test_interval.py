@@ -1,4 +1,5 @@
-"""The interval a page reads (source points spec, D6): its 7-day cut, its shifts."""
+"""The interval a page reads (2026-10-13-append-only-source-points.md, D6): its 7-day cut, its
+shifts."""
 
 from datetime import UTC, datetime, timedelta
 

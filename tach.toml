@@ -317,8 +317,8 @@ depends_on = [
   "p2pwatch.application.ports.driven.observation_writer",
   "p2pwatch.application.ports.driven.search_start_reader",
   "p2pwatch.application.ports.driven.search_start_writer",
-  "p2pwatch.application.ports.driven.source_point_reader",
-  "p2pwatch.application.ports.driven.source_point_writer",
+  "p2pwatch.application.ports.driven.source_observation_reader",
+  "p2pwatch.application.ports.driven.source_observation_writer",
   "p2pwatch.application.ports.driven.source_reader",
   "p2pwatch.application.ports.driven.memory_releaser",
   "p2pwatch.application.ports.driven.sql_executor",
@@ -429,8 +429,8 @@ depends_on = [
   "p2pwatch.application.ports.driven.run_state_reader",
   "p2pwatch.application.ports.driven.search_client",
   "p2pwatch.application.ports.driven.source_client",
-  "p2pwatch.application.ports.driven.source_point_reader",
-  "p2pwatch.application.ports.driven.source_point_writer",
+  "p2pwatch.application.ports.driven.source_observation_reader",
+  "p2pwatch.application.ports.driven.source_observation_writer",
   "p2pwatch.application.ports.driven.status_client",
   "p2pwatch.application.ports.driven.waker",
   "p2pwatch.application.ports.driven.wall_clock",
@@ -737,12 +737,12 @@ layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driven.source_point_reader"
+path = "p2pwatch.application.ports.driven.source_observation_reader"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driven.source_point_writer"
+path = "p2pwatch.application.ports.driven.source_observation_writer"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 

@@ -534,7 +534,7 @@ clé `file_id`, un UUID v5 de ce couple, identique sur tous les nœuds ; `aich_h
 `catalog/0009` est vide depuis la v5 : l'ouverture rend au disque la place que ces réécritures
 ont libérée (§8.1).
 `catalog/0010` crée l'historique des sources en plages de présence. `catalog/0011` le refait en
-points (§8.3) : il supprime `source_ranges` et `source_variants`, et recrée la seconde avec
+observations (§8.3) : il supprime `source_ranges` et `source_variants`, et recrée la seconde avec
 `node_id`, vide, à côté de `source_observations`. Aucune version livrée n'avait écrit ces plages.
 `catalog/0012` donne à trois colonnes le nom du code (`duration_seconds`, `connectable`,
 `session_received_bytes`) : un `RENAME COLUMN` réécrit le schéma, aucune ligne.
@@ -688,33 +688,33 @@ flowchart LR
   hash. `raw_metadata` ne garde que les clés stables que l'adaptateur choisit : une vitesse, un rang
   de file ou un compteur ferait une variante à chaque lecture. Aucune colonne ne porte l'adresse d'un
   pair ; `contact_point` est celle du serveur eD2k de la source.
-- **`source_observations`**, un point par variante et par lecture, en microsecondes, avec
+- **`source_observations`**, une observation par variante et par lecture, en microsecondes, avec
   `session_received_bytes`, le compteur d'octets qu'aMule tient pour ce client (reçus de lui tous
   fichiers confondus, remis à zéro quand aMule recrée le client). La clé primaire
-  `(variant_id, observed_at_micros)` refuse un second point au même instant ; l'écrivain l'insère
+  `(variant_id, observed_at_micros)` refuse une seconde observation au même instant ; l'écrivain l'insère
   avec `ON CONFLICT DO NOTHING`, jamais `OR IGNORE`, qui avalerait aussi le `CHECK` du compteur
   (§8.2).
 
-Un état qu'aMule traverse de lui-même (`idle`, `connecting`...) prend l'utilité du dernier point de
-la source sur ce fichier et ce nœud (par `source_id`, ou par nom sans user hash), si ce point tombe
+Un état qu'aMule traverse de lui-même (`idle`, `connecting`...) prend l'utilité de la dernière observation de
+la source sur ce fichier et ce nœud (par `source_id`, ou par nom sans user hash), si cette observation tombe
 dans les `3 x (download.sources_interval_seconds + download.poll_interval_seconds)` qui précèdent la
 lecture (le poll n'y est qu'une marge par intervalle) et que son compteur ne dépasse pas celui de la lecture ; sinon le rôle est `undetermined`.
 Le délai tolère une lecture manquée.
 
 Toutes ces tables sont append-only, comme le reste du catalogue. `merge` copie `sources` et
-`source_variants` comme les autres tables, et les points comme `observations`, la variante
+`source_variants` comme les autres tables, et `source_observations` comme `observations`, la variante
 retrouvée par son `content_hash` : une union, indépendante de l'ordre et rejouable.
 
 La webui ne stocke aucune période : elle les calcule à l'affichage, en SQL, par des fonctions de
-fenêtre sur les seuls points de l'intervalle de la page, 7 jours au plus. Une période réunit les
-points consécutifs d'une source sur un fichier et un nœud, et se coupe quand la variante change,
-quand l'écart entre deux points passe `webui.source_period_gap_seconds`, ou quand le compteur
-baisse. Seule une période `sending` montre des octets reçus : la croissance du compteur entre son
-premier et son dernier point.
+fenêtre sur les seules observations de l'intervalle de la page, 7 jours au plus. Une période réunit les
+observations consécutives d'une source sur un fichier et un nœud, et se coupe quand la variante change,
+quand l'écart entre deux observations passe `webui.source_period_gap_seconds`, ou quand le compteur
+baisse. Seule une période `sending` montre des octets reçus : la croissance du compteur entre sa
+première et sa dernière observation.
 
 Les alertes `first_useful` et `reappeared` se décident pour chaque lecture utile d'un téléchargement,
-une fois sa transaction validée, d'après les points de la source antérieurs au début du tour
-([Historique des sources](../operate.md#historique-des-sources)). Le dernier point de chaque
+une fois sa transaction validée, d'après les observations de la source antérieures au début du tour
+([Historique des sources](../operate.md#historique-des-sources)). La dernière observation de chaque
 variante avant ce début coûte une recherche sur la clé primaire, quelle que soit la longueur de
 l'historique.
 
@@ -805,7 +805,7 @@ la première. Un nom de fichier venu du réseau y est entre accents graves (`cod
 Markdown montre tel quel, comme dans les notifications à la communauté. Un événement qui notifie porte son `node_id`, que sa notification reprend.
 Une notification déjà décidée part même quand son tour est coupé : le juge des fichiers, après
 l'écriture d'une décision, le suivi des téléchargements, après celle d'une complétion, le suivi des
-sources, après celle de ses points, et `NodeHealth`, une fois l'état de sa règle changé, la laissent
+sources, après celle de ses observations, et `NodeHealth`, une fois l'état de sa règle changé, la laissent
 sans rien attendre entre les deux, si bien qu'aucune coupure du tour, par sa limite de temps ou par
 l'arrêt, ne tombe entre l'écriture et l'entrée. Leurs limites de temps ne
 comptent donc aucun envoi. À l'arrêt, le cycle de vie envoie ce que garde la boîte d'envoi, par un

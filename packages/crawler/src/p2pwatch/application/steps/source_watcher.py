@@ -1,9 +1,9 @@
 """Source tracking: every ``sources_interval``, reads the sources of each of our downloads the
-client lists, records them as points and alerts on the useful ones.
+client lists, records them as observations and alerts on the useful ones.
 
 Errors: an unavailable client ends the turn, a ``StoreError`` reading the tracked downloads leaves
-it for the supervisor to log, one writing a download's points skips that download; the next turn
-tries again.
+it for the supervisor to log, one writing a download's observations skips that download; the next
+turn tries again.
 """
 
 from dataclasses import dataclass, field
@@ -13,8 +13,8 @@ from p2pwatch.application.ports.driven.download_client import DownloadClient
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.source_client import SourceClient
-from p2pwatch.application.ports.driven.source_point_reader import SourcePointReader
-from p2pwatch.application.ports.driven.source_point_writer import SourcePointWriter
+from p2pwatch.application.ports.driven.source_observation_reader import SourceObservationReader
+from p2pwatch.application.ports.driven.source_observation_writer import SourceObservationWriter
 from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDownloadReader
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
@@ -27,9 +27,9 @@ from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.events import SourceFirstUseful, SourceReappeared
 from p2pwatch.domain.source import (
-    EarlierPoints,
+    EarlierSourceObservations,
     SourceKey,
-    SourcePoint,
+    SourceObservation,
     SourceReading,
     SourceRole,
     SourceUsefulness,
@@ -46,7 +46,7 @@ _UNAVAILABLE = (ClientUnreachableError, ReadRejectedError)
 @dataclass(kw_only=True)
 class _AlertRound:
     """A round's alert state: the baseline is asked once, at the first useful reading with an id.
-    A source decided once is decided for the round, since "earlier" excludes its points."""
+    A source decided once is decided for the round, since "earlier" excludes its observations."""
 
     started_at: datetime
     decided: set[SourceKey] = field(default_factory=set)
@@ -64,8 +64,8 @@ class SourceWatcher(Work):
         download_client: DownloadClient,
         source_client: SourceClient,
         tracked_download_reader: TrackedDownloadReader,
-        source_point_writer: SourcePointWriter,
-        source_point_reader: SourcePointReader,
+        source_observation_writer: SourceObservationWriter,
+        source_observation_reader: SourceObservationReader,
         download_labeler: DownloadLabeler,
         reappeared_after: timedelta,
         sources_interval: timedelta,
@@ -80,8 +80,8 @@ class SourceWatcher(Work):
         self._download_client = download_client
         self._source_client = source_client
         self._tracked_download_reader = tracked_download_reader
-        self._source_point_writer = source_point_writer
-        self._source_point_reader = source_point_reader
+        self._source_observation_writer = source_observation_writer
+        self._source_observation_reader = source_observation_reader
         self._download_labeler = download_labeler
         self._reappeared_after = reappeared_after
         self._sources_interval = sources_interval
@@ -125,9 +125,13 @@ class SourceWatcher(Work):
             read_at = self._wall_clock.now()
             readings = await self._source_client.sources(status.file)
             try:
-                points = self._source_points(status.file, readings=readings, read_at=read_at)
-                self._source_point_writer.record_points(points)
-                await self._alert_sources(status.file, points=points, round_=round_)
+                source_observations = self._source_observations(
+                    status.file, readings=readings, read_at=read_at
+                )
+                self._source_observation_writer.record_source_observations(source_observations)
+                await self._alert_sources(
+                    status.file, source_observations=source_observations, round_=round_
+                )
             except StoreError as error:
                 self._logger.error(
                     "sources file=%s store failure (%s): file skipped, continues",
@@ -135,19 +139,19 @@ class SourceWatcher(Work):
                     error,
                 )
 
-    def _source_points(
+    def _source_observations(
         self,
         file: FileKey,
         *,
         readings: tuple[SourceReading, ...],
         read_at: datetime,
-    ) -> tuple[SourcePoint, ...]:
-        """A point per reading, with its role, the latest point's when aMule gives none; a source
-        without identity is told apart by its name. Reads every latest point before the write,
-        with no ``await`` between."""
+    ) -> tuple[SourceObservation, ...]:
+        """An observation per reading, with its role, the latest observation's when aMule gives
+        none; a source without identity is told apart by its name. Reads every latest observation
+        before the write, with no ``await`` between."""
         since = read_at - carried_role_max_age(self._time_between_source_reads)
         return tuple(
-            SourcePoint(
+            SourceObservation(
                 file=file,
                 reading=reading,
                 role=self._role(file, reading=reading, since=since, read_at=read_at),
@@ -168,7 +172,7 @@ class SourceWatcher(Work):
     ) -> SourceRole:
         if reading.role is not None:
             return reading.role
-        latest = self._source_point_reader.read_latest_point(
+        latest = self._source_observation_reader.read_latest_source_observation(
             file, reading=reading, since=since, before=read_at, node_id=self._node_id
         )
         return carried_role(latest, reading=reading)
@@ -177,39 +181,41 @@ class SourceWatcher(Work):
         self,
         file: FileKey,
         *,
-        points: tuple[SourcePoint, ...],
+        source_observations: tuple[SourceObservation, ...],
         round_: _AlertRound,
     ) -> None:
-        """Emits D5's alerts for the useful points of a committed write, once per source per
+        """Emits D5's alerts for the useful observations of a committed write, once per source per
         round."""
-        for point in points:
-            source = point.reading.source
-            if source is None or point.role.usefulness is not SourceUsefulness.USEFUL:
+        for source_observation in source_observations:
+            source = source_observation.reading.source
+            if source is None or source_observation.role.usefulness is not SourceUsefulness.USEFUL:
                 continue  # a name alone is too weak to carry an event
             if source in round_.decided:
                 continue  # one event per source per round
             if round_.alerts_allowed is None:
-                # The same answer at any point of the round: "before" excludes the round's writes.
-                round_.alerts_allowed = self._source_point_reader.has_points_before(
-                    round_.started_at, node_id=self._node_id
+                # The same answer at any moment of the round: "before" excludes the round's writes.
+                round_.alerts_allowed = (
+                    self._source_observation_reader.has_source_observations_before(
+                        round_.started_at, node_id=self._node_id
+                    )
                 )
             if not round_.alerts_allowed:
                 return  # the node's first recording round is a baseline, not news
-            earlier_points = EarlierPoints.of(
-                self._source_point_reader.read_earlier_points(
+            earlier_source_observations = EarlierSourceObservations.of(
+                self._source_observation_reader.read_earlier_source_observations(
                     source, before=round_.started_at, node_id=self._node_id
                 )
             )
             alert = source_alert(
-                point.role,
-                earlier_points=earlier_points,
+                source_observation.role,
+                earlier_source_observations=earlier_source_observations,
                 round_started_at=round_.started_at,
                 reappeared_after=self._reappeared_after,
             )
             round_.decided.add(source)
             if alert is None:
                 continue
-            source_name = point.reading.source_name
+            source_name = source_observation.reading.source_name
             filename = self._download_labeler.best_filename(file)
             titles = self._download_labeler.target_titles(file)
             event: SourceFirstUseful | SourceReappeared = (

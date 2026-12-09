@@ -1,4 +1,5 @@
-"""D4's writer on a real catalog (source points spec, block 10's criteria)."""
+"""D4's writer on a real catalog (2026-10-13-append-only-source-points.md, block 10's
+criteria)."""
 
 import dataclasses
 import hashlib
@@ -12,8 +13,8 @@ from typing import Any
 import pytest
 
 from p2pwatch.adapters.driven.persistence_sqlite.errors import PersistenceError
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_point_store import (
-    SqliteSourcePointStore,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_observation_store import (
+    SqliteSourceObservationStore,
 )
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import NodeId
@@ -21,7 +22,7 @@ from p2pwatch.domain.json_object_text import JsonObjectText
 from p2pwatch.domain.source import (
     ContactPoint,
     SourceKey,
-    SourcePoint,
+    SourceObservation,
     SourceReading,
     SourceRole,
 )
@@ -51,11 +52,11 @@ def _reading(role: SourceRole | None = _Q, *, counter: int = 0) -> SourceReading
     )
 
 
-def _point(
+def _source_observation(
     role: SourceRole = _Q, *, counter: int = 0, index: int = 0, node_id: NodeId = _NODE_ID
-) -> SourcePoint:
-    """A point of ``_FILE`` with its reading's role, ``index`` reads after ``_T0``."""
-    return SourcePoint(
+) -> SourceObservation:
+    """An observation of ``_FILE`` with its reading's role, ``index`` reads after ``_T0``."""
+    return SourceObservation(
         file=_FILE,
         reading=_reading(role, counter=counter),
         role=role,
@@ -72,11 +73,11 @@ def catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 @pytest.fixture
-def source_point_store(catalog: sqlite3.Connection) -> SqliteSourcePointStore:
-    return SqliteSourcePointStore(catalog)
+def source_observation_store(catalog: sqlite3.Connection) -> SqliteSourceObservationStore:
+    return SqliteSourceObservationStore(catalog)
 
 
-def _points(catalog: sqlite3.Connection) -> list[dict[str, Any]]:
+def _source_observations(catalog: sqlite3.Connection) -> list[dict[str, Any]]:
     """``role``, ``observed_at_micros`` and ``session_received_bytes`` in time order."""
     return rows(
         catalog,
@@ -86,7 +87,7 @@ def _points(catalog: sqlite3.Connection) -> list[dict[str, Any]]:
     )
 
 
-def _point_row(
+def _source_observation_row(
     role: str, *, observed_at_micros: int, session_received_bytes: int
 ) -> dict[str, Any]:
     return {
@@ -112,69 +113,89 @@ def _seconds(seconds: float) -> int:
     return _T0_US + int(seconds * 1_000_000)
 
 
-def test_three_reads_of_one_source_leave_one_variant_and_three_points(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+def test_three_reads_of_one_source_leave_one_variant_and_three_observations(
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
-    points = [_point(counter=counter, index=index) for index, counter in enumerate((5, 5, 9))]
-    source_point_store.record_points(points)
+    source_observations = [
+        _source_observation(counter=counter, index=index) for index, counter in enumerate((5, 5, 9))
+    ]
+    source_observation_store.record_source_observations(source_observations)
     assert _variants(catalog) == 1
-    assert _points(catalog) == [
-        _point_row("queued", observed_at_micros=_T0_US, session_received_bytes=5),
-        _point_row("queued", observed_at_micros=_seconds(30), session_received_bytes=5),
-        _point_row("queued", observed_at_micros=_seconds(60), session_received_bytes=9),
+    assert _source_observations(catalog) == [
+        _source_observation_row("queued", observed_at_micros=_T0_US, session_received_bytes=5),
+        _source_observation_row(
+            "queued", observed_at_micros=_seconds(30), session_received_bytes=5
+        ),
+        _source_observation_row(
+            "queued", observed_at_micros=_seconds(60), session_received_bytes=9
+        ),
     ]
 
 
 def test_a_change_of_role_leaves_two_variants(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
-    source_point_store.record_points([_point(), _point(_S, index=1), _point(index=2)])
+    source_observation_store.record_source_observations(
+        [_source_observation(), _source_observation(_S, index=1), _source_observation(index=2)]
+    )
     assert _variants(catalog) == 2
-    assert [point["role"] for point in _points(catalog)] == ["queued", "sending", "queued"]
+    assert [source_observation["role"] for source_observation in _source_observations(catalog)] == [
+        "queued",
+        "sending",
+        "queued",
+    ]
 
 
-def test_a_point_is_written_with_its_role_a_carried_one_included(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+def test_an_observation_is_written_with_its_role_a_carried_one_included(
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
-    source_point_store.record_points(
+    source_observation_store.record_source_observations(
         [
-            SourcePoint(
+            SourceObservation(
                 file=_FILE, reading=_reading(None), role=_Q, observed_at=_T0, node_id=NodeId("n1")
             )
         ]
     )
-    assert _points(catalog) == [
-        _point_row("queued", observed_at_micros=_T0_US, session_received_bytes=0)
+    assert _source_observations(catalog) == [
+        _source_observation_row("queued", observed_at_micros=_T0_US, session_received_bytes=0)
     ]
 
 
-def test_a_point_without_identity_writes_its_variant_and_no_source(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+def test_an_observation_without_identity_writes_its_variant_and_no_source(
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
     reading = dataclasses.replace(_reading(), source=None)
-    source_point_store.record_points(
-        [SourcePoint(file=_FILE, reading=reading, role=_Q, observed_at=_T0, node_id=NodeId("n1"))]
+    source_observation_store.record_source_observations(
+        [
+            SourceObservation(
+                file=_FILE, reading=reading, role=_Q, observed_at=_T0, node_id=NodeId("n1")
+            )
+        ]
     )
     variants = rows(catalog, sql="SELECT source_id, name FROM source_variants")
     assert variants == [{"source_id": None, "name": "AnimuseeFMR"}]
     assert _source_count(catalog) == 0
 
 
-def test_the_same_read_written_twice_leaves_the_points_unchanged(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+def test_the_same_read_written_twice_leaves_the_observations_unchanged(
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
-    source_point_store.record_points([_point(counter=5), _point(counter=5, index=1)])
-    points = _points(catalog)
-    source_point_store.record_points([_point(counter=5, index=1)])
-    assert _points(catalog) == points
+    source_observation_store.record_source_observations(
+        [_source_observation(counter=5), _source_observation(counter=5, index=1)]
+    )
+    source_observations = _source_observations(catalog)
+    source_observation_store.record_source_observations([_source_observation(counter=5, index=1)])
+    assert _source_observations(catalog) == source_observations
 
 
 def test_another_nodes_identical_reading_is_its_own_variant(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
-    source_point_store.record_points([_point(node_id=NodeId("n2")), _point()])
+    source_observation_store.record_source_observations(
+        [_source_observation(node_id=NodeId("n2")), _source_observation()]
+    )
     assert _variants(catalog) == 2
-    assert len(_points(catalog)) == 2
+    assert len(_source_observations(catalog)) == 2
     assert rows(catalog, sql="SELECT node_id FROM source_variants ORDER BY variant_id") == [
         {"node_id": "n2"},
         {"node_id": "n1"},
@@ -182,7 +203,7 @@ def test_another_nodes_identical_reading_is_its_own_variant(
 
 
 def test_the_variant_and_the_source_are_written_as_d2_states(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
     reading = dataclasses.replace(
         _reading(),
@@ -198,8 +219,12 @@ def test_the_variant_and_the_source_are_written_as_d2_states(
             }
         ),
     )
-    source_point_store.record_points(
-        [SourcePoint(file=_FILE, reading=reading, role=_Q, observed_at=_T0, node_id=NodeId("n1"))]
+    source_observation_store.record_source_observations(
+        [
+            SourceObservation(
+                file=_FILE, reading=reading, role=_Q, observed_at=_T0, node_id=NodeId("n1")
+            )
+        ]
     )
     raw_metadata = (
         '{"client_mod_name": null, "ecid": 7, "protocol_extensions": ["a", "b"],'
@@ -232,13 +257,13 @@ def test_the_variant_and_the_source_are_written_as_d2_states(
 
 
 def test_a_failed_write_rolls_back_the_whole_call(
-    *, source_point_store: SqliteSourcePointStore, catalog: sqlite3.Connection
+    *, source_observation_store: SqliteSourceObservationStore, catalog: sqlite3.Connection
 ) -> None:
     unknown = FileKey(network=Network.ED2K, native_id="d" * 32)
     with pytest.raises(PersistenceError, match="FOREIGN KEY"):
-        source_point_store.record_points(
+        source_observation_store.record_source_observations(
             [
-                SourcePoint(
+                SourceObservation(
                     file=unknown, reading=_reading(), role=_Q, observed_at=_T0, node_id=NodeId("n1")
                 )
             ]

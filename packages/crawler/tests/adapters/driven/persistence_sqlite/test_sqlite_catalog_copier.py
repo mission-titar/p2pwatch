@@ -61,7 +61,7 @@ def _file_observation(native_id: str, *, node_id: str, observed_at: str) -> dict
 
 
 def _full_catalog(letter: str, *, node_id: str) -> dict[str, list[dict[str, object]]]:
-    """A consistent catalog: 1 file, 1 row in each of the 2 journals, 1 source point."""
+    """A consistent catalog: 1 file, 1 row in each of the 2 journals, 1 source observation."""
     ed2k = hash_for(letter)
     return {
         "files": [{"native_id": ed2k, "size_bytes": 100}],
@@ -93,10 +93,11 @@ _ALL_TABLES = (
 _SOURCE_TABLES = ("sources", "source_variants", "source_observations")
 
 
-def _source_points(
+def _source_observations(
     *moments: int, user_hash: str | None = HASH_B
 ) -> dict[str, list[dict[str, object]]]:
-    """One source on one file, one variant, a point per moment; its counter grows with time."""
+    """One source on one file, one variant, an observation per moment; its counter grows with
+    time."""
     return {
         "files": [{"native_id": HASH_A, "size_bytes": 100}],
         "source_observations": [
@@ -495,15 +496,17 @@ def test_a_source_another_connection_holds_merges(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("user_hash", [HASH_B, None])
 @pytest.mark.parametrize("first_first", [True, False])
-def test_two_catalogs_sharing_a_variant_merge_into_the_union_of_their_points(
+def test_two_catalogs_sharing_a_variant_merge_into_the_union_of_their_observations(
     *, tmp_path: Path, user_hash: str | None, first_first: bool
 ) -> None:
-    first = make_catalog(tmp_path / "first.db", content=_source_points(10, 20, user_hash=user_hash))
+    first = make_catalog(
+        tmp_path / "first.db", content=_source_observations(10, 20, user_hash=user_hash)
+    )
     second = make_catalog(
-        tmp_path / "second.db", content=_source_points(20, 30, user_hash=user_hash)
+        tmp_path / "second.db", content=_source_observations(20, 30, user_hash=user_hash)
     )
     union = make_catalog(
-        tmp_path / "union.db", content=_source_points(10, 20, 30, user_hash=user_hash)
+        tmp_path / "union.db", content=_source_observations(10, 20, 30, user_hash=user_hash)
     )
     destination = tmp_path / "out.db"
 
@@ -518,10 +521,12 @@ def test_two_catalogs_sharing_a_variant_merge_into_the_union_of_their_points(
 
 def test_a_copy_diverged_from_a_restored_catalog_merges_into_the_union(tmp_path: Path) -> None:
     # Stage 4 refused it whole: a range could not grow past one opened after the restore.
-    restored = make_catalog(tmp_path / "restored.db", content=_source_points(10, 20, 100, 130))
-    copy = make_catalog(tmp_path / "copy.db", content=_source_points(10, 50, 60, 70))
+    restored = make_catalog(
+        tmp_path / "restored.db", content=_source_observations(10, 20, 100, 130)
+    )
+    copy = make_catalog(tmp_path / "copy.db", content=_source_observations(10, 50, 60, 70))
     union = make_catalog(
-        tmp_path / "union.db", content=_source_points(10, 20, 50, 60, 70, 100, 130)
+        tmp_path / "union.db", content=_source_observations(10, 20, 50, 60, 70, 100, 130)
     )
     destination = tmp_path / "out.db"
 

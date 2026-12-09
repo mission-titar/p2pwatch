@@ -1,15 +1,19 @@
 from dataclasses import replace
 from random import Random
 
-from p2pwatch.domain.source import SourcePoint, SourceRole
+from p2pwatch.domain.source import SourceObservation, SourceRole
 from tests.support.domain.observation import draw_file
-from tests.support.domain.source import draw_point_read_again, draw_source_key, draw_source_point
+from tests.support.domain.source import (
+    draw_source_key,
+    draw_source_observation,
+    draw_source_observation_read_again,
+)
 from tests.support.draws import draw_instant
 
 
-def _drawn(seed: int) -> SourcePoint:
+def _drawn(seed: int) -> SourceObservation:
     randomness = Random(seed)
-    return draw_source_point(
+    return draw_source_observation(
         randomness,
         file=draw_file(randomness),
         source=draw_source_key(randomness),
@@ -18,14 +22,14 @@ def _drawn(seed: int) -> SourcePoint:
     )
 
 
-def test_a_drawn_point_keeps_what_its_test_relates() -> None:
+def test_a_drawn_observation_keeps_what_its_test_relates() -> None:
     randomness = Random(0)
     file, source = draw_file(randomness), draw_source_key(randomness)
     observed_at = draw_instant(randomness)
-    first = draw_source_point(
+    first = draw_source_observation(
         randomness, file=file, source=source, role=SourceRole.SENDING, observed_at=observed_at
     )
-    point = draw_source_point(
+    source_observation = draw_source_observation(
         randomness,
         file=file,
         source=None,
@@ -39,35 +43,51 @@ def test_a_drawn_point_keeps_what_its_test_relates() -> None:
         SourceRole.SENDING,
         SourceRole.SENDING,
     )
-    assert (point.file, point.observed_at, point.node_id) == (file, observed_at, first.node_id)
-    assert (point.reading.source, point.reading.source_name) == (None, first.reading.source_name)
+    assert (
+        source_observation.file,
+        source_observation.observed_at,
+        source_observation.node_id,
+    ) == (file, observed_at, first.node_id)
+    assert (source_observation.reading.source, source_observation.reading.source_name) == (
+        None,
+        first.reading.source_name,
+    )
 
 
-def test_a_point_read_again_is_its_variant_at_its_instant_with_drawn_received_bytes() -> None:
+def test_an_observation_read_again_is_its_variant_at_its_instant_with_drawn_received_bytes() -> (
+    None
+):
     randomness = Random(0)
-    point = _drawn(1)
+    source_observation = _drawn(1)
     observed_at = draw_instant(randomness)
-    again = draw_point_read_again(randomness, point=point, observed_at=observed_at)
+    again = draw_source_observation_read_again(
+        randomness, source_observation=source_observation, observed_at=observed_at
+    )
     assert again == replace(
-        point,
-        reading=replace(point.reading, session_received_bytes=again.reading.session_received_bytes),
+        source_observation,
+        reading=replace(
+            source_observation.reading, session_received_bytes=again.reading.session_received_bytes
+        ),
         observed_at=observed_at,
     )
 
 
-def test_a_point_read_again_keeps_the_received_bytes_it_is_given() -> None:
+def test_an_observation_read_again_keeps_the_received_bytes_it_is_given() -> None:
     randomness = Random(0)
-    point = _drawn(1)
+    source_observation = _drawn(1)
     observed_at = draw_instant(randomness)
-    again = draw_point_read_again(
-        randomness, point=point, observed_at=observed_at, session_received_bytes=7
+    again = draw_source_observation_read_again(
+        randomness,
+        source_observation=source_observation,
+        observed_at=observed_at,
+        session_received_bytes=7,
     )
     assert again == replace(
-        point,
-        reading=replace(point.reading, session_received_bytes=7),
+        source_observation,
+        reading=replace(source_observation.reading, session_received_bytes=7),
         observed_at=observed_at,
     )
 
 
-def test_the_same_seed_draws_the_same_point() -> None:
+def test_the_same_seed_draws_the_same_observation() -> None:
     assert _drawn(7) == _drawn(7)
