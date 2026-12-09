@@ -12,7 +12,6 @@ from p2pwatch_amule.adapters.driving.cli.argparse_command_line import (
     PortSyncArguments,
 )
 from p2pwatch_amule.domain.identifiers import Gid, Uid
-from p2pwatch_amule.domain.listen_port_error import ListenPortError
 from p2pwatch_amule.domain.settings import BootSettings
 from p2pwatch_amule.domain.settings_error import SettingsError
 from tests.fakes.application.use_cases.fake_api_health_checker import FakeApiHealthChecker
@@ -104,12 +103,12 @@ def test_a_variable_port_sync_refuses_is_printed_alone_and_returns_one(
     assert capsys.readouterr().err == "PORT_SYNC_POLL_SECONDS must be a positive integer, got '0'\n"
 
 
-def test_port_sync_lets_another_error_escape_as_a_crash() -> None:
+def test_port_sync_lets_a_bug_escape_as_a_crash() -> None:
     with (
-        pytest.raises(ListenPortError, match="amuleapi answered 500"),
+        pytest.raises(RuntimeError, match="a bug"),
         _command_line().exit_status_of_port_sync(),
     ):
-        raise ListenPortError("amuleapi answered 500")
+        raise RuntimeError("a bug")
 
 
 @pytest.mark.parametrize(("is_healthy", "exit_code"), [(True, 0), (False, 1)])
@@ -150,30 +149,37 @@ def _boot(command_line: ArgparseCommandLine) -> int:
     return command_line.boot(_ENV, container_booter=FakeContainerBooter())
 
 
-def _sync_nothing(command_line: ArgparseCommandLine) -> None:
-    with command_line.exit_status_of_port_sync():
-        pass
-
-
 _SUBCOMMANDS: dict[str, _Subcommand] = {
     "boot": _boot,
-    "port-sync": _sync_nothing,
     "health": lambda command_line: command_line.health(FakeApiHealthChecker()),
 }
 
 
+def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> None:
+    assert len(root_logger.handlers) == 1
+    formatter = root_logger.handlers[0].formatter
+    assert formatter is not None
+    record = logging.makeLogRecord({"name": "p2pwatch.node", "levelname": "INFO", "msg": "ready"})
+    assert formatter.format(record) == f"{formatter.formatTime(record)} INFO p2pwatch.node ready"
+    assert root_logger.level == logging.INFO
+
+
 @pytest.mark.parametrize("subcommand", _SUBCOMMANDS.values(), ids=list(_SUBCOMMANDS))
-def test_every_subcommand_logs_at_info_with_its_logger_name(subcommand: _Subcommand) -> None:
+def test_every_use_case_s_subcommand_logs_at_info_with_its_logger_name(
+    subcommand: _Subcommand,
+) -> None:
     root_logger = logging.Logger("root")
 
     subcommand(_command_line(root_logger))
 
-    [handler] = root_logger.handlers
-    assert handler.formatter is not None
-    record = logging.makeLogRecord({"name": "p2pwatch.node", "levelname": "INFO", "msg": "ready"})
-    formatted = f"{handler.formatter.formatTime(record)} INFO p2pwatch.node ready"
-    assert handler.formatter.format(record) == formatted
-    assert root_logger.level == logging.INFO
+    _assert_logs_at_info_with_its_logger_name(root_logger)
+
+
+def test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry() -> None:
+    root_logger = logging.Logger("root")
+
+    with _command_line(root_logger).exit_status_of_port_sync():
+        _assert_logs_at_info_with_its_logger_name(root_logger)
 
 
 def test_a_root_logger_with_a_handler_is_left_as_it_is() -> None:
