@@ -23,7 +23,7 @@ Idempotence (spec §4):
   (``NULL = NULL`` is false in SQL → re-insertion → not idempotent; ``NULL IS NULL`` is
   true). Re-merging = no-op (each source row already has its exact twin).
 - ``sources``, ``source_variants`` and ``source_observations`` as ``files``,
-  ``observation_variants`` and ``observations`` (source points spec, D7).
+  ``observation_variants`` and ``observations`` (2026-10-13-append-only-source-points.md, D7).
 
 The SQL lives in **Python constants** (consistent with ``sqlite_observation_store.py``; no
 new ``.sql`` for sqlfluff to lint). A source is attached read-only: a merge never writes to it, not

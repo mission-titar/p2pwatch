@@ -31,8 +31,8 @@ _EXEMPTIONS: dict[str, str] = {
     "::FakeRaisingCatalogScanReader": "a stub: its scan raises its test's error midway",
     "crawler/tests/fakes/adapters/driven/fake_decision_reader.py"
     "::FakeDecisionReader": "a stub: its candidates are what its test gives it",
-    "crawler/tests/fakes/adapters/driven/fake_source_point_store.py"
-    "::FakeSourcePointStore": "a stub and a spy: its reads return what its test gives it",
+    "crawler/tests/fakes/adapters/driven/fake_source_observation_store.py"
+    "::FakeSourceObservationStore": "a stub and a spy: its reads return what its test gives it",
     "crawler/tests/fakes/adapters/driven/fake_coverage_reader.py"
     "::FakeCoverageReader": "a stub: its coverage is what its test gives it",
     "crawler/tests/fakes/adapters/driven/fake_catalog_file_reader.py"

@@ -2254,7 +2254,7 @@ async def test_target_page_renders_its_own_heading() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The interval selector (source points spec, D6)
+# The interval selector (2026-10-13-append-only-source-points.md, D6)
 # ---------------------------------------------------------------------------
 
 _OCT_8, _OCT_11 = datetime(2026, 10, 8, tzinfo=UTC), datetime(2026, 10, 11, tzinfo=UTC)

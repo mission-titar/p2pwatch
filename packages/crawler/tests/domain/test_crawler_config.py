@@ -134,6 +134,7 @@ def test_every_problem_across_values_is_reported() -> None:
 
 
 def test_the_sources_are_read_a_poll_after_their_interval() -> None:
-    # The step runs on the first round past its interval (source points spec, D3).
+    # The step runs on the first round past its interval
+    # (2026-10-13-append-only-source-points.md, D3).
     config = _download(poll_interval_seconds=30.0)
     assert config.time_between_source_reads == timedelta(seconds=150)

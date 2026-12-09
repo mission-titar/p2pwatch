@@ -10,7 +10,7 @@ from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     catalog_scope_at,
     insert_v13_observation,
-    insert_v13_source_point,
+    insert_v13_source_observation,
     insert_v14_decision,
 )
 from tests.support.catalog_rows import (
@@ -52,7 +52,7 @@ def test_0014_renames_observed_at_in_the_schema_and_keeps_every_value(tmp_path: 
         insert_v13_observation(connection, native_id=_A, filename="Keroro 062.avi")
         insert_v14_decision(connection, native_id=_A)
         insert_source(connection, user_hash=_USER)
-        insert_v13_source_point(
+        insert_v13_source_observation(
             connection, variant_id=insert_source_variant(connection, native_id=_A, user_hash=_USER)
         )
         schema, table_rows = _schema(connection), _table_rows(connection)
@@ -67,12 +67,12 @@ def test_0014_renames_observed_at_in_the_schema_and_keeps_every_value(tmp_path: 
         assert rows(
             connection,
             sql="SELECT o.observed_at_micros AS observation_micros,"
-            " p.observed_at_micros AS source_point_micros"
+            " p.observed_at_micros AS source_observation_micros"
             " FROM observations AS o, source_observations AS p",
         ) == [
             {
                 "observation_micros": 1_781_258_400_123_456,
-                "source_point_micros": 1_781_258_400_654_321,
+                "source_observation_micros": 1_781_258_400_654_321,
             }
         ]
         assert (

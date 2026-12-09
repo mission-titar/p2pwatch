@@ -17,7 +17,7 @@ from tests.support.catalog_rows import (
     insert_file,
     insert_observation,
     insert_source,
-    insert_source_point,
+    insert_source_observation,
     insert_source_variant,
 )
 
@@ -70,17 +70,19 @@ def make_catalog(path: Path, *, content: Mapping[str, Sequence[Mapping[str, Any]
             insert_observation(connection, **row)
         for row in content.get("match_decisions", ()):
             insert_decision(connection, **row)
-        _insert_source_points(connection, source_points=content.get("source_observations", ()))
+        _insert_source_observations(
+            connection, source_observations=content.get("source_observations", ())
+        )
     return path
 
 
-def _insert_source_points(
-    connection: sqlite3.Connection, *, source_points: Sequence[Mapping[str, Any]]
+def _insert_source_observations(
+    connection: sqlite3.Connection, *, source_observations: Sequence[Mapping[str, Any]]
 ) -> None:
-    """Each row: its variant's ``native_id``, ``user_hash`` and ``node_id``, then its point's
+    """Each row: its variant's ``native_id``, ``user_hash`` and ``node_id``, then its observation's
     arguments."""
     variants: dict[tuple[str, str | None, str], int] = {}
-    for row in source_points:
+    for row in source_observations:
         variant = (row["native_id"], row["user_hash"], row["node_id"])
         if variant not in variants:
             user_hash = variant[1]
@@ -89,10 +91,12 @@ def _insert_source_points(
             variants[variant] = insert_source_variant(
                 connection, native_id=variant[0], user_hash=user_hash, node_id=variant[2]
             )
-        point_args = {
+        source_observation_args = {
             k: v for k, v in row.items() if k not in ("native_id", "user_hash", "node_id")
         }
-        insert_source_point(connection, variant_id=variants[variant], **point_args)
+        insert_source_observation(
+            connection, variant_id=variants[variant], **source_observation_args
+        )
 
 
 def stamp_user_version(path: Path, *, version: int) -> None:

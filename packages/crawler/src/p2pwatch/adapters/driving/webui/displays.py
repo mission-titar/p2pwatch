@@ -272,8 +272,9 @@ class IntervalLinkDisplay:
 
 @dataclass(kw_only=True, frozen=True)
 class IntervalSelectorDisplay:
-    """A page's interval selector (source points spec, D6), precomputed (W-D8): ``hidden`` carries
-    the page's other params, ``notices`` and ``next_urls`` hold 0 or 1 element."""
+    """A page's interval selector (2026-10-13-append-only-source-points.md, D6), precomputed
+    (W-D8): ``hidden`` carries the page's other params, ``notices`` and ``next_urls`` hold 0 or 1
+    element."""
 
     hidden: tuple[HiddenInputDisplay, ...]
     shown: str

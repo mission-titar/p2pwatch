@@ -13,8 +13,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import PersistenceError
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_point_store import (
-    SqliteSourcePointStore,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_observation_store import (
+    SqliteSourceObservationStore,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_reader import SqliteSourceReader
 from p2pwatch.domain.file_key import FileKey, Network
@@ -28,7 +28,7 @@ from tests.support.catalog_rows import (
     insert_file,
     insert_observation,
     insert_source,
-    insert_source_point,
+    insert_source_observation,
     insert_source_variant,
     source_id,
 )
@@ -55,8 +55,10 @@ class TestSqliteSourceReader(SourceReaderContract):
         return SqliteObservationStore(connection)
 
     @pytest.fixture
-    def source_point_writer(self, connection: sqlite3.Connection) -> SqliteSourcePointStore:
-        return SqliteSourcePointStore(connection)
+    def source_observation_writer(
+        self, connection: sqlite3.Connection
+    ) -> SqliteSourceObservationStore:
+        return SqliteSourceObservationStore(connection)
 
     @pytest.fixture
     def reader(self, read_connection: sqlite3.Connection) -> SqliteSourceReader:
@@ -69,7 +71,7 @@ class TestSqliteSourceReader(SourceReaderContract):
 
 
 # ---------------------------------------------------------------------------
-# Tests: a file's source history as periods (source points spec, D6)
+# Tests: a file's source history as periods (2026-10-13-append-only-source-points.md, D6)
 # ---------------------------------------------------------------------------
 
 _USER = "1f2e" * 8
@@ -96,7 +98,7 @@ def test_the_periods_started_by_one_reading_come_the_latest_recorded_variant_fir
             variant = insert_source_variant(
                 connection, native_id="a" * 32, user_hash=_USER, role=role
             )
-            insert_source_point(connection, variant_id=variant, observed_at_micros=0)
+            insert_source_observation(connection, variant_id=variant, observed_at_micros=0)
     with reader_scope(catalog_db) as read_connection:
         periods = SqliteSourceReader(read_connection).read_sharing_periods(
             FileKey(network=Network.ED2K, native_id="a" * 32), window=_WINDOW
@@ -110,7 +112,8 @@ def test_the_periods_started_by_one_reading_come_the_latest_recorded_variant_fir
 
 
 def test_a_page_leaves_out_the_periods_on_a_file_never_observed(catalog_db: Path) -> None:
-    # No Writer records a point on a file never observed: only a forged merge source brings one.
+    # No Writer records an observation on a file never observed: only a forged merge source brings
+    # one.
     never_observed, observed = "a" * 32, "b" * 32
     with closing(sqlite3.connect(catalog_db)) as connection, connection:
         insert_file(connection, native_id=never_observed)
@@ -122,7 +125,7 @@ def test_a_page_leaves_out_the_periods_on_a_file_never_observed(catalog_db: Path
                 variant = insert_source_variant(
                     connection, native_id=native_id, user_hash=user_hash, name=_NAME
                 )
-                insert_source_point(connection, variant_id=variant, observed_at_micros=0)
+                insert_source_observation(connection, variant_id=variant, observed_at_micros=0)
     with reader_scope(catalog_db) as read_connection:
         reader = SqliteSourceReader(read_connection)
         source_history = reader.read_source_history(
@@ -147,7 +150,7 @@ _READS_OF_AN_UNKNOWN_NETWORK: dict[str, _Read] = {
     "known sources": lambda reader: reader.read_known_sources(
         search_text=None, limit=_LIMIT, offset=0
     ),
-    # A window after its point: the source alone is read.
+    # A window after its observation: the source alone is read.
     "source history": lambda reader: reader.read_source_history(
         source_id(_USER),
         limit=_LIMIT,
@@ -178,7 +181,7 @@ def test_a_stored_source_that_cannot_be_read_back_raises_persistence_error(
             (source_id(_USER), _USER),
         )
         variant = insert_source_variant(connection, native_id="a" * 32, user_hash=_USER, name=_NAME)
-        insert_source_point(connection, variant_id=variant, observed_at_micros=0)
+        insert_source_observation(connection, variant_id=variant, observed_at_micros=0)
     with (
         reader_scope(catalog_db) as read_connection,
         pytest.raises(PersistenceError, match="^a stored value cannot be read: 'bogus'"),

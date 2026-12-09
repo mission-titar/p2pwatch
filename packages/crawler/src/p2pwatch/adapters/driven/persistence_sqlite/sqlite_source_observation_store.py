@@ -1,4 +1,5 @@
-"""``SqliteSourcePointStore``: each node's source points in the catalog (source points, D4, D5)."""
+"""``SqliteSourceObservationStore``: each node's source observations in the catalog
+(2026-10-13-append-only-source-points.md, D4, D5)."""
 
 import sqlite3
 from collections.abc import Sequence
@@ -12,16 +13,22 @@ from p2pwatch.adapters.driven.persistence_sqlite.immediate_transaction import im
 from p2pwatch.adapters.driven.persistence_sqlite.micros import instant_to_micros, micros_to_instant
 from p2pwatch.adapters.driven.persistence_sqlite.named_row import NamedRow
 from p2pwatch.adapters.driven.persistence_sqlite.variants import source_content_hash
-from p2pwatch.application.ports.driven.source_point_reader import SourcePointReader
-from p2pwatch.application.ports.driven.source_point_writer import SourcePointWriter
+from p2pwatch.application.ports.driven.source_observation_reader import SourceObservationReader
+from p2pwatch.application.ports.driven.source_observation_writer import SourceObservationWriter
 from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.identifiers import NodeId
-from p2pwatch.domain.source import LatestPoint, SourceKey, SourcePoint, SourceReading, SourceRole
+from p2pwatch.domain.source import (
+    LatestSourceObservation,
+    SourceKey,
+    SourceObservation,
+    SourceReading,
+    SourceRole,
+)
 
-# The source's latest point in the window. Without an identity, a source is its name among the
-# variants without one (D4). One seek per variant, never a walk of the points.
+# The source's latest observation in the window. Without an identity, a source is its name among the
+# variants without one (D4). One seek per variant, never a walk of the observations.
 # The unary + keeps the planner off idx_source_variants_node_id, which holds all this node's rows.
-_LATEST_POINT = """
+_LATEST_SOURCE_OBSERVATION = """
 SELECT v.role, o.observed_at_micros, o.session_received_bytes
 FROM source_variants AS v
 INNER JOIN source_observations AS o ON v.variant_id = o.variant_id
@@ -53,14 +60,15 @@ ON CONFLICT (content_hash) DO NOTHING
 """
 
 # Not OR IGNORE: the domain refuses a negative session_received_bytes, and its CHECK stays loud.
-_INSERT_POINT = """
+_INSERT_SOURCE_OBSERVATION = """
 INSERT INTO source_observations (variant_id, observed_at_micros, session_received_bytes)
 SELECT variant_id, ?, ? FROM source_variants WHERE content_hash = ?
 ON CONFLICT (variant_id, observed_at_micros) DO NOTHING
 """
 
-# Each variant's latest point before the round, one seek each (D5's reason); + as in _LATEST_POINT.
-_EARLIER_POINTS = """
+# Each variant's latest observation before the round, one seek each (D5's reason);
+# + as in _LATEST_SOURCE_OBSERVATION.
+_EARLIER_SOURCE_OBSERVATIONS = """
 SELECT v.role, o.observed_at_micros, o.session_received_bytes
 FROM source_variants AS v
 INNER JOIN source_observations AS o ON v.variant_id = o.variant_id
@@ -73,31 +81,31 @@ WHERE
     )
 """
 
-_HAS_POINTS_BEFORE = """
+_HAS_SOURCE_OBSERVATIONS_BEFORE = """
 SELECT EXISTS (
     SELECT 1 FROM source_variants AS v
     INNER JOIN source_observations AS o ON v.variant_id = o.variant_id
     WHERE v.node_id = ? AND o.observed_at_micros < ?
-) AS has_points
+) AS has_source_observations
 """
 
 
-class SqliteSourcePointStore(SourcePointWriter, SourcePointReader):
-    """SQLite implementation of the source points' ports."""
+class SqliteSourceObservationStore(SourceObservationWriter, SourceObservationReader):
+    """SQLite implementation of the source observations' ports."""
 
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
 
-    def record_points(self, points: Sequence[SourcePoint]) -> None:
+    def record_source_observations(self, source_observations: Sequence[SourceObservation]) -> None:
         """ONE transaction."""
         with wrap_sqlite_errors(), immediate_transaction(self._connection):
-            for point in points:
-                self._record(point)
+            for source_observation in source_observations:
+                self._record(source_observation)
 
-    def _record(self, point: SourcePoint) -> None:
-        """Writes the point's variant and the point."""
-        reading = point.reading
-        variant = _variant_columns(point)
+    def _record(self, source_observation: SourceObservation) -> None:
+        """Writes the observation's variant and the observation."""
+        reading = source_observation.reading
+        variant = _variant_columns(source_observation)
         variant_content_hash = source_content_hash(variant)
         if reading.source is not None:
             source = reading.source
@@ -106,15 +114,15 @@ class SqliteSourcePointStore(SourcePointWriter, SourcePointReader):
             )
         self._connection.execute(_INSERT_VARIANT, (*variant, variant_content_hash))
         self._connection.execute(
-            _INSERT_POINT,
+            _INSERT_SOURCE_OBSERVATION,
             (
-                instant_to_micros(point.observed_at),
+                instant_to_micros(source_observation.observed_at),
                 reading.session_received_bytes,
                 variant_content_hash,
             ),
         )
 
-    def read_latest_point(
+    def read_latest_source_observation(
         self,
         file: FileKey,
         *,
@@ -122,11 +130,12 @@ class SqliteSourcePointStore(SourcePointWriter, SourcePointReader):
         since: datetime,
         before: datetime,
         node_id: NodeId,
-    ) -> LatestPoint | None:
-        """The latest point of ``reading``'s source on ``file`` from ``since`` to ``before``."""
+    ) -> LatestSourceObservation | None:
+        """The latest observation of ``reading``'s source on ``file`` from ``since`` to
+        ``before``."""
         with wrap_sqlite_errors():
             row = self._connection.execute(
-                _LATEST_POINT,
+                _LATEST_SOURCE_OBSERVATION,
                 {
                     "file_id": file.file_id,
                     "source_id": None if reading.source is None else reading.source.source_id,
@@ -136,52 +145,55 @@ class SqliteSourcePointStore(SourcePointWriter, SourcePointReader):
                     "before": instant_to_micros(before),
                 },
             ).fetchone()
-        return None if row is None else _latest_point(row)
+        return None if row is None else _latest_source_observation(row)
 
-    def read_earlier_points(
+    def read_earlier_source_observations(
         self, source: SourceKey, *, before: datetime, node_id: NodeId
-    ) -> tuple[LatestPoint, ...]:
-        """The latest point of each of ``source``'s variants that has one before ``before``."""
+    ) -> tuple[LatestSourceObservation, ...]:
+        """The latest observation of each of ``source``'s variants that has one before
+        ``before``."""
         with wrap_sqlite_errors():
             rows = self._connection.execute(
-                _EARLIER_POINTS,
+                _EARLIER_SOURCE_OBSERVATIONS,
                 {
                     "source_id": source.source_id,
                     "node_id": node_id,
                     "before": instant_to_micros(before),
                 },
             ).fetchall()
-        return tuple(_latest_point(row) for row in rows)
+        return tuple(_latest_source_observation(row) for row in rows)
 
-    def has_points_before(self, before: datetime, *, node_id: NodeId) -> bool:
-        """Whether ``node_id`` has a point observed before ``before``."""
+    def has_source_observations_before(self, before: datetime, *, node_id: NodeId) -> bool:
+        """Whether ``node_id`` has an observation made before ``before``."""
         with wrap_sqlite_errors():
             row = self._connection.execute(
-                _HAS_POINTS_BEFORE, (node_id, instant_to_micros(before))
+                _HAS_SOURCE_OBSERVATIONS_BEFORE, (node_id, instant_to_micros(before))
             ).fetchone()
-        return bool(row["has_points"])
+        return bool(row["has_source_observations"])
 
 
 @wrap_stored_value_errors()
-def _latest_point(row: NamedRow) -> LatestPoint:
-    return LatestPoint(
+def _latest_source_observation(row: NamedRow) -> LatestSourceObservation:
+    return LatestSourceObservation(
         role=SourceRole(row["role"]),
         observed_at=micros_to_instant(row["observed_at_micros"]),
         session_received_bytes=row["session_received_bytes"],
     )
 
 
-def _variant_columns(point: SourcePoint) -> tuple[bytes | str | bool | None, ...]:
+def _variant_columns(
+    source_observation: SourceObservation,
+) -> tuple[bytes | str | bool | None, ...]:
     """The variant's columns in table order, ``raw_metadata`` its canonical JSON text."""
-    reading = point.reading
+    reading = source_observation.reading
     return (
-        point.file.file_id,
+        source_observation.file.file_id,
         None if reading.source is None else reading.source.source_id,
         reading.source_name,
         reading.software,
-        point.role.value,
+        source_observation.role.value,
         None if reading.contact_point is None else reading.contact_point.server,
         reading.connectable,
         reading.raw_metadata.text,
-        point.node_id,
+        source_observation.node_id,
     )

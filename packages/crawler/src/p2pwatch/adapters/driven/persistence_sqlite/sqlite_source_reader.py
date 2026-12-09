@@ -31,13 +31,13 @@ from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, Sou
 
 _MICROSECOND = timedelta(microseconds=1)
 
-# A period joins the consecutive points of one identity (the source_id, else the name) on one
+# A period joins the consecutive observations of one identity (the source_id, else the name) on one
 # file and one node, cut where the variant changes, a gap passes the window's gap or the
-# session's received bytes drop (source points spec, D6). Only the window's points are read, a
-# seek on the primary key bounded by ``observed_at_micros``. A ``_WHERE_*`` goes between this and
-# ``_SQL_PERIODS_END``.
+# session's received bytes drop (2026-10-13-append-only-source-points.md, D6). Only the window's
+# observations are read, a seek on the primary key bounded by ``observed_at_micros``. A
+# ``_WHERE_*`` goes between this and ``_SQL_PERIODS_END``.
 _SQL_PERIODS = """\
-WITH points AS (
+WITH window_observations AS (
     SELECT
         o.variant_id,
         o.observed_at_micros,
@@ -60,7 +60,7 @@ starts AS (
             OR observed_at_micros - LAG(observed_at_micros) OVER identity > :gap
             OR session_received_bytes < LAG(session_received_bytes) OVER identity
         ) AS starts_period
-    FROM points
+    FROM window_observations
     WINDOW identity AS (
         PARTITION BY file_id, node_id, source_id, hashless_name
         ORDER BY observed_at_micros, variant_id
@@ -107,7 +107,8 @@ LEFT JOIN sources AS s ON s.source_id = v.source_id
 ORDER BY p.first_seen_at_micros DESC, p.variant_id DESC
 """
 
-# A variant's latest point, one seek on the primary key, never an aggregate of every point.
+# A variant's latest observation, one seek on the primary key, never an aggregate of every
+# observation.
 _SQL_VARIANT_LATEST_SEEN = (
     "(SELECT MAX(o.observed_at_micros) FROM source_observations AS o"
     " WHERE o.variant_id = v.variant_id)"
@@ -135,7 +136,7 @@ WHERE instr(fold_for_search(s.native_id), fold_for_search(?)) = 1 OR EXISTS (
 )
 """
 
-# The latest name is its named variant with the latest point: a reading without a name says
+# The latest name is its named variant with the latest observation: a reading without a name says
 # nothing about the name.
 _SQL_LIST_SOURCES_SELECT = f"""\
 SELECT

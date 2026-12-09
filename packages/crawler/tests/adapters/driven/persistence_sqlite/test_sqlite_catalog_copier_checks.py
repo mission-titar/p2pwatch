@@ -14,8 +14,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import Sq
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_point_store import (
-    SqliteSourcePointStore,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_observation_store import (
+    SqliteSourceObservationStore,
 )
 from p2pwatch.domain.catalog_copy_error import CatalogCopyError
 from p2pwatch.domain.file_key import FileKey, Network
@@ -26,7 +26,7 @@ from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import DecisionRecord
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observation import FileObservation, ReportedFile
-from p2pwatch.domain.source import SourceKey, SourcePoint, SourceReading, SourceRole
+from p2pwatch.domain.source import SourceKey, SourceObservation, SourceReading, SourceRole
 from tests.support.adapters.driven.persistence_sqlite.helpers import rows_without_id
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
@@ -97,8 +97,8 @@ def _clean_catalog(path: Path) -> Path:
         raw_metadata=JsonObjectText.from_object({"ports": ["4662", "4672"], "ecid": 7}),
         session_received_bytes=0,
     )
-    points = [
-        SourcePoint(
+    source_observations = [
+        SourceObservation(
             file=_FILE,
             reading=dataclasses.replace(reading, connectable=connectable),
             role=SourceRole.SENDING,
@@ -114,7 +114,7 @@ def _clean_catalog(path: Path) -> Path:
         SqliteDecisionStore(connection).record_decisions(
             [DatedDecision(file=_FILE, decision=decision, decided_at=_T0, node_id=_NODE_ID)]
         )
-        SqliteSourcePointStore(connection).record_points(points)
+        SqliteSourceObservationStore(connection).record_source_observations(source_observations)
     return path
 
 

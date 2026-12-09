@@ -1,4 +1,5 @@
-"""Catalog 0011 recreates stage 4's source tables as variants and points (source points, D8)."""
+"""Catalog 0011 recreates stage 4's source tables as variants and observations
+(2026-10-13-append-only-source-points.md, D8)."""
 
 import sqlite3
 from pathlib import Path

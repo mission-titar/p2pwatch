@@ -17,8 +17,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import Sq
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
-from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_point_store import (
-    SqliteSourcePointStore,
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_source_observation_store import (
+    SqliteSourceObservationStore,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store import (
     SqliteTrackedDownloadStore,
@@ -152,8 +152,8 @@ class CrawlComposer:
         return SqliteDecisionStore(self._catalog)
 
     @LockedCachedProperty
-    def source_point_store(self) -> SqliteSourcePointStore:
-        return SqliteSourcePointStore(self._catalog)
+    def source_observation_store(self) -> SqliteSourceObservationStore:
+        return SqliteSourceObservationStore(self._catalog)
 
     @LockedCachedProperty
     def backoff_state_store(self) -> SqliteBackoffStateStore:
@@ -401,8 +401,8 @@ class CrawlComposer:
                     download_client=self._amule_client,
                     source_client=self._amule_client,
                     tracked_download_reader=self.tracked_download_store,
-                    source_point_writer=self.source_point_store,
-                    source_point_reader=self.source_point_store,
+                    source_observation_writer=self.source_observation_store,
+                    source_observation_reader=self.source_observation_store,
                     download_labeler=labeler,
                     reappeared_after=download.reappeared_after,
                     sources_interval=download.sources_interval,

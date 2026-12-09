@@ -9,13 +9,13 @@ from typing import Protocol
 import pytest
 
 from p2pwatch.application.ports.driven.observation_writer import ObservationWriter
-from p2pwatch.application.ports.driven.source_point_writer import SourcePointWriter
+from p2pwatch.application.ports.driven.source_observation_writer import SourceObservationWriter
 from p2pwatch.application.ports.driven.source_reader import SourceReader
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.known_source import KnownSource
 from p2pwatch.domain.sharing_period import PeriodWindow, SharingPeriod
-from p2pwatch.domain.source import SourceKey, SourcePoint, SourceRole
+from p2pwatch.domain.source import SourceKey, SourceObservation, SourceRole
 from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceNaming
 from p2pwatch.domain.store_error import StoreError
 from tests.support.domain.observation import (
@@ -23,7 +23,11 @@ from tests.support.domain.observation import (
     draw_file_observation,
     record_drawn_observation,
 )
-from tests.support.domain.source import draw_point_read_again, draw_source_key, draw_source_point
+from tests.support.domain.source import (
+    draw_source_key,
+    draw_source_observation,
+    draw_source_observation_read_again,
+)
 from tests.support.draws import draw_instant, draw_instants, draw_quantities, draw_text
 
 _EVERY_SOURCE = 100  # past the sources and the names any test records
@@ -41,7 +45,7 @@ def _search(reader: SourceReader, *, search_text: str) -> tuple[set[SourceKey], 
     return found, reader.read_source_count(search_text=search_text)
 
 
-def _point(
+def _source_observation(
     randomness: Random,
     *,
     file: FileKey,
@@ -49,10 +53,10 @@ def _point(
     observed_at: datetime,
     source_name: str | None = None,
     node_id: NodeId | None = None,
-) -> SourcePoint:
-    """A queued point of ``source`` on ``file``, ``source_name`` and ``node_id`` drawn unless
+) -> SourceObservation:
+    """A queued observation of ``source`` on ``file``, ``source_name`` and ``node_id`` drawn unless
     given."""
-    return draw_source_point(
+    return draw_source_observation(
         randomness,
         file=file,
         source=source,
@@ -63,9 +67,11 @@ def _point(
     )
 
 
-def _unnamed(point: SourcePoint) -> SourcePoint:
-    """``point`` of a reading that carried no name."""
-    return replace(point, reading=replace(point.reading, source_name=None))
+def _unnamed(source_observation: SourceObservation) -> SourceObservation:
+    """``source_observation`` of a reading that carried no name."""
+    return replace(
+        source_observation, reading=replace(source_observation.reading, source_name=None)
+    )
 
 
 def _window(since: datetime, *, until: datetime) -> PeriodWindow:
@@ -73,7 +79,9 @@ def _window(since: datetime, *, until: datetime) -> PeriodWindow:
     return PeriodWindow(since=since, until=until, gap=until - since)
 
 
-def _period(first: SourcePoint, *, last: SourcePoint, received_bytes: int = 0) -> SharingPeriod:
+def _period(
+    first: SourceObservation, *, last: SourceObservation, received_bytes: int = 0
+) -> SharingPeriod:
     """The period of ``first``'s variant from ``first`` to ``last``."""
     reading = first.reading
     return SharingPeriod(
@@ -167,8 +175,8 @@ class SourceReaderContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def source_point_writer(self) -> SourcePointWriter:
-        """The writer of the source points of the observation writer's catalog."""
+    def source_observation_writer(self) -> SourceObservationWriter:
+        """The writer of the source observations of the observation writer's catalog."""
 
     @pytest.fixture
     @abstractmethod
@@ -185,7 +193,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file, other_file = (
@@ -196,15 +204,25 @@ class SourceReaderContract(ABC):
         earliest_at, earlier_at, later_at, unnamed_at, latest_at = draw_instants(
             randomness, count=5
         )
-        latest_named = _point(randomness, file=file, source=source, observed_at=earliest_at)
-        earlier_named = _point(randomness, file=other_file, source=source, observed_at=earlier_at)
-        unnamed = _unnamed(_point(randomness, file=file, source=source, observed_at=unnamed_at))
-        # The latest reading is a variant's second point, the latest name another's.
-        source_point_writer.record_points(
+        latest_named = _source_observation(
+            randomness, file=file, source=source, observed_at=earliest_at
+        )
+        earlier_named = _source_observation(
+            randomness, file=other_file, source=source, observed_at=earlier_at
+        )
+        unnamed = _unnamed(
+            _source_observation(randomness, file=file, source=source, observed_at=unnamed_at)
+        )
+        # The latest reading is a variant's second observation, the latest name another's.
+        source_observation_writer.record_source_observations(
             [
                 unnamed,
-                draw_point_read_again(randomness, point=unnamed, observed_at=latest_at),
-                draw_point_read_again(randomness, point=latest_named, observed_at=later_at),
+                draw_source_observation_read_again(
+                    randomness, source_observation=unnamed, observed_at=latest_at
+                ),
+                draw_source_observation_read_again(
+                    randomness, source_observation=latest_named, observed_at=later_at
+                ),
                 earlier_named,
                 latest_named,
             ]
@@ -223,18 +241,23 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         source = draw_source_key(randomness)
-        point = _unnamed(
-            _point(randomness, file=file, source=source, observed_at=draw_instant(randomness))
+        source_observation = _unnamed(
+            _source_observation(
+                randomness, file=file, source=source, observed_at=draw_instant(randomness)
+            )
         )
-        source_point_writer.record_points([point])
+        source_observation_writer.record_source_observations([source_observation])
         assert _known_sources(reader) == (
             KnownSource(
-                source=source, source_name=None, latest_seen_at=point.observed_at, file_count=1
+                source=source,
+                source_name=None,
+                latest_seen_at=source_observation.observed_at,
+                file_count=1,
             ),
         )
 
@@ -243,7 +266,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
@@ -255,11 +278,11 @@ class SourceReaderContract(ABC):
         by_source_id = sorted(sources, key=lambda source: source.source_id)
         listed = sorted(by_source_id, key=seen_at_by_source.__getitem__, reverse=True)
         # Against the listed order, so that an order of insertion fails it.
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(randomness, file=file, source=None, observed_at=later_at),
+                _source_observation(randomness, file=file, source=None, observed_at=later_at),
                 *(
-                    _point(
+                    _source_observation(
                         randomness, file=file, source=source, observed_at=seen_at_by_source[source]
                     )
                     for source in reversed(listed)
@@ -274,13 +297,15 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(randomness, file=file, source=draw_source_key(randomness), observed_at=at)
+                _source_observation(
+                    randomness, file=file, source=draw_source_key(randomness), observed_at=at
+                )
                 for at in draw_instants(randomness, count=7)
             ]
         )
@@ -317,7 +342,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
         search_text: str,
         found_name: str,
@@ -327,9 +352,9 @@ class SourceReaderContract(ABC):
         found, missed = draw_source_key(randomness), draw_source_key(randomness)
         observed_at = draw_instant(randomness)
         # Two variants of the found source hold the name: it is still one source found.
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(
+                _source_observation(
                     randomness,
                     file=file,
                     source=source,
@@ -350,7 +375,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
@@ -358,17 +383,19 @@ class SourceReaderContract(ABC):
         holding = f"{draw_text(randomness)}{search_text}{draw_text(randomness)}"
         renamed_away, still_named, other = (draw_source_key(randomness) for _ in range(3))
         earliest_at, earlier_at, latest_at = draw_instants(randomness, count=3)
-        renamed_to = _point(randomness, file=file, source=renamed_away, observed_at=latest_at)
-        source_point_writer.record_points(
+        renamed_to = _source_observation(
+            randomness, file=file, source=renamed_away, observed_at=latest_at
+        )
+        source_observation_writer.record_source_observations(
             [
-                _point(
+                _source_observation(
                     randomness,
                     file=file,
                     source=still_named,
                     observed_at=earlier_at,
                     source_name=holding,
                 ),
-                _point(
+                _source_observation(
                     randomness,
                     file=file,
                     source=renamed_away,
@@ -376,8 +403,8 @@ class SourceReaderContract(ABC):
                     source_name=holding,
                 ),
                 renamed_to,
-                _point(randomness, file=file, source=other, observed_at=latest_at),
-                _point(
+                _source_observation(randomness, file=file, source=other, observed_at=latest_at),
+                _source_observation(
                     randomness, file=file, source=None, observed_at=latest_at, source_name=holding
                 ),
             ]
@@ -421,7 +448,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
         search_text: str,
         is_found: bool,
@@ -429,21 +456,21 @@ class SourceReaderContract(ABC):
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         source = SourceKey(network=Network.ED2K, native_id="1f2e" * 8)
         observed_at = draw_instant(randomness)
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(randomness, file=file, source=each, observed_at=observed_at)
+                _source_observation(randomness, file=file, source=each, observed_at=observed_at)
                 for each in (source, draw_source_key(randomness))
             ]
         )
         found = {source} if is_found else set()
         assert _search(reader, search_text=search_text) == (found, len(found))
 
-    def test_a_period_joins_one_source_s_points_by_one_node_the_latest_started_first(
+    def test_a_period_joins_one_source_s_observations_by_one_node_the_latest_started_first(
         self,
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
@@ -458,11 +485,11 @@ class SourceReaderContract(ABC):
             hashless_again_at,
             until,
         ) = draw_instants(randomness, count=9)
-        first = _point(
+        first = _source_observation(
             randomness, file=file, source=draw_source_key(randomness), observed_at=first_at
         )
         node_id = first.node_id
-        drawn_other = _point(
+        drawn_other = _source_observation(
             randomness,
             file=file,
             source=draw_source_key(randomness),
@@ -470,10 +497,10 @@ class SourceReaderContract(ABC):
             node_id=node_id,
         )
         other_source = replace(drawn_other, reading=replace(drawn_other.reading, connectable=False))
-        hashless = _point(
+        hashless = _source_observation(
             randomness, file=file, source=None, observed_at=hashless_at, node_id=node_id
         )
-        drawn_unnamed = _point(
+        drawn_unnamed = _source_observation(
             randomness, file=file, source=None, observed_at=unnamed_at, node_id=node_id
         )
         unnamed = replace(
@@ -486,7 +513,7 @@ class SourceReaderContract(ABC):
         latest = replace(first, observed_at=latest_at)
         hashless_again = replace(hashless, observed_at=hashless_again_at)
         # Recorded in neither order of the periods, so that an order of insertion fails it.
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [hashless, first, unnamed, other_source, elsewhere, latest, hashless_again]
         )
         periods = reader.read_sharing_periods(file, window=_window(since, until=until))
@@ -505,7 +532,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file, read_file = (
@@ -513,9 +540,9 @@ class SourceReaderContract(ABC):
             for _ in range(2)
         )
         since, observed_at, until = draw_instants(randomness, count=3)
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(
+                _source_observation(
                     randomness,
                     file=read_file,
                     source=draw_source_key(randomness),
@@ -525,25 +552,25 @@ class SourceReaderContract(ABC):
         )
         assert reader.read_sharing_periods(file, window=_window(since, until=until)) == ()
 
-    def test_a_period_holds_the_window_s_points_alone_since_included_until_excluded(
+    def test_a_period_holds_the_window_s_observations_alone_since_included_until_excluded(
         self,
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         instants = draw_instants(randomness, count=5)
         before_at, since, inside_at, until, after_at = instants
-        point = _point(
+        source_observation = _source_observation(
             randomness, file=file, source=draw_source_key(randomness), observed_at=before_at
         )
-        points = [replace(point, observed_at=at) for at in instants]
-        source_point_writer.record_points(points)
+        source_observations = [replace(source_observation, observed_at=at) for at in instants]
+        source_observation_writer.record_source_observations(source_observations)
         window = PeriodWindow(since=since, until=until, gap=after_at - before_at)
         assert reader.read_sharing_periods(file, window=window) == (
-            _period(points[1], last=points[2]),
+            _period(source_observations[1], last=source_observations[2]),
         )
 
     def test_a_gap_past_the_window_s_gap_cuts_a_period_and_a_gap_at_it_does_not(
@@ -551,7 +578,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
@@ -559,13 +586,13 @@ class SourceReaderContract(ABC):
         gap = joined_at - first_at
         cut_at = joined_at + gap + timedelta.resolution
         # A queued source's received bytes stay the same, which is no drop.
-        first = _point(
+        first = _source_observation(
             randomness, file=file, source=draw_source_key(randomness), observed_at=first_at
         )
         joined, cut, last = (
             replace(first, observed_at=at) for at in (joined_at, cut_at, cut_at + gap)
         )
-        source_point_writer.record_points([first, joined, cut, last])
+        source_observation_writer.record_source_observations([first, joined, cut, last])
         window = PeriodWindow(since=since, until=last.observed_at + gap, gap=gap)
         assert reader.read_sharing_periods(file, window=window) == (
             _period(cut, last=last),
@@ -577,13 +604,13 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         since, *instants, until = draw_instants(randomness, count=6)
         lowest, low, high, highest = draw_quantities(randomness, count=4)
-        sending = draw_source_point(
+        sending = draw_source_observation(
             randomness,
             file=file,
             source=draw_source_key(randomness),
@@ -591,12 +618,15 @@ class SourceReaderContract(ABC):
             observed_at=since,
         )
         first, grown, dropped, regrown = (
-            draw_point_read_again(
-                randomness, point=sending, observed_at=at, session_received_bytes=received_bytes
+            draw_source_observation_read_again(
+                randomness,
+                source_observation=sending,
+                observed_at=at,
+                session_received_bytes=received_bytes,
             )
             for at, received_bytes in zip(instants, (low, highest, lowest, high), strict=True)
         )
-        source_point_writer.record_points([first, grown, dropped, regrown])
+        source_observation_writer.record_source_observations([first, grown, dropped, regrown])
         assert reader.read_sharing_periods(file, window=_window(since, until=until)) == (
             _period(dropped, last=regrown, received_bytes=high - lowest),
             _period(first, last=grown, received_bytes=highest - low),
@@ -607,13 +637,13 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         since, *instants, until = draw_instants(randomness, count=7)
         source = draw_source_key(randomness)
-        sending = draw_source_point(
+        sending = draw_source_observation(
             randomness, file=file, source=source, role=SourceRole.SENDING, observed_at=since
         )
         standby = replace(
@@ -621,7 +651,7 @@ class SourceReaderContract(ABC):
             role=SourceRole.STANDBY,
             reading=replace(sending.reading, role=SourceRole.STANDBY),
         )
-        read_otherwise = draw_source_point(
+        read_otherwise = draw_source_observation(
             randomness,
             file=file,
             source=source,
@@ -630,9 +660,12 @@ class SourceReaderContract(ABC):
             node_id=sending.node_id,
         )
         # The received bytes grow throughout, the standby reading's included.
-        points = [
-            draw_point_read_again(
-                randomness, point=variant, observed_at=at, session_received_bytes=received_bytes
+        source_observations = [
+            draw_source_observation_read_again(
+                randomness,
+                source_observation=variant,
+                observed_at=at,
+                session_received_bytes=received_bytes,
             )
             for variant, at, received_bytes in zip(
                 (sending, standby, sending, read_otherwise, sending),
@@ -641,9 +674,10 @@ class SourceReaderContract(ABC):
                 strict=True,
             )
         ]
-        source_point_writer.record_points(points)
+        source_observation_writer.record_source_observations(source_observations)
         assert reader.read_sharing_periods(file, window=_window(since, until=until)) == tuple(
-            _period(point, last=point) for point in reversed(points)
+            _period(source_observation, last=source_observation)
+            for source_observation in reversed(source_observations)
         )
 
     @pytest.mark.parametrize("role", list(SourceRole))
@@ -652,24 +686,27 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
         role: SourceRole,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         since, *instants, until = draw_instants(randomness, count=5)
-        point = draw_source_point(
+        source_observation = draw_source_observation(
             randomness, file=file, source=draw_source_key(randomness), role=role, observed_at=since
         )
         first, middle, last = (
-            draw_point_read_again(
-                randomness, point=point, observed_at=at, session_received_bytes=received_bytes
+            draw_source_observation_read_again(
+                randomness,
+                source_observation=source_observation,
+                observed_at=at,
+                session_received_bytes=received_bytes,
             )
             for at, received_bytes in zip(
                 instants, draw_quantities(randomness, count=3), strict=True
             )
         )
-        source_point_writer.record_points([first, middle, last])
+        source_observation_writer.record_source_observations([first, middle, last])
         growth = last.reading.session_received_bytes - first.reading.session_received_bytes
         assert reader.read_sharing_periods(file, window=_window(since, until=until)) == (
             _period(first, last=last, received_bytes=growth if role is SourceRole.SENDING else 0),
@@ -680,7 +717,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         (file, filename), (other_file, other_filename) = (
@@ -691,10 +728,10 @@ class SourceReaderContract(ABC):
         since, queued_at, queued_again_at, sending_at, renamed_at, unnamed_at, until = (
             draw_instants(randomness, count=7)
         )
-        queued = _point(
+        queued = _source_observation(
             randomness, file=file, source=source, observed_at=queued_at, source_name=name
         )
-        sending = draw_source_point(
+        sending = draw_source_observation(
             randomness,
             file=file,
             source=source,
@@ -702,7 +739,7 @@ class SourceReaderContract(ABC):
             observed_at=sending_at,
             source_name=name,
         )
-        renamed = _point(
+        renamed = _source_observation(
             randomness,
             file=other_file,
             source=source,
@@ -710,17 +747,17 @@ class SourceReaderContract(ABC):
             source_name=other_name,
         )
         unnamed = _unnamed(
-            _point(randomness, file=other_file, source=source, observed_at=unnamed_at)
+            _source_observation(randomness, file=other_file, source=source, observed_at=unnamed_at)
         )
         queued_again = replace(queued, observed_at=queued_again_at)
         # Against the listed orders; another source and a reading without a user hash under the
         # source's name are none of its history.
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
                 queued,
                 queued_again,
                 *(
-                    _point(
+                    _source_observation(
                         randomness,
                         file=file,
                         source=other,
@@ -763,7 +800,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
@@ -774,9 +811,9 @@ class SourceReaderContract(ABC):
             zip(names, (earlier_at, later_at, earlier_at, later_at), strict=True)
         )
         listed = sorted(sorted(names), key=seen_at_by_name.__getitem__, reverse=True)
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(
+                _source_observation(
                     randomness,
                     file=file,
                     source=source,
@@ -795,14 +832,17 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         source = draw_source_key(randomness)
         since, *instants, until = draw_instants(randomness, count=9)
-        points = [_point(randomness, file=file, source=source, observed_at=at) for at in instants]
-        source_point_writer.record_points(points)
+        source_observations = [
+            _source_observation(randomness, file=file, source=source, observed_at=at)
+            for at in instants
+        ]
+        source_observation_writer.record_source_observations(source_observations)
         window = _window(since, until=until)
         every_name, *pages = (
             _source_history(reader, source=source, window=window, limit=limit, offset=offset)
@@ -811,7 +851,8 @@ class SourceReaderContract(ABC):
         assert every_name is not None
         assert len(every_name.source_namings) == 7
         assert every_name.sharing_periods == tuple(
-            _period(point, last=point) for point in reversed(points)
+            _period(source_observation, last=source_observation)
+            for source_observation in reversed(source_observations)
         )
         assert pages == [
             replace(every_name, source_namings=every_name.source_namings[start:end])
@@ -823,7 +864,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         (file, filename), (other_file, other_filename) = (
@@ -835,14 +876,16 @@ class SourceReaderContract(ABC):
             draw_instants(randomness, count=7)
         )
         hashless, hashless_again = (
-            _point(randomness, file=each, source=None, observed_at=at, source_name=name)
+            _source_observation(
+                randomness, file=each, source=None, observed_at=at, source_name=name
+            )
             for each, at in ((file, hashless_at), (other_file, hashless_again_at))
         )
         # Against the listed orders; the source's other name, later and on another file, and
         # another name without a user hash are none of this name's history.
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(
+                _source_observation(
                     randomness,
                     file=other_file,
                     source=other_source,
@@ -850,12 +893,14 @@ class SourceReaderContract(ABC):
                     source_name=name,
                 ),
                 hashless,
-                _point(
+                _source_observation(
                     randomness, file=file, source=source, observed_at=named_at, source_name=name
                 ),
                 hashless_again,
-                _point(randomness, file=other_file, source=source, observed_at=renamed_at),
-                _point(randomness, file=file, source=None, observed_at=renamed_at),
+                _source_observation(
+                    randomness, file=other_file, source=source, observed_at=renamed_at
+                ),
+                _source_observation(randomness, file=file, source=None, observed_at=renamed_at),
             ]
         )
         assert _name_history(reader, source_name=name, window=_window(since, until=until)) == (
@@ -885,7 +930,7 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
@@ -897,9 +942,9 @@ class SourceReaderContract(ABC):
         )
         by_source_id = sorted(sources, key=lambda source: source.source_id)
         listed = sorted(by_source_id, key=seen_at_by_source.__getitem__, reverse=True)
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(
+                _source_observation(
                     randomness,
                     file=file,
                     source=source,
@@ -918,20 +963,22 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         name = draw_text(randomness)
         since, *instants, until = draw_instants(randomness, count=9)
         hashless = [
-            _point(randomness, file=file, source=None, observed_at=at, source_name=name)
+            _source_observation(
+                randomness, file=file, source=None, observed_at=at, source_name=name
+            )
             for at in instants[:2]
         ]
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
                 *(
-                    _point(
+                    _source_observation(
                         randomness,
                         file=file,
                         source=draw_source_key(randomness),
@@ -951,19 +998,20 @@ class SourceReaderContract(ABC):
         assert every_source is not None
         assert len(every_source.source_namings) == 7
         assert every_source.sharing_periods == tuple(
-            _period(point, last=point) for point in reversed(hashless)
+            _period(source_observation, last=source_observation)
+            for source_observation in reversed(hashless)
         )
         assert pages == [
             replace(every_source, source_namings=every_source.source_namings[start:end])
             for start, end in ((0, 3), (3, 6), (6, 7), (7, 7))
         ]
 
-    def test_a_history_reads_names_whenever_read_and_periods_over_the_window_s_points_alone(
+    def test_a_history_reads_names_whenever_read_and_periods_over_the_window_s_observations_alone(
         self,
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file, filename = _observed_file(randomness, observation_writer=observation_writer)
@@ -972,15 +1020,17 @@ class SourceReaderContract(ABC):
         name, earlier_name, later_name = (draw_text(randomness) for _ in range(3))
         before_at, since, inside_at, until, after_at = draw_instants(randomness, count=5)
         named, hashless = (
-            _point(randomness, file=file, source=each, observed_at=inside_at, source_name=name)
+            _source_observation(
+                randomness, file=file, source=each, observed_at=inside_at, source_name=name
+            )
             for each in (source, None)
         )
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
                 replace(named, observed_at=before_at),
                 replace(hashless, observed_at=before_at),
                 *(
-                    _point(
+                    _source_observation(
                         randomness,
                         file=other_file,
                         source=each,
@@ -991,7 +1041,7 @@ class SourceReaderContract(ABC):
                 ),
                 named,
                 hashless,
-                _point(
+                _source_observation(
                     randomness,
                     file=other_file,
                     source=source,
@@ -1030,16 +1080,16 @@ class SourceReaderContract(ABC):
         *,
         randomness: Random,
         observation_writer: ObservationWriter,
-        source_point_writer: SourcePointWriter,
+        source_observation_writer: SourceObservationWriter,
         reader: SourceReader,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         source = draw_source_key(randomness)
         name, hashless_name = draw_text(randomness), draw_text(randomness)
         observed_at, since, until = draw_instants(randomness, count=3)
-        source_point_writer.record_points(
+        source_observation_writer.record_source_observations(
             [
-                _point(
+                _source_observation(
                     randomness,
                     file=file,
                     source=each,
@@ -1049,7 +1099,8 @@ class SourceReaderContract(ABC):
                 for each, each_name in ((source, name), (None, hashless_name))
             ]
         )
-        # Every point before the window: a source or a name recorded has a history all the same.
+        # Every observation before the window: a source or a name recorded has a history all the
+        # same.
         window = _window(since, until=until)
         naming = SourceNaming(
             source=source, source_name=name, latest_seen_at=observed_at, file_count=1

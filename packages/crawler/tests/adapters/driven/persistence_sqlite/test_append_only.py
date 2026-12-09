@@ -22,7 +22,7 @@ from tests.support.catalog_rows import (
     insert_file,
     insert_observation,
     insert_source,
-    insert_source_point,
+    insert_source_observation,
     insert_source_variant,
 )
 
@@ -48,7 +48,7 @@ def seeded_catalog(tmp_path: Path) -> Iterator[sqlite3.Connection]:
         insert_observation(connection, native_id=_HASH, filename="f")
         insert_decision(connection, native_id=_HASH, target_id="062A", tier="download")
         insert_source(connection, user_hash=_HASH)
-        insert_source_point(
+        insert_source_observation(
             connection,
             variant_id=insert_source_variant(connection, native_id=_HASH, user_hash=_HASH),
             observed_at_micros=1,
@@ -88,7 +88,7 @@ def test_a_negative_session_received_bytes_is_refused_by_the_database(
         seeded_catalog, native_id=_HASH, user_hash=_HASH, node_id="n2"
     )
     with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
-        insert_source_point(
+        insert_source_observation(
             seeded_catalog, variant_id=variant_id, observed_at_micros=1, session_received_bytes=-1
         )
 

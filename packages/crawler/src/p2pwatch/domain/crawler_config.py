@@ -79,8 +79,9 @@ class WebuiConfig:
     surface and p2pwatch cannot know how its own is reached, so this is a plain configurable
     base: the default is the no-proxy case, and an operator behind a reverse proxy overrides it.
 
-    ``source_period_gap`` is the longest gap within a displayed source period (source points
-    spec, D6): a reading option, so a crawl-only node viewing a merged catalog has one too.
+    ``source_period_gap`` is the longest gap within a displayed source period
+    (2026-10-13-append-only-source-points.md, D6): a reading option, so a crawl-only node viewing
+    a merged catalog has one too.
     """
 
     amule_url: str

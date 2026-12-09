@@ -96,7 +96,7 @@ relevé du début du suivant, que le relevé ait abouti ou non : un relevé qui 
 par exemple, est retenté un intervalle entier après son début, et un relevé plus long que
 l'intervalle est suivi du suivant dès sa fin.
 
-Chaque relevé ajoute au catalogue un point par source : à 5 minutes, de l'ordre de 0,13 Go par an
+Chaque relevé ajoute au catalogue une observation par source : à 5 minutes, de l'ordre de 0,13 Go par an
 pour une cinquantaine de sources (estimation du 2026-10-13). Plus court, l'historique est plus fin
 et les alertes `first_useful` et `reappeared` partent plus tôt, mais le catalogue grossit d'autant
 et le crawler interroge amuleapi plus souvent. Plus long, une source restée moins longtemps que
@@ -110,16 +110,16 @@ après l'avoir changée.
 ## L'écart qui coupe une période de source
 
 `webui.source_period_gap_seconds` (`990` par défaut) règle l'affichage de l'historique des sources
-dans le catalogue web : deux points d'une même source plus éloignés que ce nombre de secondes ouvrent
+dans le catalogue web : deux observations d'une même source plus éloignées que ce nombre de secondes ouvrent
 une nouvelle période. 990, c'est 3 x (300 + 30), trois intervalles entre relevés aux réglages par
 défaut, chacun avec une marge égale à `download.poll_interval_seconds`, pour qu'une lecture manquée
 ne coupe pas une période. Si vous changez
 `download.sources_interval_seconds` ou `download.poll_interval_seconds`, gardez-le à
 3 x (`sources_interval_seconds` + `poll_interval_seconds`).
 
-Il ne change que l'affichage : le catalogue garde ses points, et rien n'est réécrit. Un catalogue
-fusionné est coupé par l'écart du nœud qui l'affiche : les points d'un nœud qui relève plus rarement
-y apparaissent en périodes d'un seul point, et augmenter l'écart les réunit. La clé vaut aussi sur un
+Il ne change que l'affichage : le catalogue garde ses observations, et rien n'est réécrit. Un catalogue
+fusionné est coupé par l'écart du nœud qui l'affiche : les observations d'un nœud qui relève plus rarement
+y apparaissent en périodes d'une seule observation, et augmenter l'écart les réunit. La clé vaut aussi sur un
 nœud qui ne télécharge pas, puisqu'il peut afficher un catalogue fusionné.
 
 Une valeur nulle, négative, infinie, `.nan` ou supérieure à un jour (`86400`) est refusée au

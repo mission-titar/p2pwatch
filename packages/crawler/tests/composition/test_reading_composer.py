@@ -35,7 +35,7 @@ from tests.support.catalog_rows import (
     insert_file,
     insert_observation,
     insert_source,
-    insert_source_point,
+    insert_source_observation,
     insert_source_variant,
 )
 from tests.support.composition.crawl_composer import loaded_config
@@ -203,7 +203,7 @@ async def test_the_sources_page_lists_the_sources_of_catalog_db(
     variant_id = insert_source_variant(
         catalog, native_id=_HASH, user_hash="b" * 32, name="AnimuseeFMR"
     )
-    insert_source_point(catalog, variant_id=variant_id, observed_at_micros=1)
+    insert_source_observation(catalog, variant_id=variant_id, observed_at_micros=1)
 
     sources = await _get(app, path="/sources")
 

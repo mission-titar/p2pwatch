@@ -72,20 +72,21 @@ _USEFULNESS_BY_ROLE = {
     SourceRole.UNDETERMINED: SourceUsefulness.UNKNOWN,
 }
 
-# Not SENDING after a useful point: a source no longer downloading is not sending (D3).
+# Not SENDING after a useful observation: a source no longer downloading is not sending (D3).
 _CARRIED = {
     SourceUsefulness.USEFUL: SourceRole.QUEUED,
     SourceUsefulness.NOT_USEFUL: SourceRole.NOTHING_NEW,
     SourceUsefulness.UNKNOWN: SourceRole.UNDETERMINED,
 }
 
-# One missed read stays within three times between reads; a cycle takes under half of one (source
-# points spec, D4).
+# One missed read stays within three times between reads; a cycle takes under half of one
+# (2026-10-13-append-only-source-points.md, D4).
 _TOLERATED_READS = 3
 
 
 def carried_role_max_age(time_between_reads: timedelta) -> timedelta:
-    """The longest gap over which a role is carried (source points spec, D4)."""
+    """The longest gap over which a role is carried (2026-10-13-append-only-source-points.md,
+    D4)."""
     return _TOLERATED_READS * time_between_reads
 
 
@@ -123,7 +124,7 @@ _CONTACT_POINTS = {Network.ED2K: (_is_ed2k_server, "an IPv4 address and a port")
 @dataclass(kw_only=True, frozen=True)
 class SourceReading:
     """One source of one download at one read. ``role`` is ``None`` in a passing state, whose
-    role ``carried_role`` carries from the source's latest point (D3)."""
+    role ``carried_role`` carries from the source's latest observation (D3)."""
 
     source: SourceKey | None
     source_name: str | None
@@ -143,8 +144,8 @@ class SourceReading:
 
 
 @dataclass(kw_only=True, frozen=True)
-class LatestPoint:
-    """A source's latest point under one of its variants: its role, its instant, its session's
+class LatestSourceObservation:
+    """A source's latest observation under one of its variants: its role, its instant, its session's
     received bytes."""
 
     role: SourceRole
@@ -152,16 +153,16 @@ class LatestPoint:
     session_received_bytes: int
 
 
-def carried_role(latest: LatestPoint | None, *, reading: SourceReading) -> SourceRole:
-    """The role of ``reading``, in a passing state, from its source's latest point: none once aMule
-    recreated the client, which restarts its session's received bytes."""
+def carried_role(latest: LatestSourceObservation | None, *, reading: SourceReading) -> SourceRole:
+    """The role of ``reading``, in a passing state, from its source's latest observation: none
+    once aMule recreated the client, which restarts its session's received bytes."""
     if latest is None or latest.session_received_bytes > reading.session_received_bytes:
         return SourceRole.UNDETERMINED
     return _CARRIED[latest.role.usefulness]
 
 
 @dataclass(kw_only=True, frozen=True)
-class SourcePoint:
+class SourceObservation:
     """One reading of one of our downloads' sources, with its role, a carried one included, by the
     node ``node_id``."""
 
@@ -173,17 +174,26 @@ class SourcePoint:
 
 
 @dataclass(kw_only=True, frozen=True)
-class EarlierPoints:
-    """D5's two answers: a useful point exists, and when the latest useful or not-useful one was."""
+class EarlierSourceObservations:
+    """D5's two answers: a useful observation exists, and when the latest useful or not-useful one
+    was."""
 
-    has_useful_point: bool
+    has_useful_source_observation: bool
     latest_known_at: datetime | None
 
     @classmethod
-    def of(cls, points: Sequence[LatestPoint]) -> "EarlierPoints":
-        """The two answers from the latest point of each of a source's variants."""
-        known = [p.observed_at for p in points if p.role.usefulness is not SourceUsefulness.UNKNOWN]
+    def of(
+        cls, source_observations: Sequence[LatestSourceObservation]
+    ) -> "EarlierSourceObservations":
+        """The two answers from the latest observation of each of a source's variants."""
+        known = [
+            p.observed_at
+            for p in source_observations
+            if p.role.usefulness is not SourceUsefulness.UNKNOWN
+        ]
         return cls(
-            has_useful_point=any(p.role.usefulness is SourceUsefulness.USEFUL for p in points),
+            has_useful_source_observation=any(
+                p.role.usefulness is SourceUsefulness.USEFUL for p in source_observations
+            ),
             latest_known_at=max(known, default=None),
         )

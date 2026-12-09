@@ -1,5 +1,5 @@
-"""The draws of our downloads' source points, for the contracts that seed through
-``SourcePointWriter``."""
+"""The draws of our downloads' source observations, for the contracts that seed through
+``SourceObservationWriter``."""
 
 from dataclasses import replace
 from datetime import datetime
@@ -8,7 +8,13 @@ from random import Random
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.json_object_text import JsonObjectText
-from p2pwatch.domain.source import ContactPoint, SourceKey, SourcePoint, SourceReading, SourceRole
+from p2pwatch.domain.source import (
+    ContactPoint,
+    SourceKey,
+    SourceObservation,
+    SourceReading,
+    SourceRole,
+)
 from tests.support.draws import draw_quantity, draw_text
 
 
@@ -43,7 +49,7 @@ def _draw_contact_point(randomness: Random) -> ContactPoint:
     return ContactPoint(network=Network.ED2K, server=f"{octets}:{randomness.randrange(1, 65536)}")
 
 
-def draw_source_point(
+def draw_source_observation(
     randomness: Random,
     *,
     file: FileKey,
@@ -52,10 +58,10 @@ def draw_source_point(
     observed_at: datetime,
     node_id: NodeId | None = None,
     source_name: str | None = None,
-) -> SourcePoint:
-    """A point of ``source`` on ``file`` with ``role``, which its reading holds, by ``node_id``
-    drawn unless given, of a reading ``draw_source_reading`` draws."""
-    return SourcePoint(
+) -> SourceObservation:
+    """An observation of ``source`` on ``file`` with ``role``, which its reading holds, by
+    ``node_id`` drawn unless given, of a reading ``draw_source_reading`` draws."""
+    return SourceObservation(
         file=file,
         reading=draw_source_reading(randomness, source=source, role=role, source_name=source_name),
         role=role,
@@ -64,19 +70,19 @@ def draw_source_point(
     )
 
 
-def draw_point_read_again(
+def draw_source_observation_read_again(
     randomness: Random,
     *,
-    point: SourcePoint,
+    source_observation: SourceObservation,
     observed_at: datetime,
     session_received_bytes: int | None = None,
-) -> SourcePoint:
-    """``point``'s variant read again at ``observed_at``, its session's received bytes drawn
-    unless given."""
+) -> SourceObservation:
+    """``source_observation``'s variant read again at ``observed_at``, its session's received
+    bytes drawn unless given."""
     reading = replace(
-        point.reading,
+        source_observation.reading,
         session_received_bytes=draw_quantity(randomness)
         if session_received_bytes is None
         else session_received_bytes,
     )
-    return replace(point, reading=reading, observed_at=observed_at)
+    return replace(source_observation, reading=reading, observed_at=observed_at)
