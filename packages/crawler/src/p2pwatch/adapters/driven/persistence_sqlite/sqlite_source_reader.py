@@ -23,7 +23,7 @@ from p2pwatch.domain.identifiers import NodeId, SourceId
 from p2pwatch.domain.known_source import KnownSource
 from p2pwatch.domain.sharing_period import PeriodWindow, SharingPeriod
 from p2pwatch.domain.source import SourceKey, SourceRole
-from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceNaming
+from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceUnderName
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -222,12 +222,12 @@ def _period_rows(
     return connection.execute(_SQL_PERIODS + where + _SQL_PERIODS_END, params).fetchall()
 
 
-def _source_namings(
+def _source_under_names(
     connection: sqlite3.Connection, *, where: str, key: bytes | str, limit: int, offset: int
-) -> tuple[SourceNaming, ...]:
+) -> tuple[SourceUnderName, ...]:
     params = {"key": key, "limit": limit, "offset": offset}
     return tuple(
-        map(_source_naming, connection.execute(_SQL_PAIRS + where + _SQL_PAIRS_END, params))
+        map(_source_under_name, connection.execute(_SQL_PAIRS + where + _SQL_PAIRS_END, params))
     )
 
 
@@ -237,8 +237,8 @@ def _source_key(row: NamedRow) -> SourceKey:
 
 
 @wrap_stored_value_errors()
-def _source_naming(row: NamedRow) -> SourceNaming:
-    return SourceNaming(
+def _source_under_name(row: NamedRow) -> SourceUnderName:
+    return SourceUnderName(
         source=_source_key(row),
         source_name=row["name"],
         latest_seen_at=micros_to_instant(row["latest_seen_at_micros"]),
@@ -313,7 +313,7 @@ class SqliteSourceReader(SourceReader):
         best_filename_by_file = _best_filename_by_file(connection, sharing_periods=sharing_periods)
         return SourceHistory(
             source=_source_key(row),
-            source_namings=_source_namings(
+            source_under_names=_source_under_names(
                 connection, where=_WHERE_SOURCE_NAMED, key=source_id, limit=limit, offset=offset
             ),
             sharing_periods=tuple(
@@ -340,7 +340,7 @@ class SqliteSourceReader(SourceReader):
         best_filename_by_file = _best_filename_by_file(connection, sharing_periods=sharing_periods)
         return SourceNameHistory(
             source_name=source_name,
-            source_namings=_source_namings(
+            sources_under_name=_source_under_names(
                 connection, where=_WHERE_NAME, key=source_name, limit=limit, offset=offset
             ),
             sharing_periods=tuple(

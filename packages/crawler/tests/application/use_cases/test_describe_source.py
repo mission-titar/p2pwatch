@@ -12,7 +12,7 @@ from p2pwatch.domain.identifiers import NodeId, SourceId
 from p2pwatch.domain.interval import Interval
 from p2pwatch.domain.sharing_period import PeriodWindow, SharingPeriod
 from p2pwatch.domain.source import SourceKey, SourceRole
-from p2pwatch.domain.source_history import SourceHistory, SourceNaming
+from p2pwatch.domain.source_history import SourceHistory, SourceUnderName
 from tests.fakes.adapters.driven.fake_source_reader import FakeSourceReader
 from tests.fakes.adapters.driven.fake_time import FakeTime
 
@@ -20,13 +20,15 @@ _NOW = datetime(2026, 10, 14, 20, 0, 0, 654321, tzinfo=UTC)
 _SECOND_NOW = _NOW.replace(microsecond=0)
 _GAP = timedelta(seconds=90)
 _SOURCE = SourceKey(network=Network.ED2K, native_id="1f2e" * 8)
-_NAMING = SourceNaming(source=_SOURCE, source_name="AnimuseeFMR", latest_seen_at=_NOW, file_count=1)
+_SOURCE_UNDER_NAME = SourceUnderName(
+    source=_SOURCE, source_name="AnimuseeFMR", latest_seen_at=_NOW, file_count=1
+)
 
 
-def _history(naming_count: int = 1) -> SourceHistory:
+def _history(source_under_name_count: int = 1) -> SourceHistory:
     return SourceHistory(
         source=_SOURCE,
-        source_namings=(_NAMING,) * naming_count,
+        source_under_names=(_SOURCE_UNDER_NAME,) * source_under_name_count,
         sharing_periods=(),
         best_filename_by_file={},
     )
@@ -135,7 +137,7 @@ def test_every_period_read_is_described_on_every_page() -> None:
     )
     history = SourceHistory(
         source=_SOURCE,
-        source_namings=(_NAMING,),
+        source_under_names=(_SOURCE_UNDER_NAME,),
         sharing_periods=(period,) * (PAGE_SIZE + 1),
         best_filename_by_file={},
     )

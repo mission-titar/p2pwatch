@@ -16,7 +16,7 @@ from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.known_source import KnownSource
 from p2pwatch.domain.sharing_period import PeriodWindow, SharingPeriod
 from p2pwatch.domain.source import SourceKey, SourceObservation, SourceRole
-from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceNaming
+from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceUnderName
 from p2pwatch.domain.store_error import StoreError
 from tests.support.domain.observation import (
     draw_file,
@@ -774,14 +774,14 @@ class SourceReaderContract(ABC):
         assert _source_history(reader, source=source, window=_window(since, until=until)) == (
             SourceHistory(
                 source=source,
-                source_namings=(
-                    SourceNaming(
+                source_under_names=(
+                    SourceUnderName(
                         source=source,
                         source_name=other_name,
                         latest_seen_at=renamed_at,
                         file_count=1,
                     ),
-                    SourceNaming(
+                    SourceUnderName(
                         source=source, source_name=name, latest_seen_at=sending_at, file_count=1
                     ),
                 ),
@@ -825,7 +825,9 @@ class SourceReaderContract(ABC):
         )
         source_history = _source_history(reader, source=source, window=_window(since, until=until))
         assert source_history is not None
-        assert [naming.source_name for naming in source_history.source_namings] == listed
+        assert [
+            source_under_name.source_name for source_under_name in source_history.source_under_names
+        ] == listed
 
     def test_a_page_of_a_source_history_reads_at_most_its_limit_of_names_and_every_period(
         self,
@@ -849,13 +851,13 @@ class SourceReaderContract(ABC):
             for limit, offset in ((_EVERY_SOURCE, 0), (3, 0), (3, 3), (3, 6), (3, 7))
         )
         assert every_name is not None
-        assert len(every_name.source_namings) == 7
+        assert len(every_name.source_under_names) == 7
         assert every_name.sharing_periods == tuple(
             _period(source_observation, last=source_observation)
             for source_observation in reversed(source_observations)
         )
         assert pages == [
-            replace(every_name, source_namings=every_name.source_namings[start:end])
+            replace(every_name, source_under_names=every_name.source_under_names[start:end])
             for start, end in ((0, 3), (3, 6), (6, 7), (7, 7))
         ]
 
@@ -906,11 +908,11 @@ class SourceReaderContract(ABC):
         assert _name_history(reader, source_name=name, window=_window(since, until=until)) == (
             SourceNameHistory(
                 source_name=name,
-                source_namings=(
-                    SourceNaming(
+                sources_under_name=(
+                    SourceUnderName(
                         source=source, source_name=name, latest_seen_at=named_at, file_count=1
                     ),
-                    SourceNaming(
+                    SourceUnderName(
                         source=other_source,
                         source_name=name,
                         latest_seen_at=other_at,
@@ -956,7 +958,9 @@ class SourceReaderContract(ABC):
         )
         name_history = _name_history(reader, source_name=name, window=_window(since, until=until))
         assert name_history is not None
-        assert [naming.source for naming in name_history.source_namings] == listed
+        assert [
+            source_under_name.source for source_under_name in name_history.sources_under_name
+        ] == listed
 
     def test_a_page_of_a_name_history_reads_at_most_its_limit_of_sources_and_every_period(
         self,
@@ -996,13 +1000,13 @@ class SourceReaderContract(ABC):
             for limit, offset in ((_EVERY_SOURCE, 0), (3, 0), (3, 3), (3, 6), (3, 7))
         )
         assert every_source is not None
-        assert len(every_source.source_namings) == 7
+        assert len(every_source.sources_under_name) == 7
         assert every_source.sharing_periods == tuple(
             _period(source_observation, last=source_observation)
             for source_observation in reversed(hashless)
         )
         assert pages == [
-            replace(every_source, source_namings=every_source.source_namings[start:end])
+            replace(every_source, sources_under_name=every_source.sources_under_name[start:end])
             for start, end in ((0, 3), (3, 6), (6, 7), (7, 7))
         ]
 
@@ -1054,8 +1058,10 @@ class SourceReaderContract(ABC):
         window = _window(since, until=until)
         assert _source_history(reader, source=source, window=window) == SourceHistory(
             source=source,
-            source_namings=tuple(
-                SourceNaming(source=source, source_name=each_name, latest_seen_at=at, file_count=1)
+            source_under_names=tuple(
+                SourceUnderName(
+                    source=source, source_name=each_name, latest_seen_at=at, file_count=1
+                )
                 for each_name, at in (
                     (later_name, after_at),
                     (name, inside_at),
@@ -1067,8 +1073,8 @@ class SourceReaderContract(ABC):
         )
         assert _name_history(reader, source_name=name, window=window) == SourceNameHistory(
             source_name=name,
-            source_namings=tuple(
-                SourceNaming(source=each, source_name=name, latest_seen_at=at, file_count=1)
+            sources_under_name=tuple(
+                SourceUnderName(source=each, source_name=name, latest_seen_at=at, file_count=1)
                 for each, at in ((source, inside_at), (other_source, before_at))
             ),
             sharing_periods=(_period(hashless, last=hashless),),
@@ -1102,21 +1108,24 @@ class SourceReaderContract(ABC):
         # Every observation before the window: a source or a name recorded has a history all the
         # same.
         window = _window(since, until=until)
-        naming = SourceNaming(
+        source_under_name = SourceUnderName(
             source=source, source_name=name, latest_seen_at=observed_at, file_count=1
         )
         assert _source_history(reader, source=source, window=window) == SourceHistory(
-            source=source, source_namings=(naming,), sharing_periods=(), best_filename_by_file={}
+            source=source,
+            source_under_names=(source_under_name,),
+            sharing_periods=(),
+            best_filename_by_file={},
         )
         assert _name_history(reader, source_name=name, window=window) == SourceNameHistory(
             source_name=name,
-            source_namings=(naming,),
+            sources_under_name=(source_under_name,),
             sharing_periods=(),
             best_filename_by_file={},
         )
         assert _name_history(reader, source_name=hashless_name, window=window) == SourceNameHistory(
             source_name=hashless_name,
-            source_namings=(),
+            sources_under_name=(),
             sharing_periods=(),
             best_filename_by_file={},
         )
