@@ -280,7 +280,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.WorkBugsAlert(work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID),
+        ev.JobBugsAlert(job_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
             message="search 'keroro' amuled ed2k: a bug at each of its last 3 turns",
@@ -288,9 +288,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
     ),
     (
-        ev.WorkBugsAlertEnded(
-            work_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID
-        ),
+        ev.JobBugsAlertEnded(job_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID),
         _relayed(
             Severity.INFO, message="search 'keroro' amuled ed2k: 3 turns in a row without a bug"
         ),

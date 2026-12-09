@@ -803,7 +803,8 @@ async def test_nothing_is_awaited_between_a_decision_s_write_and_its_notificatio
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    # The next evaluation sees no change, so a turn cut between the two would lose it for good.
+    # The next evaluation sees no change, so an iteration cut between the two would lose it for
+    # good.
     dispatch = FakeEventDispatch()
     dispatch.watch_for_a_suspension()
 

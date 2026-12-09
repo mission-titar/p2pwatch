@@ -1,6 +1,6 @@
-"""The notifier's works as the crawl's composer builds them: one per service, one send's timeout and
+"""The notifier's jobs as the crawl's composer builds them: one per service, one send's timeout and
 the margin their time limit; a service that never answers holds none of another's sends, and one
-meeting a bug at every send alerts on its own work alone. Its lifecycle runs them on the
+meeting a bug at every send alerts on its own job alone. Its lifecycle runs them on the
 virtual-time loop, from the node's own events to its last sends."""
 
 import sqlite3
@@ -14,7 +14,7 @@ import pytest
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.composition.crawl_composer import CrawlComposer
-from p2pwatch.domain.observability.events import WorkBugsAlert
+from p2pwatch.domain.observability.events import JobBugsAlert
 from p2pwatch.domain.observability.notification import RelayedLogLine, TierRise
 from p2pwatch.domain.observability.notification_service import Audience
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
@@ -112,7 +112,7 @@ def _status_unreachable(api: FakeAmuleApi) -> None:
     api.overrides[("GET", "/api/v1/status")] = _unreachable
 
 
-def test_each_service_s_sending_is_a_work_of_its_own_one_send_s_timeout_and_the_margin(
+def test_each_service_s_sending_is_a_job_of_its_own_one_send_s_timeout_and_the_margin(
     *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
     notifier = FakeNotifier()
@@ -125,9 +125,9 @@ def test_each_service_s_sending_is_a_work_of_its_own_one_send_s_timeout_and_the_
     )
 
     sending = [
-        (str(supervised.work), supervised.time_limit)
-        for supervised in node.composer.works
-        if str(supervised.work).startswith("notification sending ")
+        (str(supervised.job), supervised.time_limit)
+        for supervised in node.composer.jobs
+        if str(supervised.job).startswith("notification sending ")
     ]
     assert sending == [
         (f"notification sending {service}", timedelta(minutes=5, seconds=5))
@@ -168,7 +168,7 @@ def test_a_service_never_answering_holds_none_of_another_service_s_sends(
     ]
 
 
-def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_work_alone(
+def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_job_alone(
     *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
     # amuled unreachable: the operations hear of the start, then of each alert; the community never.
@@ -188,8 +188,8 @@ def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_work_alone(
     bugs = [
         open_alert.alert.when_failing
         for open_alert in node.open_alerts.read_open_alerts()
-        if isinstance(open_alert.alert.when_failing, WorkBugsAlert)
+        if isinstance(open_alert.alert.when_failing, JobBugsAlert)
     ]
     assert bugs == [
-        WorkBugsAlert(work_name="notification sending fake operations", in_a_row=3, node_id=NODE_ID)
+        JobBugsAlert(job_name="notification sending fake operations", in_a_row=3, node_id=NODE_ID)
     ]

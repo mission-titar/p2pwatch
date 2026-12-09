@@ -1,9 +1,9 @@
 """Source tracking: every ``sources_interval``, reads the sources of each of our downloads the
 client lists, records them as observations and alerts on the useful ones.
 
-Errors: an unavailable client ends the turn, a ``StoreError`` reading the tracked downloads leaves
-it for the supervisor to log, one writing a download's observations skips that download; the next
-turn tries again.
+Errors: an unavailable client ends the iteration, a ``StoreError`` reading the tracked downloads
+leaves it for the supervisor to log, one writing a download's observations skips that download;
+the next iteration tries again.
 """
 
 from dataclasses import dataclass, field
@@ -18,8 +18,8 @@ from p2pwatch.application.ports.driven.source_observation_writer import SourceOb
 from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDownloadReader
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
+from p2pwatch.application.steps.job import Job
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
-from p2pwatch.application.steps.work import Work
 from p2pwatch.domain.client_errors import ClientUnreachableError, ReadRejectedError
 from p2pwatch.domain.download.status import DownloadStatus
 from p2pwatch.domain.file_key import FileKey
@@ -53,9 +53,9 @@ class _AlertRound:
     alerts_allowed: bool | None = None
 
 
-class SourceWatcher(Work):
+class SourceWatcher(Job):
     """Reads the sources of our downloads every ``sources_interval``, such as every 5 minutes,
-    from the start of one turn to the start of the next, a failed turn included."""
+    from the start of one iteration to the start of the next, a failed iteration included."""
 
     def __init__(
         self,
@@ -91,24 +91,26 @@ class SourceWatcher(Work):
         self._dispatch = dispatch
         self._node_id = node_id
         self._logger = logger
-        self._latest_turn_started_at: MonotonicInstant | None = None
+        self._latest_iteration_started_at: MonotonicInstant | None = None
 
     def __str__(self) -> str:
         return f"source tracking {self._client_name}"
 
-    async def wait_for_next_turn(self) -> None:
-        """Waits until ``sources_interval`` has passed since the latest turn started; the first
-        turn waits nothing."""
-        if self._latest_turn_started_at is None:
+    async def wait_for_next_iteration(self) -> None:
+        """Waits until ``sources_interval`` has passed since the latest iteration started; the first
+        iteration waits nothing."""
+        if self._latest_iteration_started_at is None:
             return
-        left = self._sources_interval - (self._monotonic_clock.now() - self._latest_turn_started_at)
+        left = self._sources_interval - (
+            self._monotonic_clock.now() - self._latest_iteration_started_at
+        )
         if left > timedelta(0):
             await self._monotonic_clock.sleep(left)
 
     async def run_once(self) -> None:
         """Lists the client's downloads, then records and alerts on the sources of ours."""
-        # Stamped before the read, so a turn whose read fails still waits a full interval.
-        self._latest_turn_started_at = self._monotonic_clock.now()
+        # Stamped before the read, so an iteration whose read fails still waits a full interval.
+        self._latest_iteration_started_at = self._monotonic_clock.now()
         try:
             await self._record_sources(await self._download_client.downloads())
         except _UNAVAILABLE as error:

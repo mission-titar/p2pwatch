@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import Protocol
 
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
-from p2pwatch.application.steps.work import Work
+from p2pwatch.application.steps.job import Job
 
 _WATCH_PERIOD = timedelta(minutes=1)
 
@@ -24,7 +24,7 @@ class WebuiThreadEndedError(Exception):
     serves until the shutdown."""
 
 
-class WebuiThreadWatch(Work):
+class WebuiThreadWatch(Job):
     """Looks every minute whether the webui's thread still runs, from a minute after the start; one
     ended is relaunched, then a bug, so a thread ending at each relaunch opens the watch's alert."""
 
@@ -42,7 +42,7 @@ class WebuiThreadWatch(Work):
     def __str__(self) -> str:
         return "webui thread watch"
 
-    async def wait_for_next_turn(self) -> None:
+    async def wait_for_next_iteration(self) -> None:
         await self._monotonic_clock.sleep(_WATCH_PERIOD)
 
     async def run_once(self) -> None:

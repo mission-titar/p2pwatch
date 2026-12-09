@@ -100,9 +100,9 @@ class CrawlerComposition(CrawlerRunner):
                     webui=webui,
                     node_id=node_id,
                 )
-                for supervised in crawl.works:
+                for supervised in crawl.jobs:
                     seconds = supervised.time_limit.total_seconds()
-                    _logger.debug("%s: time limit %g s", supervised.work, seconds)
+                    _logger.debug("%s: time limit %g s", supervised.job, seconds)
                 await crawl.lifecycle.run()
                 _print_progress("Workers stopped.")
                 _print_progress("amuled session closing…")

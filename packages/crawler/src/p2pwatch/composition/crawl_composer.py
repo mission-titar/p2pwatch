@@ -1,4 +1,4 @@
-"""``CrawlComposer``: what lives while the crawl's databases, client and webui are open, its works
+"""``CrawlComposer``: what lives while the crawl's databases, client and webui are open, its jobs
 included, each piece built once, at its first read."""
 
 import sqlite3
@@ -47,6 +47,7 @@ from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.function_progress import FunctionProgress
+from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.notification_outbox import NotificationOutbox
@@ -65,13 +66,12 @@ from p2pwatch.application.steps.webui_thread_watch import (
     WebuiThreadAlive,
     WebuiThreadWatch,
 )
-from p2pwatch.application.steps.work import SupervisedWork
+from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN, AmuleJobTimeLimits
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
 from p2pwatch.composition.served_webui import (
     WEBUI_JOIN_TIMEOUT_SECONDS,
     WEBUI_START_TIMEOUT_SECONDS,
 )
-from p2pwatch.composition.work_time_limits import TIME_LIMIT_MARGIN, AmuleWorkTimeLimits
 from p2pwatch.domain.crawler_config import DownloadConfig, LoadedConfig
 from p2pwatch.domain.download.disk_space import download_disk_dependency
 from p2pwatch.domain.health.external_dependency import ExternalDependency
@@ -93,7 +93,7 @@ class LoggerFactory(Protocol):
 
 class CrawlComposer:
     """Builds the crawl on its two databases' connections, its entered client and its webui, from
-    the process's pieces: its works, their supervisor and its lifecycle."""
+    the process's pieces: its jobs, their supervisor and its lifecycle."""
 
     def __init__(
         self,
@@ -217,7 +217,7 @@ class CrawlComposer:
 
     @LockedCachedProperty
     def service_dependencies(self) -> Mapping[NotificationService, ExternalDependency]:
-        """The dependency of each service the works' notifier sends to, such as a Discord
+        """The dependency of each service the jobs' notifier sends to, such as a Discord
         webhook."""
         return notification_service_dependencies(self._notifier.services(), node_id=self._node_id)
 
@@ -240,18 +240,18 @@ class CrawlComposer:
         return FunctionProgress(monotonic_clock=self._monotonic_clock)
 
     @LockedCachedProperty
-    def time_limits(self) -> AmuleWorkTimeLimits:
-        """The time limits of the works over the client, on the bound of its requests."""
-        return AmuleWorkTimeLimits(
+    def time_limits(self) -> AmuleJobTimeLimits:
+        """The time limits of the jobs over the client, on the bound of its requests."""
+        return AmuleJobTimeLimits(
             request_bound=self._amule_client.request_bound,
             search_budget=timedelta(seconds=SEARCH_BUDGET_SECONDS),
             keywords=self._keywords,
         )
 
     @LockedCachedProperty
-    def works(self) -> tuple[SupervisedWork, ...]:
+    def jobs(self) -> tuple[SupervisedJob, ...]:
         """The webui's thread watch, the status reading, the tracking on a node that downloads, the
-        searches, the stall watch, then one notifier's work per service: the supervisor's order."""
+        searches, the stall watch, then one notifier's job per service: the supervisor's order."""
         download = self._crawler_config.download
         return (
             self._webui_thread_watch(),
@@ -259,13 +259,13 @@ class CrawlComposer:
             *(() if download is None else self._tracking(download)),
             *self._searches(),
             self._stall_watch(),
-            *self._notifier_works(),
+            *self._notifier_jobs(),
         )
 
     @LockedCachedProperty
     def supervisor(self) -> Supervisor:
         return Supervisor(
-            works=self.works,
+            jobs=self.jobs,
             run_state_reader=self._run_state_reader,
             monotonic_clock=self._monotonic_clock,
             node_health=self.node_health,
@@ -302,9 +302,9 @@ class CrawlComposer:
     def _keywords(self) -> Sequence[Keyword]:
         return [Keyword(keyword) for keyword in self._crawler_config.search.keywords]
 
-    def _webui_thread_watch(self) -> SupervisedWork:
-        return SupervisedWork(
-            work=WebuiThreadWatch(
+    def _webui_thread_watch(self) -> SupervisedJob:
+        return SupervisedJob(
+            job=WebuiThreadWatch(
                 thread_alive=self._webui_thread_alive,
                 relaunch=self._relaunch_webui,
                 monotonic_clock=self._monotonic_clock,
@@ -314,10 +314,10 @@ class CrawlComposer:
             + TIME_LIMIT_MARGIN,
         )
 
-    def _status_reading(self) -> SupervisedWork:
+    def _status_reading(self) -> SupervisedJob:
         status_interval = self._crawler_config.health.client_status_interval
-        return SupervisedWork(
-            work=StatusWatcher(
+        return SupervisedJob(
+            job=StatusWatcher(
                 client_name=self._client_name,
                 client=self._amule_client,
                 wall_clock=self._wall_clock,
@@ -334,7 +334,7 @@ class CrawlComposer:
             time_limit=self.time_limits.of_status_reading(),
         )
 
-    def _tracking(self, download: DownloadConfig) -> list[SupervisedWork]:
+    def _tracking(self, download: DownloadConfig) -> list[SupervisedJob]:
         """The download and source tracking, sharing the catalog's stores and local.db's: one
         writer, on the event loop."""
         labeler = DownloadLabeler(
@@ -355,8 +355,8 @@ class CrawlComposer:
             logger=self._logger_factory(DownloadTracker.__module__),
         )
         return [
-            SupervisedWork(
-                work=DownloadCycle(
+            SupervisedJob(
+                job=DownloadCycle(
                     client_name=self._client_name,
                     download_client=self._amule_client,
                     download_tracker=tracker,
@@ -397,8 +397,8 @@ class CrawlComposer:
                 ),
                 time_limit=self.time_limits.of_tracking(),
             ),
-            SupervisedWork(
-                work=SourceWatcher(
+            SupervisedJob(
+                job=SourceWatcher(
                     client_name=self._client_name,
                     download_client=self._amule_client,
                     source_client=self._amule_client,
@@ -419,7 +419,7 @@ class CrawlComposer:
             ),
         ]
 
-    def _searches(self) -> list[SupervisedWork]:
+    def _searches(self) -> list[SupervisedJob]:
         """Each keyword on each channel, every search through one worker and one backoff saver."""
         search_worker = SearchWorker(
             client_name=self._client_name,
@@ -442,8 +442,8 @@ class CrawlComposer:
             logger=self._logger_factory(BackoffSaver.__module__),
         )
         return [
-            SupervisedWork(
-                work=KeywordSearch(
+            SupervisedJob(
+                job=KeywordSearch(
                     keyword=keyword,
                     channel=channel,
                     search_worker=search_worker,
@@ -459,7 +459,7 @@ class CrawlComposer:
             for keyword in self._keywords
         ]
 
-    def _stall_watch(self) -> SupervisedWork:
+    def _stall_watch(self) -> SupervisedJob:
         """The crawl on each channel watched, the downloads too on a node that downloads."""
         crawl = [
             WatchedCrawl(client_name=self._client_name, channel=channel)
@@ -468,8 +468,8 @@ class CrawlComposer:
         downloading = self._crawler_config.download is not None
         downloads = [WatchedDownloads(client_name=self._client_name)] if downloading else []
         health = self._crawler_config.health
-        return SupervisedWork(
-            work=StallWatch(
+        return SupervisedJob(
+            job=StallWatch(
                 client_name=self._client_name,
                 watched=(*crawl, *downloads),
                 function_progress=self.function_progress,
@@ -479,15 +479,16 @@ class CrawlComposer:
                 look_interval=health.client_status_interval,
                 no_progress_alert_after=health.no_progress_alert_after,
             ),
-            # Its turn awaits nothing: the margin alone.
+            # Its iteration awaits nothing: the margin alone.
             time_limit=TIME_LIMIT_MARGIN,
         )
 
-    def _notifier_works(self) -> list[SupervisedWork]:
-        """One per service, so that one never answering holds no other's sends: one send a turn."""
+    def _notifier_jobs(self) -> list[SupervisedJob]:
+        """One per service, so that one never answering holds no other's sends: one send per
+        iteration."""
         time_limit = timedelta(seconds=self._notification_timeout_seconds) + TIME_LIMIT_MARGIN
         return [
-            SupervisedWork(work=sender, time_limit=time_limit)
+            SupervisedJob(job=sender, time_limit=time_limit)
             for sender in self._notification_senders(self._notifier)
         ]
 

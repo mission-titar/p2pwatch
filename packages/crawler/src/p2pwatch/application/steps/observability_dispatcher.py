@@ -1,6 +1,6 @@
 """The dispatch step: plans an ``Event``, logs it, writes its node metrics, and leaves its
 notification for each service of its audience but the one its plan skips, awaiting nothing, for
-the notifier's work to send."""
+the notifier's job to send."""
 
 from collections.abc import Sequence
 from typing import Protocol, assert_never
@@ -46,7 +46,7 @@ class ObservabilityDispatcher:
 
     async def dispatch(self, event: Event) -> None:
         """Logs ``event``, writes its node metrics and leaves its notification, with no await: a
-        turn cut after a decision's write has left its notification."""
+        iteration cut after a decision's write has left its notification."""
         plan = plan_observability(event)
         self._log_at_severity(plan.severity, message=plan.message)
         for instruction in plan.node_metrics:

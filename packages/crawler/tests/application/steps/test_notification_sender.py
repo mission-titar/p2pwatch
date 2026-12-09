@@ -1,7 +1,7 @@
-"""The notifier's work, one per service: each turn sends the oldest notification left for its
+"""The notifier's job, one per service: each iteration sends the oldest notification left for its
 service within the notification timeout and removes it, a refusal or a timeout a failed send
-recorded on its service's dependency, any other error a bug of the turn; a cancelled send keeps its
-entry. At the shutdown, every service's is sent at once."""
+recorded on its service's dependency, any other error a bug of the iteration; a cancelled send
+keeps its entry. At the shutdown, every service's is sent at once."""
 
 import asyncio
 from collections.abc import Mapping
@@ -117,7 +117,7 @@ async def test_it_is_named_in_the_log_by_what_it_does_and_its_service() -> None:
 
 async def test_its_wait_returns_once_a_notification_is_left() -> None:
     outbox = _empty_outbox()
-    waiting = asyncio.create_task(_sender(FakeNotifier(), outbox=outbox).wait_for_next_turn())
+    waiting = asyncio.create_task(_sender(FakeNotifier(), outbox=outbox).wait_for_next_iteration())
     for _ in range(3):
         await asyncio.sleep(0)  # noqa: TID251
     waited_while_empty = not waiting.done()
@@ -128,9 +128,7 @@ async def test_its_wait_returns_once_a_notification_is_left() -> None:
     assert waited_while_empty
 
 
-async def test_a_turn_sends_the_oldest_left_for_its_service_then_removes_it_another_s_kept() -> (
-    None
-):
+async def test_an_iteration_sends_its_service_s_oldest_then_removes_it_another_s_kept() -> None:
     notifier, outbox = FakeNotifier(), _empty_outbox()
     outbox.leave(_ONLINE, services=[_OPERATIONS])
     outbox.leave(_COMPLETED, services=[_COMMUNITY])
@@ -193,7 +191,9 @@ async def test_a_send_past_its_timeout_is_a_failed_send_logged_in_one_line_and_r
     assert outbox.oldest(_COMMUNITY) is None
 
 
-async def test_any_other_exception_of_the_notifier_is_a_bug_of_the_turn_its_entry_removed() -> None:
+async def test_any_other_exception_of_the_notifier_is_an_iteration_s_bug_its_entry_removed() -> (
+    None
+):
     health_logger, bug = FakeLogger(), RuntimeError("canal mort")
     outbox = _completed_left(times=3)
     sender = _sender(FakeRaisingNotifier(bug), outbox=outbox, health_logger=health_logger)
@@ -215,23 +215,23 @@ async def test_a_timeout_error_the_notifier_raises_itself_is_a_bug_not_a_timeout
 
 async def test_a_send_cancelled_mid_send_keeps_its_entry() -> None:
     notifier, outbox = FakeHeldNotifier(), _completed_left()
-    turn = asyncio.create_task(_sender(notifier, outbox=outbox).run_once())
+    iteration = asyncio.create_task(_sender(notifier, outbox=outbox).run_once())
     await asyncio.wait_for(notifier.reached.wait(), 1.0)
 
-    turn.cancel()
+    iteration.cancel()
     with pytest.raises(asyncio.CancelledError):
-        await turn
+        await iteration
 
     assert outbox.oldest(_COMMUNITY) == PendingNotification(
         notification=_COMPLETED, service=_COMMUNITY
     )
 
 
-async def test_a_turn_with_nothing_left_sends_and_records_nothing() -> None:
+async def test_an_iteration_with_nothing_left_sends_and_records_nothing() -> None:
     notifier, health_logger = FakeNotifier(), FakeLogger()
     sender = _sender(notifier, outbox=_empty_outbox(), health_logger=health_logger)
 
-    for _ in range(3):  # three records would turn its service's rule
+    for _ in range(3):  # three records would fail its service's rule
         await sender.run_once()
 
     assert (notifier.calls, health_logger.lines) == ([], [])
@@ -377,9 +377,7 @@ async def test_two_operations_services_one_refusing_its_alert_names_it() -> None
     assert dispatch.events == [SendsFailedAlert(notification_service=refused, node_id=_NODE_ID)]
 
 
-async def test_the_one_operations_service_refusing_every_send_turns_its_dependency_failing() -> (
-    None
-):
+async def test_the_one_operations_service_refusing_every_send_makes_its_dependency_fail() -> None:
     outbox, dispatch, health_logger = _empty_outbox(), FakeEventDispatch(), FakeLogger()
     sender = _sender_over(
         outbox,

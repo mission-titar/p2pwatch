@@ -1,5 +1,5 @@
-"""The time limit of each work over one aMule client: the bounds on its turn's path, summed, plus
-a margin for what grows with what the node tracks."""
+"""The time limit of each job over one aMule client: the bounds on its iteration's path, summed,
+plus a margin for what grows with what the node tracks."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,8 +19,8 @@ TIME_LIMIT_MARGIN = timedelta(minutes=5)
 
 
 @dataclass(frozen=True, kw_only=True)
-class AmuleWorkTimeLimits:
-    """The time limits of the works over one aMule client, ``keywords`` those it searches, each
+class AmuleJobTimeLimits:
+    """The time limits of the jobs over one aMule client, ``keywords`` those it searches, each
     once."""
 
     request_bound: timedelta

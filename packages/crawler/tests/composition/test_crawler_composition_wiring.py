@@ -301,7 +301,7 @@ async def test_full_mode_catalogues_queues_serves_the_webui_and_metrics_and_stop
 
 
 def _has_read_the_sources_twice(api: FakeAmuleApi) -> bool:
-    """Source tracking's second read: its turns run one after the other, so the first has
+    """Source tracking's second read: its iterations run one after the other, so the first has
     written what it read."""
     paths = [request.url.path for request in api.requests]
     return paths.count(f"/api/v1/downloads/{_HASH}/clients") >= 2
@@ -380,7 +380,7 @@ async def test_a_disk_under_its_floor_alerts_with_the_floor_from_the_config(
 
 
 @pytest.mark.asyncio
-async def test_each_work_is_handed_the_time_limit_its_path_bounds(
+async def test_each_job_is_handed_the_time_limit_its_path_bounds(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     download = {
@@ -424,13 +424,13 @@ async def test_each_work_is_handed_the_time_limit_its_path_bounds(
 
 
 @pytest.mark.asyncio
-async def test_every_work_the_node_builds_has_a_name_of_its_own(
+async def test_every_job_the_node_builds_has_a_name_of_its_own(
     *, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     sink = ThreadingHTTPServer(("127.0.0.1", 0), FakeNotificationSink)
     FakeNotificationSink.received = []
     threading.Thread(target=sink.serve_forever, daemon=True).start()
-    # Two services alike, two keywords on each channel: a work's alert is keyed by its name.
+    # Two services alike, two keywords on each channel: a job's alert is keyed by its name.
     notification = {"url": f"json://127.0.0.1:{sink.server_port}/", "audience": "operations"}
     download = {"enabled": True, "poll_interval_seconds": 0.05, "output_dir": str(tmp_path)}
     config = _config(
@@ -507,7 +507,7 @@ async def test_the_nodes_notifications_carry_its_id_in_their_username_and_title(
         assert await asyncio.to_thread(
             server.wait_for, lambda seen: _searches_read(seen) >= 1, timeout_seconds=_WAIT_SECONDS
         )
-        # The node online, sent by the notifier's work while it runs, before any stop.
+        # The node online, sent by the notifier's job while it runs, before any stop.
         sent_running = await asyncio.to_thread(
             FakeNotificationSink.wait_for,
             ("p2pwatch - wired-node", "[wired-node]"),
@@ -581,7 +581,7 @@ async def test_a_node_whose_password_amuled_refuses_runs_alerts_and_logs_in_once
         dispatcher_logger.removeHandler(sigterm)
 
     assert alert in caplog.messages
-    # Every work called amuled meanwhile, each refused at once: the next login waits a minute.
+    # Every job called amuled meanwhile, each refused at once: the next login waits a minute.
     assert [request.url.path for request in api.requests] == ["/api/v1/auth/login"]
     with local_scope(tmp_path / "local.db") as local:
         assert SqliteNodeIdStore(local).read_node_id() is not None
@@ -664,7 +664,8 @@ async def test_a_node_starting_while_amuled_is_down_tries_its_login_before_it_st
     )
     alert = "amuled unreachable for 0.1 s: impact: no search, no download"
     dispatcher_logger = logging.getLogger(ObservabilityDispatcher.__module__)
-    # Stopped once the first turns have ended: one cut at its connect would leave its socket open.
+    # Stopped once the first iterations have ended: one cut at its connect would leave its socket
+    # open.
     sigterm = _SigtermAtRecord(alert, default_handler=signal.getsignal(signal.SIGTERM))
     dispatcher_logger.addHandler(sigterm)
     try:

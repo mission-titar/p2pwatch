@@ -10,9 +10,9 @@ import pytest
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.application.ports.driven.status_client import StatusClient
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
+from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.supervisor import Supervisor
-from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.domain.client_errors import ClientAuthError, ClientError, ReadRejectedError
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.observability.events import (
@@ -122,9 +122,11 @@ def _status_watcher(
     )
 
 
-async def _take_turns(watcher: StatusWatcher, *, turns: int, dispatched: _Dispatched) -> None:
-    for _ in range(turns):
-        await watcher.wait_for_next_turn()
+async def _take_iterations(
+    watcher: StatusWatcher, *, iterations: int, dispatched: _Dispatched
+) -> None:
+    for _ in range(iterations):
+        await watcher.wait_for_next_iteration()
         await watcher.run_once()
         dispatched.time_the_latest_alerts()
 
@@ -145,7 +147,7 @@ async def _run(
         channels=channels,
         status_interval=status_interval,
     )
-    await _take_turns(watcher, turns=len(readings), dispatched=dispatched)
+    await _take_iterations(watcher, iterations=len(readings), dispatched=dispatched)
     return dispatched
 
 
@@ -154,12 +156,13 @@ async def _alerts(*readings: _Reading) -> list[tuple[float, Event]]:
 
 
 async def _alerts_past_refusals(*readings: _Reading) -> list[tuple[float, Event]]:
-    """``_alerts``, each refused password raised out of its turn, as the supervisor takes it."""
+    """``_alerts``, each refused password raised out of its iteration, as the supervisor takes
+    it."""
     fake_time = FakeTime()
     dispatched = _Dispatched(fake_time)
     watcher = _watcher_over(fake_time, *readings, dispatched=dispatched)
     for _ in readings:
-        await watcher.wait_for_next_turn()
+        await watcher.wait_for_next_iteration()
         with contextlib.suppress(ClientAuthError):
             await watcher.run_once()
         dispatched.time_the_latest_alerts()
@@ -295,7 +298,7 @@ async def test_an_operation_the_api_refuses_reads_as_unreachable() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_refused_password_raises_out_of_the_turn() -> None:
+async def test_a_refused_password_raises_out_of_the_iteration() -> None:
     with pytest.raises(ClientAuthError):
         await _run(ClientAuthError("amuleapi refused the admin password"), _status(ed2k=_UP))
 
@@ -385,7 +388,7 @@ async def test_each_reading_is_published_with_its_wall_and_monotonic_instants(
         dispatched=dispatched,
         status_reading_writer=status_reading_store,
     )
-    await _take_turns(watcher, turns=2, dispatched=dispatched)
+    await _take_iterations(watcher, iterations=2, dispatched=dispatched)
     assert status_reading_store.read_readings() == {
         "amuled": PublishedReading(
             reading=StatusReading(read_at=fake_time.wall.now(), status=published),
@@ -408,7 +411,7 @@ def _watcher_over(
 @pytest.mark.asyncio
 async def test_the_first_reading_waits_nothing() -> None:
     fake_time = FakeTime()
-    await _watcher_over(fake_time).wait_for_next_turn()
+    await _watcher_over(fake_time).wait_for_next_iteration()
     assert fake_time.sleeps == []
 
 
@@ -420,7 +423,7 @@ async def test_the_next_reading_waits_what_is_left_of_the_minute_since_the_lates
     watcher = _watcher_over(fake_time, _status(ed2k=_UP))
     await watcher.run_once()
     fake_time.advance(timedelta(seconds=20))
-    await watcher.wait_for_next_turn()
+    await watcher.wait_for_next_iteration()
     assert fake_time.sleeps == [timedelta(seconds=40)]
 
 
@@ -430,7 +433,7 @@ async def test_a_minute_already_past_the_latest_reading_starts_the_next_at_once(
     watcher = _watcher_over(fake_time, _status(ed2k=_UP))
     await watcher.run_once()
     fake_time.advance(timedelta(seconds=90))
-    await watcher.wait_for_next_turn()
+    await watcher.wait_for_next_iteration()
     assert fake_time.sleeps == []
 
 
@@ -440,7 +443,7 @@ async def test_a_reading_that_raised_waits_a_full_minute_before_the_next() -> No
     watcher = _watcher_over(fake_time, ClientAuthError("amuleapi refused the admin password"))
     with pytest.raises(ClientAuthError):
         await watcher.run_once()
-    await watcher.wait_for_next_turn()
+    await watcher.wait_for_next_iteration()
     assert fake_time.sleeps == [timedelta(seconds=60)]
 
 
@@ -465,7 +468,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     run_state, logger = FakeRunStateStore(), FakeLogger()
     virtual_loop.call_later(4 * 60.0 + 1.0, run_state.set_shutdown_requested)
     supervisor = Supervisor(
-        works=[SupervisedWork(work=watcher, time_limit=timedelta(hours=1))],
+        jobs=[SupervisedJob(job=watcher, time_limit=timedelta(hours=1))],
         run_state_reader=run_state,
         monotonic_clock=monotonic_clock,
         node_health=dispatched.node_health,
@@ -476,7 +479,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     # Returns at the shutdown, with no exception: the node ran on.
     virtual_loop.run_until_complete(supervisor.supervise())
 
-    # A refused password is an expected error: no turn met a bug.
+    # A refused password is an expected error: no iteration met a bug.
     message = "status reading amuled: amuleapi refused the admin password"
     assert logger.lines == [LoggedLine(level="warning", message=message)] * 5
     assert dispatched.alert_dispatch.events == [_PASSWORD_REFUSED]

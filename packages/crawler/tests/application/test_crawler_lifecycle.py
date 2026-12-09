@@ -1,4 +1,4 @@
-"""The crawler starts under its node id, re-evaluates the catalog, then runs its works."""
+"""The crawler starts under its node id, re-evaluates the catalog, then runs its jobs."""
 
 import asyncio
 from datetime import timedelta
@@ -17,10 +17,10 @@ from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.file_evaluator import FileEvaluator
+from p2pwatch.application.steps.job import Job, SupervisedJob
 from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.application.steps.supervisor import Supervisor
-from p2pwatch.application.steps.work import SupervisedWork, Work
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
@@ -71,33 +71,33 @@ def _reevaluation_reported(*, evaluated: int, changed: int) -> ReevaluationRepor
     return ReevaluationReported(summary=summary, node_id=_NODE_ID)
 
 
-class _WorkStarted(Protocol):
+class _JobStarted(Protocol):
     def __call__(self, name: str) -> None: ...
 
 
-class _WorkWaitingForTheStop(Work):
-    """Calls ``on_start`` with its name at its first turn, then waits to be cancelled."""
+class _JobWaitingForTheStop(Job):
+    """Calls ``on_start`` with its name at its first iteration, then waits to be cancelled."""
 
-    def __init__(self, name: str, *, on_start: _WorkStarted) -> None:
+    def __init__(self, name: str, *, on_start: _JobStarted) -> None:
         self._name = name
         self._on_start = on_start
 
     def __str__(self) -> str:
         return self._name
 
-    async def wait_for_next_turn(self) -> None:
-        """Waits for nothing: the first turn starts at once."""
+    async def wait_for_next_iteration(self) -> None:
+        """Waits for nothing: the first iteration starts at once."""
 
     async def run_once(self) -> None:
         self._on_start(self._name)
         await asyncio.Event().wait()
 
 
-class _WorkLeavingACompletion(_WorkWaitingForTheStop):
-    """Calls ``on_start`` at its first turn, leaves a completion's notification as the dispatch
+class _JobLeavingACompletion(_JobWaitingForTheStop):
+    """Calls ``on_start`` at its first iteration, leaves a completion's notification as the dispatch
     step does for download tracking, then waits to be cancelled."""
 
-    def __init__(self, name: str, *, on_start: _WorkStarted, outbox: NotificationOutbox) -> None:
+    def __init__(self, name: str, *, on_start: _JobStarted, outbox: NotificationOutbox) -> None:
         super().__init__(name, on_start=on_start)
         self._outbox = outbox
 
@@ -107,13 +107,13 @@ class _WorkLeavingACompletion(_WorkWaitingForTheStop):
         await asyncio.Event().wait()
 
 
-class _WorkWhoseWaitRaises(Work):
-    """A work whose wait raises, outside any turn's boundary."""
+class _JobWhoseWaitRaises(Job):
+    """A job whose wait raises, outside any iteration's boundary."""
 
     def __str__(self) -> str:
         return "search 'keroro' amuled kad"
 
-    async def wait_for_next_turn(self) -> None:
+    async def wait_for_next_iteration(self) -> None:
         raise KeyError("backoff")
 
     async def run_once(self) -> None:
@@ -121,8 +121,8 @@ class _WorkWhoseWaitRaises(Work):
 
 
 class _Crawl:
-    """A ``CrawlerLifecycle`` over its real steps, the stores real, the rest fakes: two works
-    record their start, then wait for the stop, unless ``a_wait_raises`` makes them one work
+    """A ``CrawlerLifecycle`` over its real steps, the stores real, the rest fakes: two jobs
+    record their start, then wait for the stop, unless ``a_wait_raises`` makes them one job
     whose wait raises."""
 
     def __init__(
@@ -137,7 +137,7 @@ class _Crawl:
         a_wait_raises: bool = False,
     ) -> None:
         self.steps: list[str] = []
-        self.backoff_states_seen_by_works: list[dict[BackoffKey, BackoffState]] = []
+        self.backoff_states_seen_by_jobs: list[dict[BackoffKey, BackoffState]] = []
         self.dispatch = FakeEventDispatch()
         self.outbox = NotificationOutbox(waker=FakeWaker())
         self.notifier = FakeNotifier()
@@ -153,21 +153,21 @@ class _Crawl:
             jitter_generator=FakeJitterGenerator(),
             backoff_state_reader=self.backoff_state_store,
         )
-        self._works_started = 0
-        self._both_works_started = asyncio.Event()
-        works: tuple[Work, ...] = (
-            (_WorkWhoseWaitRaises(),)
+        self._jobs_started = 0
+        self._both_jobs_started = asyncio.Event()
+        jobs: tuple[Job, ...] = (
+            (_JobWhoseWaitRaises(),)
             if a_wait_raises
             else (
-                _WorkLeavingACompletion("search", on_start=self._work_started, outbox=self.outbox)
+                _JobLeavingACompletion("search", on_start=self._job_started, outbox=self.outbox)
                 if search_leaves_a_completion
-                else _WorkWaitingForTheStop("search", on_start=self._work_started),
-                _WorkWaitingForTheStop("status", on_start=self._work_started),
+                else _JobWaitingForTheStop("search", on_start=self._job_started),
+                _JobWaitingForTheStop("status", on_start=self._job_started),
             )
         )
         node_health = build_node_health(dispatch=self.dispatch)
         supervisor = Supervisor(
-            works=[SupervisedWork(work=work, time_limit=timedelta(days=1)) for work in works],
+            jobs=[SupervisedJob(job=job, time_limit=timedelta(days=1)) for job in jobs],
             run_state_reader=self.run_state,
             # Its sleeps never end: with instant ones, every time limit would expire at once.
             monotonic_clock=FakeBlockingMonotonicClock(),
@@ -222,27 +222,27 @@ class _Crawl:
     def _step(self, name: str) -> None:
         self.steps.append(f"{name}, {len(self.dispatch.events)} event(s) out")
 
-    def _work_started(self, name: str) -> None:
+    def _job_started(self, name: str) -> None:
         self._step(name)
-        self.backoff_states_seen_by_works.append(self.backoff.snapshot())
-        self._works_started += 1
-        if self._works_started == 2:
-            self._both_works_started.set()
+        self.backoff_states_seen_by_jobs.append(self.backoff.snapshot())
+        self._jobs_started += 1
+        if self._jobs_started == 2:
+            self._both_jobs_started.set()
 
     async def run_until_a_wait_raises(self) -> None:
-        """Runs the crawler, its one work's wait raising."""
+        """Runs the crawler, its one job's wait raising."""
         await self.crawler_lifecycle.run()
 
-    async def run_until_both_works_start_then_stop(self) -> None:
-        """Runs the crawler until both works have started, then stops it."""
+    async def run_until_both_jobs_start_then_stop(self) -> None:
+        """Runs the crawler until both jobs have started, then stops it."""
         run = asyncio.create_task(self.crawler_lifecycle.run())
-        await asyncio.wait_for(self._both_works_started.wait(), 1.0)
+        await asyncio.wait_for(self._both_jobs_started.wait(), 1.0)
         self.run_state.set_shutdown_requested()
         await asyncio.wait_for(run, 1.0)
 
 
 @pytest.mark.asyncio
-async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
+async def test_the_crawler_starts_under_its_node_id_then_runs_each_job(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -256,7 +256,7 @@ async def test_the_crawler_starts_under_its_node_id_then_runs_each_work(
         engine=engine,
     )
 
-    await crawl.run_until_both_works_start_then_stop()
+    await crawl.run_until_both_jobs_start_then_stop()
 
     assert crawl.logger.lines == [
         LoggedLine(level="info", message="crawler started: node_id=titar-node")
@@ -287,7 +287,7 @@ async def test_download_enabled_shows_in_the_start(
         download_enabled=True,
     )
 
-    await crawl.run_until_both_works_start_then_stop()
+    await crawl.run_until_both_jobs_start_then_stop()
 
     assert crawl.logger.lines == [
         LoggedLine(level="info", message="crawler started: node_id=titar-node"),
@@ -297,7 +297,7 @@ async def test_download_enabled_shows_in_the_start(
 
 
 @pytest.mark.asyncio
-async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
+async def test_the_catalog_is_re_evaluated_after_the_start_before_the_jobs(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -325,7 +325,7 @@ async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
         )
     )
 
-    await crawl.run_until_both_works_start_then_stop()
+    await crawl.run_until_both_jobs_start_then_stop()
 
     assert crawl.dispatch.events[:1] == [CrawlerStarted(download_enabled=False, node_id=_NODE_ID)]
     decisions = crawl.dispatch.events_of(DecisionsRecorded)
@@ -340,7 +340,7 @@ async def test_the_catalog_is_re_evaluated_after_the_start_before_the_works(
 
 
 @pytest.mark.asyncio
-async def test_the_backoff_waits_the_previous_run_saved_are_resumed_before_the_works(
+async def test_the_backoff_waits_the_previous_run_saved_are_resumed_before_the_jobs(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -357,9 +357,9 @@ async def test_the_backoff_waits_the_previous_run_saved_are_resumed_before_the_w
     saved = {_KAD: BackoffState(attempts=1, started_at=started_at, delay=timedelta(seconds=300))}
     crawl.backoff_state_store.set_backoff_states(saved)
 
-    await crawl.run_until_both_works_start_then_stop()
+    await crawl.run_until_both_jobs_start_then_stop()
 
-    assert crawl.backoff_states_seen_by_works == [saved, saved]
+    assert crawl.backoff_states_seen_by_jobs == [saved, saved]
     assert crawl.backoff.time_until_retry(_KAD) == timedelta(seconds=200)
 
 
@@ -379,9 +379,9 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
         search_leaves_a_completion=True,
     )
 
-    # No work sends them: the completion and the online one, both left for the shutdown.
+    # No job sends them: the completion and the online one, both left for the shutdown.
     crawl.outbox.leave(_ONLINE, services=[ONE_SERVICE_PER_AUDIENCE[1]])
-    await crawl.run_until_both_works_start_then_stop()
+    await crawl.run_until_both_jobs_start_then_stop()
 
     # Each service's sent at once, in no order between them.
     assert sorted(crawl.notifier.calls, key=lambda call: call[0].value) == [

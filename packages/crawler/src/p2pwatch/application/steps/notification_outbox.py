@@ -1,6 +1,6 @@
-"""The notifications left to send, such as a tier rise for the community's Discord webhook: a turn
-leaves one without awaiting anything, and the notifier's work sends it; in memory only, so the
-notifications left at an abrupt stop are lost."""
+"""The notifications left to send, such as a tier rise for the community's Discord webhook: an
+iteration leaves one without awaiting anything, and the notifier's job sends it; in memory only,
+so the notifications left at an abrupt stop are lost."""
 
 from collections.abc import Sequence
 
@@ -21,7 +21,7 @@ class NotificationOutbox:
 
     def leave(self, notification: Notification, *, services: Sequence[NotificationService]) -> None:
         """Adds an entry for each of ``services``, such as the community's Discord webhook, and
-        wakes the notifier's work; none for none, as on a node without notifications."""
+        wakes the notifier's job; none for none, as on a node without notifications."""
         if not services:
             return
         self._entries.extend(

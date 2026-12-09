@@ -100,7 +100,7 @@ async def test_each_refused_login_doubles_the_wait_before_the_next_30_min_at_mos
     client = await enter(_client(api, time=time))
     start = time.monotonic.now()
 
-    for _ in range(130 * 6):  # a call every 10 s for 130 min, as the works make them
+    for _ in range(130 * 6):  # a call every 10 s for 130 min, as the jobs make them
         with pytest.raises(ClientAuthError):
             await client.status()
         time.advance(timedelta(seconds=10))

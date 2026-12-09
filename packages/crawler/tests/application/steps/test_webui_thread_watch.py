@@ -7,16 +7,16 @@ from datetime import timedelta
 import pytest
 
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
+from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.application.steps.webui_thread_watch import (
     WebuiThreadEndedError,
     WebuiThreadWatch,
 )
-from p2pwatch.application.steps.work import SupervisedWork
 from p2pwatch.domain.expected_error import ExpectedError
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import NodeId
-from p2pwatch.domain.observability.events import WorkBugsAlert, WorkBugsAlertEnded
+from p2pwatch.domain.observability.events import JobBugsAlert, JobBugsAlertEnded
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
@@ -55,7 +55,7 @@ def _watch(webui: _Webui, *, fake_time: FakeTime | None = None) -> WebuiThreadWa
 
 
 @pytest.mark.asyncio
-async def test_a_turn_over_a_running_thread_relaunches_nothing_and_raises_nothing() -> None:
+async def test_an_iteration_over_a_running_thread_relaunches_nothing_and_raises_nothing() -> None:
     webui = _Webui()
 
     await _watch(webui).run_once()
@@ -64,7 +64,7 @@ async def test_a_turn_over_a_running_thread_relaunches_nothing_and_raises_nothin
 
 
 @pytest.mark.asyncio
-async def test_a_turn_over_an_ended_thread_relaunches_it_then_raises_a_bug() -> None:
+async def test_an_iteration_over_an_ended_thread_relaunches_it_then_raises_a_bug() -> None:
     webui = _Webui()
     watch = _watch(webui)
     webui.end()
@@ -79,12 +79,12 @@ async def test_a_turn_over_an_ended_thread_relaunches_it_then_raises_a_bug() -> 
 
 
 @pytest.mark.asyncio
-async def test_each_turn_waits_a_minute_the_first_included() -> None:
+async def test_each_iteration_waits_a_minute_the_first_included() -> None:
     fake_time = FakeTime()
     watch = _watch(_Webui(), fake_time=fake_time)
 
     for _ in range(2):
-        await watch.wait_for_next_turn()
+        await watch.wait_for_next_iteration()
         await watch.run_once()
 
     assert fake_time.sleeps == [timedelta(minutes=1), timedelta(minutes=1)]
@@ -97,7 +97,7 @@ def test_the_log_names_it_webui_thread_watch() -> None:
 def _watched_until(
     loop: VirtualLoop, *, webui: _Webui, seconds: float, logger: FakeLogger
 ) -> InMemoryOpenAlertStore:
-    """Has the supervisor take the turns of ``webui``'s watch, the first work of its list, until
+    """Has the supervisor take the iterations of ``webui``'s watch, the first job of its list, until
     the shutdown requested at ``seconds``; returns the alerts left open."""
     open_alerts = InMemoryOpenAlertStore()
     run_state = FakeRunStateStore()
@@ -108,7 +108,7 @@ def _watched_until(
         monotonic_clock=FakeLoopMonotonicClock(loop),
     )
     supervisor = Supervisor(
-        works=[SupervisedWork(work=watch, time_limit=timedelta(minutes=5))],
+        jobs=[SupervisedJob(job=watch, time_limit=timedelta(minutes=5))],
         run_state_reader=run_state,
         monotonic_clock=FakeLoopMonotonicClock(loop),
         node_health=build_node_health(
@@ -152,11 +152,9 @@ def test_threads_ending_at_each_relaunch_are_relaunched_every_minute_alerting_at
     assert webui.relaunched_at == [60.0, 120.0, 180.0, 240.0]
     assert _bug_lines(logger) == 4
     alert = HealthAlert(
-        when_failing=WorkBugsAlert(
-            work_name="webui thread watch", in_a_row=3, node_id=NodeId("n1")
-        ),
-        when_healthy_again=WorkBugsAlertEnded(
-            work_name="webui thread watch", in_a_row=3, node_id=NodeId("n1")
+        when_failing=JobBugsAlert(job_name="webui thread watch", in_a_row=3, node_id=NodeId("n1")),
+        when_healthy_again=JobBugsAlertEnded(
+            job_name="webui thread watch", in_a_row=3, node_id=NodeId("n1")
         ),
     )
     assert [

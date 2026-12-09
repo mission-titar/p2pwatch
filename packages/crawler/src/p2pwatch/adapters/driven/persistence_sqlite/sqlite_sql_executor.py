@@ -29,12 +29,12 @@ already impossible, so these are the real risks, spec §11/§12):
   truncation.
 
 **Boundary discipline.** Elsewhere in the codebase, a bug in in-process 100%-tested code propagates,
-and fails its turn. This adapter is the deliberate exception: a console query is *arbitrary operator
-input*, so a malformed query, a write attempt, a multi-statement input, a runaway query, or any
-other ``sqlite3.Error`` is EXPECTED user error and is absorbed into a ``QueryFailure`` instead of
-crashing the request handler. This is a documented boundary absorption, NOT a silent swallow of an
-internal bug (which would still surface: a bug in this module's own logic is not a ``sqlite3.Error``
-and would propagate).
+and fails its iteration. This adapter is the deliberate exception: a console query is *arbitrary
+operator input*, so a malformed query, a write attempt, a multi-statement input, a runaway query,
+or any other ``sqlite3.Error`` is EXPECTED user error and is absorbed into a ``QueryFailure``
+instead of crashing the request handler. This is a documented boundary absorption, NOT a silent
+swallow of an internal bug (which would still surface: a bug in this module's own logic is not a
+``sqlite3.Error`` and would propagate).
 """
 
 import sqlite3

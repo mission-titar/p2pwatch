@@ -166,7 +166,7 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
 
     @property
     def request_bound(self) -> timedelta:
-        """The longest one request lasts, its phases in all, such as 60 s: the works' time limits
+        """The longest one request lasts, its phases in all, such as 60 s: the jobs' time limits
         count it."""
         return timedelta(seconds=self._request_bound_seconds)
 
@@ -190,7 +190,9 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
             )
             try:
                 await self._login(http, logins_ended=logins_ended)
-            except BaseException:  # a cancelled login too: a time limit or the shutdown cuts a turn
+            except (
+                BaseException
+            ):  # a cancelled login too: a time limit or the shutdown cuts an iteration
                 await http.aclose()
                 raise
             self._http = http

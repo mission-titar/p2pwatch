@@ -135,31 +135,31 @@ flowchart TB
 - **Catalogue seul** (`download` absent ou `enabled: false`) : **seules les recherches
   tournent**, avec la lecture du statut. Le nœud catalogue et notifie, et ne télécharge rien.
 
-Le port-sync n'est pas un `Work` du crawler : il tourne dans le conteneur `ed2k` (§9), et
+Le port-sync n'est pas un job du crawler : il tourne dans le conteneur `ed2k` (§9), et
 `crawler.yml` refuse une section `port_sync:`.
 
 Les recherches, la lecture du statut, le suivi des téléchargements, celui des sources et la
-surveillance du thread de la webui sont des `Work` : une attente, puis un tour (`run_once()`),
-encore. Le `Supervisor` fait tourner chacun dans sa tâche d'un `TaskGroup`. Chaque `Work` a sa limite de temps (`SupervisedWork`) : la somme des
-bornes sur le chemin de son tour, plus 5 minutes de marge pour ce qui croît avec ce que le nœud
-suit (`composition/work_time_limits.py`). Un tour encore en cours à sa limite est coupé, écrit en
-une ligne, `<work>: past its time limit of <secondes> s`, et compte comme un bug. Un tour qui lève
-échoue seul, et les autres `Work` continuent. Une erreur attendue (`ExpectedError`, la base de
+surveillance du thread de la webui sont des jobs (`Job`) : une attente, puis une itération (`run_once()`),
+encore. Le `Supervisor` fait tourner chacun dans sa tâche d'un `TaskGroup`. Chaque job a sa limite de temps (`SupervisedJob`) : la somme des
+bornes sur le chemin de son itération, plus 5 minutes de marge pour ce qui croît avec ce que le nœud
+suit (`composition/job_time_limits.py`). Une itération encore en cours à sa limite est coupée, écrite en
+une ligne, `<job>: past its time limit of <secondes> s`, et compte comme un bug. Une itération qui lève
+échoue seule, et les autres jobs continuent. Une erreur attendue (`ExpectedError`, la base de
 toute erreur qu'un port piloté déclare : aMule injoignable, une recherche refusée, un mot de passe
-refusé) s'écrit en une ligne d'avertissement, `<work>: <erreur>`. Toute autre exception est un bug,
-écrit avec sa trace, `bug in <work>`, et le tour suivant de ce `Work` attend au moins 60 s : le
+refusé) s'écrit en une ligne d'avertissement, `<job>: <erreur>`. Toute autre exception est un bug,
+écrit avec sa trace, `bug in <job>`, et l'itération suivante de ce job attend au moins 60 s : le
 plus tardif de ces 60 s et de sa propre attente, jamais leur somme. Une attente qui lève arrête
-encore le nœud. Chaque `Work` se nomme dans ces lignes : `status reading amuled`, `download
+encore le nœud. Chaque job se nomme dans ces lignes : `status reading amuled`, `download
 tracking amuled`, `source tracking amuled`, `search 'keroro' amuled kad`, `webui thread watch`.
-Les bugs des tours sont comptés pour chaque `Work`, dont trois d'affilée ouvrent l'alerte, les
-autres `Work` continuant (§10.3). À l'arrêt demandé, il annule chaque `Work`, sous le délai
-d'arrêt armé dès la demande (§13). L'attente vient avant chaque tour, le premier compris, et chaque `Work` la calcule depuis son propre état : pour une recherche, la fin du backoff
+Les bugs des itérations sont comptés pour chaque job, dont trois d'affilée ouvrent l'alerte, les
+autres jobs continuant (§10.3). À l'arrêt demandé, il annule chaque job, sous le délai
+d'arrêt armé dès la demande (§13). L'attente vient avant chaque itération, la première comprise, et chaque job la calcule depuis son propre état : pour une recherche, la fin du backoff
 de son client et de son canal, si bien qu'un backoff repris au démarrage retarde aussi la première
 (§5) ; pour le statut, ce qui reste de `health.client_status_interval_seconds` depuis la fin de la
 lecture précédente, rien avant la première ; pour les téléchargements, `download.poll_interval_seconds` ou le réveil d'une
-décision, au premier venu, rien avant le premier tour ; pour les sources, ce qui reste de
-`download.sources_interval_seconds` depuis le début du tour précédent, rien avant le premier ;
-pour la surveillance de la webui, une minute, avant le premier tour compris.
+décision, au premier venu, rien avant la première itération ; pour les sources, ce qui reste de
+`download.sources_interval_seconds` depuis le début de l'itération précédente, rien avant la première ;
+pour la surveillance de la webui, une minute, avant la première itération comprise.
 
 ## 4. Architecture interne : six hexagones (Clean / Hexagonal)
 
@@ -253,7 +253,7 @@ flowchart TB
   premier le second, qui donne le `node_id` à chaque étape qui l'écrit, puis lance
   `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
   garde de sa boucle (§13), il annonce le démarrage, réévalue tout le catalogue et notifie ce qu'il
-  a fait, puis le `Supervisor` fait tourner les `Work` que la composition a construits (§10.3).
+  a fait, puis le `Supervisor` fait tourner les jobs que la composition a construits (§10.3).
 - **`composition/command_line.py`** (`build_command_line`) construit les ports `crawl`,
   `validate-config`, `merge` (le cas d'usage `MergeCatalogs`) et `health` (`CheckHealth`, qui lit
   le `/health` de la webui sur `127.0.0.1` en 2 s au plus) et les passe à la ligne de commande,
@@ -263,8 +263,8 @@ flowchart TB
 ## 5. Les recherches
 
 C'est le cœur du système et sa raison d'être : **être là 24/7** pour attraper un fichier rare à
-l'instant où une source le partage. Un `Work` par *(client, canal, mot-clé)*, `KeywordSearch`, que
-la composition énumère, cherche en boucle, tous en même temps
+l'instant où une source le partage. Un job par *(client, canal, mot-clé)*, `KeywordSearch`, que
+la composition énumère, cherche sans fin, tous en même temps
 (`application/steps/keyword_search.py`).
 
 ```mermaid
@@ -305,7 +305,7 @@ Points clés en chemin :
   canal (`connected`, `connectable`), toutes les minutes par défaut, et alerte sur un échec qui
   dure : 2 min pour l'API injoignable, 5 min pour un canal hors de son réseau. La fin de l'alerte
   part après autant de lectures saines d'affilée (§10.1).
-- **Résilience** : une recherche refusée ou un client injoignable fait échouer le tour une fois le
+- **Résilience** : une recherche refusée ou un client injoignable fait échouer l'itération une fois le
   backoff posé et l'événement émis, et le superviseur le journalise en une ligne (§3). `BackoffSaver`,
   que les recherches partagent, écrit le backoff après chaque recherche qui l'a changé, échouée ou
   annulée comprise ; une `StoreError` à l'écriture est journalisée, et l'écriture retentée après la
@@ -350,9 +350,9 @@ sequenceDiagram
   l'observe.
 - `search()` rend la main quand amuled signale la fin de la recherche, au plus tard 120 s
   (le budget, constante du cœur) après son départ réseau. Attendre est l'affaire de l'adaptateur.
-- Dans l'adaptateur, une recherche **Kad** est élargie à chaque tour de sondage à partir du deuxième
+- Dans l'adaptateur, une recherche **Kad** est élargie à chaque sondage à partir du deuxième
   (`POST /search/{id}/more`, le bouton « More » d'aMule) jusqu'à ce que Kad réponde
-  `409 kad_more_exhausted`. Au premier tour, Kad n'a encore interrogé personne : relancer
+  `409 kad_more_exhausted`. Au premier sondage, Kad n'a encore interrogé personne : relancer
   gaspillerait l'une de ses 4 relances. Un échec de cet appel n'arrête jamais la recherche : on
   cesse simplement de l'élargir.
 - L'observation est écrite (`files`, `observation_variants`, `observations`) **puis** matchée. La décision
@@ -413,8 +413,8 @@ flowchart LR
 
 ## 7. Du téléchargement à la complétion
 
-Actif en mode téléchargement seulement. Un tour de `DownloadCycle`, un `Work`, enchaîne trois
-étapes sur une seule session amuleapi ; `SourceWatcher`, un autre `Work` sur la même session, relève
+Actif en mode téléchargement seulement. Une itération de `DownloadCycle`, un job, enchaîne trois
+étapes sur une seule session amuleapi ; `SourceWatcher`, un autre job sur la même session, relève
 toutes les `download.sources_interval_seconds` les sources des téléchargements du crawler (§8.3).
 
 ```mermaid
@@ -665,14 +665,14 @@ dépend d'un réseau que la ligne ne porte pas.
 
 ### 8.3 L'historique des sources
 
-Le suivi des sources (`SourceWatcher`), un `Work` à part du suivi des téléchargements, lit à
-chaque tour la file du client, puis les sources de chaque téléchargement du crawler qu'elle liste
+Le suivi des sources (`SourceWatcher`), un job à part du suivi des téléchargements, lit à
+chaque itération la file du client, puis les sources de chaque téléchargement du crawler qu'elle liste
 sans le dire terminé (`SourceClient.sources` : `GET /downloads/{hash}/clients` en pages, puis un
 `GET /clients/{ecid}` par source), et les écrit en une transaction par téléchargement. À part, une
-erreur en lisant des sources ne saute aucune étape des téléchargements. Son premier tour part au
-démarrage, chaque suivant `download.sources_interval_seconds` (300 s par défaut) après le début du
-précédent, que la lecture ait abouti ou non : un tour plus long que l'intervalle est suivi du
-suivant dès sa fin. `SourceWatcher` tient cet instant en mémoire, sur l'horloge monotone.
+erreur en lisant des sources ne saute aucune étape des téléchargements. Sa première itération part au
+démarrage, chaque suivante `download.sources_interval_seconds` (300 s par défaut) après le début de la
+précédente, que la lecture ait abouti ou non : une itération plus longue que l'intervalle est suivie de la
+suivante dès sa fin. `SourceWatcher` tient cet instant en mémoire, sur l'horloge monotone.
 
 ```mermaid
 flowchart LR
@@ -713,7 +713,7 @@ baisse. Seule une période `sending` montre des octets reçus : la croissance du
 première et sa dernière observation.
 
 Les alertes `first_useful` et `reappeared` se décident pour chaque lecture utile d'un téléchargement,
-une fois sa transaction validée, d'après les observations de la source antérieures au début du tour
+une fois sa transaction validée, d'après les observations de la source antérieures au début de l'itération
 ([Historique des sources](../operate.md#historique-des-sources)). La dernière observation de chaque
 variante avant ce début coûte une recherche sur la clé primaire, quelle que soit la longueur de
 l'historique.
@@ -741,14 +741,14 @@ flowchart LR
   ne se reconnecte qu'une fois sur un `401`, jamais en boucle (amuleapi verrouille un client qui
   rejoue ses `401`).
 - **amuleapi pas prêt** (connexion refusée, délai dépassé, `503` avant son premier instantané, `401`
-  après la reconnexion) : journalisé, réessayé au prochain sondage. Le premier tour tourne avant
+  après la reconnexion) : journalisé, réessayé au prochain sondage. Le premier sondage tourne avant
   qu'amuleapi n'écoute : une attente prévue, journalisée en information, sans trace.
 - **Un refus** (`400` : au-delà de 65532, un port déjà pris, le port EC) : journalisé en erreur,
   amuled reste sur son port, le prochain sondage réessaie.
-- **Toute autre erreur d'un tour**, un bug compris (un `401` ou un `404` à la connexion, des
+- **Toute autre erreur d'un sondage**, un bug compris (un `401` ou un `404` à la connexion, des
   préférences mal formées) : journalisée avec sa trace, réessayée au prochain sondage. Le port-sync
   ne sort que sur un réglage invalide au démarrage ou la mort du processus, et son `finish` arrête
-  alors le conteneur (§13) : en sortir pour une erreur d'un tour redémarrerait amuled, sans rien
+  alors le conteneur (§13) : en sortir pour une erreur d'un sondage redémarrerait amuled, sans rien
   réparer.
 - **Interrupteur.** `PORT_SYNC` reçoit `VPN_PORT_FORWARDING` tel quel ; éteint, le one-shot de
   démarrage pose le fichier `down` du service, et s6 ne le lance jamais. Allumé, il valide les
@@ -792,8 +792,8 @@ politique, du rendu par apprise et du câblage.
 Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi
 (`NotificationOutbox`), une entrée par service de son audience, sauf celui que son plan saute
 (`skipped_service`, le service dont l'alerte dit les refus, §10.2). Chaque service a son
-travail du notifieur (`NotificationSender`, `notification sending discord community` dans le journal), qui
-envoie la plus ancienne de ce service à chaque tour, dans `notification_timeout_seconds`, puis la
+job du notifieur (`NotificationSender`, `notification sending discord community` dans le journal), qui
+envoie la plus ancienne de ce service à chaque itération, dans `notification_timeout_seconds`, puis la
 retire ; un envoi annulé garde son entrée. Un service qui ne répond plus ne retient ainsi que les
 siennes.
 Une notification à la communauté y est une valeur typée (`TierRise`, `SourceAlert`,
@@ -803,10 +803,10 @@ alerte a deux lignes : ce qui échoue, puis un texte fixe, ce que la panne coût
 où chercher sa cause (`cause: ...`) ; le journal les joint par `: `, apprise écrit la seconde sous
 la première. Un nom de fichier venu du réseau y est entre accents graves (`code_span`), du code que
 Markdown montre tel quel, comme dans les notifications à la communauté. Un événement qui notifie porte son `node_id`, que sa notification reprend.
-Une notification déjà décidée part même quand son tour est coupé : l'évaluateur des fichiers, après
+Une notification déjà décidée part même quand son itération est coupée : l'évaluateur des fichiers, après
 l'écriture d'une décision, le suivi des téléchargements, après celle d'une complétion, le suivi des
 sources, après celle de ses observations, et `NodeHealth`, une fois l'état de sa règle changé, la laissent
-sans rien attendre entre les deux, si bien qu'aucune coupure du tour, par sa limite de temps ou par
+sans rien attendre entre les deux, si bien qu'aucune coupure de l'itération, par sa limite de temps ou par
 l'arrêt, ne tombe entre l'écriture et l'entrée. Leurs limites de temps ne
 comptent donc aucun envoi. À l'arrêt, le cycle de vie envoie ce que garde la boîte d'envoi, par un
 notifieur à lui, tous les services à la fois (`empty_the_outbox`), dans la borne de l'arrêt, avant
@@ -827,13 +827,13 @@ par défaut : pointez-y votre propre Prometheus si vous voulez des tableaux de b
 service de notification ou qui dépassent `notification_timeout_seconds`, sont **absorbés**
 (dégradation), écrits en une ligne ; toute autre exception du notifieur est un bug, écrit avec sa
 trace (§10.3) ; un échec dans un composant in-process testé à 100 % (par exemple
-`InMemoryNodeMetricStore`) est un bug, pas un transitoire : il fait échouer son tour, écrit avec sa
-trace, et le tour suivant de son `Work` attend au moins 60 s (§3).
+`InMemoryNodeMetricStore`) est un bug, pas un transitoire : il fait échouer son itération, écrit avec sa
+trace, et l'itération suivante de son job attend au moins 60 s (§3).
 
 ### 10.1 La santé du nœud
 
 Le nœud surveille ce qui l'empêcherait de chercher, de télécharger ou de prévenir l'opérateur : ce
-dont il dépend sans le contrôler, ses propres `Work`, le progrès de ses fonctions, le thread de sa
+dont il dépend sans le contrôler, ses propres jobs, le progrès de ses fonctions, le thread de sa
 webui et sa boucle d'événements. Chaque ligne est un chemin de détection, de la vérification à ce
 qui s'ensuit :
 
@@ -844,11 +844,11 @@ qui s'ensuit :
 | un canal hors de son réseau | la lecture d'état | 6 lectures d'affilée | 6 lectures d'affilée sur son réseau | l'alerte `amuled kad: off its network for 5 min` |
 | le réseau refuse les recherches d'un canal | chaque recherche (`KeywordSearch`) | 3 recherches d'affilée | 3 recherches d'affilée qu'il accepte | l'alerte `amuled ed2k: the network refuses our searches` |
 | le disque des téléchargements sous son plancher | la décision de téléchargement (`DownloadDecider`), à chaque mesure | 1 mesure | 1 mesure à son plancher ou au-dessus | l'alerte `amuled download disk low: under the 10.0 GiB floor` |
-| un service de notification ne prend pas nos envois | le travail du notifieur du service (`NotificationSender`), à chaque envoi | 3 envois d'affilée | 3 envois d'affilée qu'il prend | l'alerte `discord community does not take our notifications`, par les autres services des opérations |
-| un `Work` rencontre un bug | le `Supervisor`, à chaque tour | 3 tours d'affilée | 3 tours d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` |
+| un service de notification ne prend pas nos envois | le job du notifieur du service (`NotificationSender`), à chaque envoi | 3 envois d'affilée | 3 envois d'affilée qu'il prend | l'alerte `discord community does not take our notifications`, par les autres services des opérations |
+| un job rencontre un bug | le `Supervisor`, à chaque itération | 3 itérations d'affilée | 3 itérations d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` |
 | une fonction surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
 | le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
-| la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans un tour de boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
+| la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans une itération de la boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
 | un arrêt que quelque chose retient | `FaulthandlerExitTimer`, armé dès que l'arrêt est décidé (§13) | le délai d'arrêt plus 5 s après la décision | | la pile de chaque thread sur stderr et la sortie 1, que Docker relance quand l'arrêt venait du redémarrage de la webui ; aucune alerte |
 | une alerte ouverte, ou une webui qui ne répond plus | le healthcheck de Docker, sur `/health` (§13) | 3 sondes, 30 s d'écart | 1 sonde | `unhealthy` dans `docker compose ps`, rien n'est relancé |
 
@@ -871,7 +871,7 @@ si bien qu'un nœud sain dès son démarrage n'écrit et n'envoie rien de sa san
 qui ne peut rien dire n'enregistre rien : un champ qu'aMule n'a pas donné, une recherche qui n'a pas
 atteint le réseau, un envoi qui a rencontré un bug. `NodeHealth` journalise chaque changement
 (`client amuled, unreachable: healthy to failing`) et ouvre ou finit l'alerte de la règle. Le
-`Supervisor` juge les bugs de chaque `Work` sous une règle du même type, `BUGS`, qui n'est celle
+`Supervisor` juge les bugs de chaque job sous une règle du même type, `BUGS`, qui n'est celle
 d'aucune dépendance : un bug n'est pas une panne (§10.3).
 
 **Les alertes.** Toute alerte s'ouvre et finit par `NodeHealth` (`open_alert`, `end_alert`), qui
@@ -900,7 +900,7 @@ l'état par défaut, que montrent le `Connectable` du tableau de bord et la jaug
 `p2pwatch_channel_connectable`.
 
 **Le mot de passe.** La lecture d'état enregistre si amuled a refusé notre mot de passe
-(`ClientAuthError`) ; une lecture sans réponse n'enregistre rien. Le tour qui a vu le refus lève
+(`ClientAuthError`) ; une lecture sans réponse n'enregistre rien. L'itération qui a vu le refus lève
 toujours cette erreur attendue, écrite par le `Supervisor` à chaque lecture, et le nœud tourne. Le
 client tolère un mot de passe refusé à sa connexion, au démarrage du nœud, comme il tolère un
 amuled qui n'écoute pas encore. Après une connexion refusée, chaque appel lève `ClientAuthError`
@@ -919,33 +919,33 @@ aucun téléchargement ne démarre. Un nœud sans `download:` n'a pas cette dép
 **Les services de notification.** Chaque URL configurée est un service (`NotificationService`),
 nommé par le schéma de son URL et son audience, jamais par l'URL, qui porte le jeton d'un webhook :
 `discord community`, `discord community 2` pour un second pareil, sa dépendance `notifier discord
-community`. Après chaque envoi sans bug, le travail du notifieur du service enregistre s'il a
+community`. Après chaque envoi sans bug, le job du notifieur du service enregistre s'il a
 échoué : refusé par le service (`NotificationRefusedError`, une URL qu'apprise ne sait pas charger
 comprise, écrite à chaque envoi) ou au-delà de `notification_timeout_seconds`. Son alerte part par
 chaque service des opérations sauf le sien, qui ne peut porter ses propres refus : le plan de
 l'alerte nomme le service que le dispatcher saute. Le seul service des opérations en échec n'alerte
 que le journal.
 
-### 10.3 Les bugs d'un `Work`, la webui relancée
+### 10.3 Les bugs d'un job, la webui relancée
 
-Une propriété du composeur du crawl, `CrawlComposer.works`, construit chaque `Work` une fois, chacun
+Une propriété du composeur du crawl, `CrawlComposer.jobs`, construit chaque job une fois, chacun
 par sa classe, dans l'ordre où le `Supervisor` les démarre : la surveillance de la webui d'abord,
-puis les `Work` sur le client aMule, puis le travail du notifieur de chaque service. Un bug
+puis les jobs sur le client aMule, puis le job du notifieur de chaque service. Un bug
 n'est pas une panne : c'est notre code qui l'a, jamais une dépendance, et aucune ligne ne dit qu'un
-canal a des bugs. Le `Supervisor` juge chaque `Work` sur ses propres tours, comptés dans sa tâche
-sous `BUGS` : un tour qui lève autre chose qu'une erreur attendue, ou qui dépasse sa limite de
-temps, a rencontré un bug. Les tours sains d'un `Work` rapide ne cachent pas ainsi les bugs d'un
-lent. L'alerte porte le nom du `Work` dans le journal, qui le distingue des autres : la
-configuration refuse un mot-clé listé deux fois, la seule façon pour deux `Work` de partager un
-nom. Une ouverture ou une fin qui lève est un bug de ce tour, écrit avec sa trace, et rien d'autre.
-Aucun objet n'est reconstruit et le crawler ne redémarre jamais de lui-même : les autres `Work`
+canal a des bugs. Le `Supervisor` juge chaque job sur ses propres itérations, comptées dans sa tâche
+sous `BUGS` : une itération qui lève autre chose qu'une erreur attendue, ou qui dépasse sa limite de
+temps, a rencontré un bug. Les itérations saines d'un job rapide ne cachent pas ainsi les bugs d'un
+lent. L'alerte porte le nom du job dans le journal, qui le distingue des autres : la
+configuration refuse un mot-clé listé deux fois, la seule façon pour deux jobs de partager un
+nom. Une ouverture ou une fin qui lève est un bug de cette itération, écrit avec sa trace, et rien d'autre.
+Aucun objet n'est reconstruit et le crawler ne redémarre jamais de lui-même : les autres jobs
 tournent toujours, chaque bug garde sa ligne et sa trace, et l'opérateur redémarre le nœud ou
 signale le bug.
 
 La composition connecte le client aMule une fois, au démarrage, et le déconnecte au déroulé de
-l'arrêt, une fois chaque `Work` arrêté, avant d'arrêter la webui et de fermer les bases. Les
-dépendances des services de notification sont construites sur les services du notifieur des `Work` ;
-sans service configuré, rien n'est laissé à envoyer, et le notifieur n'a pas de travail.
+l'arrêt, une fois chaque job arrêté, avant d'arrêter la webui et de fermer les bases. Les
+dépendances des services de notification sont construites sur les services du notifieur des jobs ;
+sans service configuré, rien n'est laissé à envoyer, et le notifieur n'a pas de job.
 
 La webui n'est pas reconstruite : la composition la sert dès le démarrage sur un thread neuf
 (`composition/served_webui.py`), `ServedWebui` gardant le dernier, que l'arrêt du nœud arrête ; un
@@ -965,17 +965,17 @@ progrès de chaque fonction surveillée (`WatchedFunction`) : le crawl sur chaqu
 (`WatchedDownloads`). Une recherche fait progresser le crawl sur son canal dès qu'un fichier de sa
 réponse est enregistré, ou quand sa réponse ne contient aucun résultat, si bien qu'un nœud qui ne
 trouve rien n'alerte pas ; une réponse dont chaque résultat est illisible, une dérive du protocole
-du client, ne le fait pas progresser. Un tour de téléchargement fait progresser les téléchargements
+du client, ne le fait pas progresser. Une itération de téléchargement fait progresser les téléchargements
 quand chacune de ses étapes est faite : la liste du client lue, chaque écriture du suivi passée,
 l'espace libre mesuré et les candidats écrits, les téléchargements démarrés. Un candidat sauté pour
-une cible complète, ou différé faute d'espace, laisse le tour fait. `FunctionProgress`, construit
+une cible complète, ou différé faute d'espace, laisse l'itération faite. `FunctionProgress`, construit
 une fois par client à côté de ses dépendances, garde le dernier progrès de chacune sur l'horloge
-monotone. `StallWatch`, un `Work` par client (`stall watch amuled`), ouvre l'alerte d'une fonction
+monotone. `StallWatch`, un job par client (`stall watch amuled`), ouvre l'alerte d'une fonction
 sans progrès depuis le délai, compté depuis son dernier progrès ou depuis son premier regard, et la
 finit au premier progrès. La configuration refuse un délai sous deux fois l'attente la plus longue
 du backoff (2 x 390 s avec celui livré), si bien qu'un canal refusé deux fois de suite n'alerte
-pas, et un intervalle des tours de téléchargement à partir du tiers du délai, si bien que des tours
-sains n'alertent pas.
+pas, et un intervalle des itérations de téléchargement à partir du tiers du délai, si bien que des itérations
+saines n'alertent pas.
 
 ## 11. Invariants de conception (récapitulatif)
 
@@ -995,16 +995,16 @@ sains n'alertent pas.
 - **`catalog.db` est append-only, chaque table, et fusionnable ; `local.db` n'est jamais
   fusionnée.**
 - **Discipline de frontière** : absorber les échecs d'I/O externes attendus ; un bug du code
-  interne fait échouer son tour seul, écrit avec sa trace.
+  interne fait échouer son itération seule, écrite avec sa trace.
 
 ## 12. Repères dans le code
 
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
-| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/work_time_limits.py` (`AmuleWorkTimeLimits`, la limite de temps de chaque `Work`), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque `Work` du `Supervisor` compris), `composition/reading_composer.py` (`ReadingComposer`, ce qui vit autant qu'un thread qui lit pour la webui, les lectures de ses pages sur ses deux connexions), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf) |
-| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/work.py` (`Work`, `SupervisedWork`) |
+| Câblage | `composition/command_line.py` (`build_command_line`), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/job_time_limits.py` (`AmuleJobTimeLimits`, la limite de temps de chaque job), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque job du `Supervisor` compris), `composition/reading_composer.py` (`ReadingComposer`, ce qui vit autant qu'un thread qui lit pour la webui, les lectures de ses pages sur ses deux connexions), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads), `composition/served_webui.py` (`ServedWebui`, la webui servie sur son dernier thread, relancée sur un thread neuf) |
+| Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/job.py` (`Job`, `SupervisedJob`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health`) |
-| Les `Work` | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un `Work`, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un `Work`), `download_cycle.py` (`DownloadCycle`, un `Work`, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un `Work`), `webui_thread_watch.py` (`WebuiThreadWatch`, un `Work`), `stall_watch.py` (`StallWatch`, un `Work`), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
+| Les jobs | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un job, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un job), `download_cycle.py` (`DownloadCycle`, un job, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un job), `webui_thread_watch.py` (`WebuiThreadWatch`, un job), `stall_watch.py` (`StallWatch`, un job), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
 | Cas d'usage | `application/use_cases/` : les pages (`summarize_crawl.py`, `describe_*.py`, `list_*.py`, `run_console_query.py`), le contrôle de redémarrage (`request_shutdown.py`), le healthcheck (`check_health.py`), `validate_config.py`, `merge_catalogs.py` |
 | Config | `adapters/driven/config/` (lit les trois fichiers, résout `${VAR}`, les contrôle par leurs schémas pydantic et construit les objets du domaine), `domain/crawler_config.py` (les objets de `crawler.yml` et ses règles entre valeurs) |
 | Recherche (pure) | `domain/search/` (`backoff`, `answer`, `latest_search_start`) |
@@ -1012,7 +1012,7 @@ sains n'alertent pas.
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
 | Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
-| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les tours de chaque `Work`, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
+| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/command_line.py` (`build_command_line`) ; le one-shot : la ligne de commande appelle le port `ContainerBooter`, implémenté par la composition `composition/boot_composition.py` (`BootComposition`), qui lit les variables puis lance le cas d'usage `application/use_cases/boot_container.py` ; le port-sync : la ligne de commande appelle le port `PortSyncLoopRunner`, implémenté par la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui assemble `application/port_sync_lifecycle.py`) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |
@@ -1048,7 +1048,7 @@ le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, su
 pose pour tout le run un seul gestionnaire simple de SIGINT et de SIGTERM, que CPython exécute à la
 prochaine instruction du thread principal, quoi que tienne la boucle ; une requête SQLite le retarde
 jusqu'à son prochain contrôle ou sa fin. Le premier signal écrit sa ligne et demande l'arrêt : le
-dernier recours est armé dans le gestionnaire même, l'état du run change au tour suivant de la
+dernier recours est armé dans le gestionnaire même, l'état du run change à l'itération suivante de la
 boucle. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le gestionnaire
 ne lève rien, sa ligne perdue quand stderr n'a plus de lecteur : `sqlite3` avale une exception levée
 dans un gestionnaire de progression, et une levée à n'importe quelle instruction couperait une
@@ -1060,7 +1060,7 @@ demande par un signal ou le redémarrage de la webui (`RequestShutdown`), ou qua
 une erreur, à la sortie du dernier élément de son `async with`, le minuteur est réglé une dernière
 fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, les battements ne le
 repoussent plus, et seule la fin du processus l'annule, celles d'`asyncio` et de l'interpréteur
-comprises. Le délai d'arrêt est armé à la demande, au tour suivant de la boucle (`AsyncioShutdownDeadline`) :
+comprises. Le délai d'arrêt est armé à la demande, à l'itération suivante de la boucle (`AsyncioShutdownDeadline`) :
 il coupe aussi une étape du démarrage, la connexion à amuled surtout, `Shutdown deadline elapsed`,
 sortie 0. Ce qui retient encore le processus et que le délai ne coupe pas, une fermeture synchrone,
 une seconde fermeture après la coupure ou un thread que la sortie de l'interpréteur attend, tel un

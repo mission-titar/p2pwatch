@@ -1,5 +1,5 @@
 """The dispatch step: log + metrics always; a notification left for each service of its audience,
-for the notifier's work to send."""
+for the notifier's job to send."""
 
 import asyncio
 from collections.abc import Sequence
@@ -255,7 +255,7 @@ async def test_the_one_operations_service_refusing_is_alerted_in_the_log_alone()
 
 
 @pytest.mark.asyncio
-async def test_a_dispatch_suspends_nothing_so_a_turn_cut_after_it_has_left_its_notification() -> (
+async def test_a_dispatch_suspends_nothing_so_an_iteration_cut_after_it_left_its_notification() -> (
     None
 ):
     left, callbacks_run = _Left(), list[str]()

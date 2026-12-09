@@ -12,7 +12,7 @@ def _described_alerts(*open_alerts: OpenAlert) -> tuple[OpenAlert, ...]:
     return DescribeHealth(open_alert_store).describe_health().open_alerts
 
 
-def test_an_outage_and_a_work_s_bugs_are_both_described() -> None:
+def test_an_outage_and_a_job_s_bugs_are_both_described() -> None:
     assert _described_alerts(UNREACHABLE, WORK_BUGS) == (UNREACHABLE, WORK_BUGS)
 
 
