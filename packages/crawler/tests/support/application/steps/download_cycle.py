@@ -9,12 +9,12 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.wall_clock import WallClock
+from p2pwatch.application.steps.activity_progress import ActivityProgress
 from p2pwatch.application.steps.download_cycle import DownloadCycle
 from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
-from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.download.candidate import DownloadCandidate
 from p2pwatch.domain.download.disk_space import download_disk_dependency
@@ -25,7 +25,7 @@ from p2pwatch.domain.identifiers import ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.observation import FileObservation, ReportedFile
-from p2pwatch.domain.watched_function import WatchedDownloads
+from p2pwatch.domain.watched_activity import WatchedDownloads
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
 from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
@@ -106,14 +106,14 @@ class DownloadsProgress:
 
     def __init__(self) -> None:
         self._time = FakeTime()
-        self.function_progress = FunctionProgress(monotonic_clock=self._time.monotonic)
+        self.activity_progress = ActivityProgress(monotonic_clock=self._time.monotonic)
 
     async def moved_by(self, cycle: DownloadCycle) -> bool:
         """Whether a round of ``cycle``, a minute after the watch's start, moved the downloads."""
-        self.function_progress.start_watching()
+        self.activity_progress.start_watching()
         self._time.advance(timedelta(minutes=1))
         await cycle.run_once()
-        return self.function_progress.time_without_progress(DOWNLOADS) == timedelta(0)
+        return self.activity_progress.time_without_progress(DOWNLOADS) == timedelta(0)
 
 
 def build_cycle(
@@ -136,7 +136,7 @@ def build_cycle(
     poll_interval_seconds: float = 30.0,
     waker: FakeWaker | None = None,
     wait_clock: MonotonicClock | None = None,  # the wait's own: the tracker reads fake_time's
-    function_progress: FunctionProgress | None = None,
+    activity_progress: ActivityProgress | None = None,
 ) -> DownloadCycle:
     fake_time = fake_time or FakeTime()
     wall_clock = wall_clock or fake_time.wall
@@ -195,8 +195,8 @@ def build_cycle(
             node_id=NODE_ID,
             logger=logger,
         ),
-        function_progress=function_progress
-        or FunctionProgress(monotonic_clock=fake_time.monotonic),
+        activity_progress=activity_progress
+        or ActivityProgress(monotonic_clock=fake_time.monotonic),
         poll_interval_seconds=poll_interval_seconds,
         monotonic_clock=wait_clock or fake_time.monotonic,
         waker=waker or FakeWaker(),

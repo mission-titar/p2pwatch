@@ -125,7 +125,7 @@ async def test_one_file_s_completion_refused_starves_no_other_moving_the_downloa
     cycle = build_cycle(
         client=client,
         tracked_download_store=tracked_download_store,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert not await downloads.moved_by(cycle)
     # despite the failure on HASH_A
@@ -547,7 +547,7 @@ async def test_monitor_store_error_still_promotes_completions_in_same_cycle() ->
     cycle = build_cycle(
         client=client,
         tracked_download_store=tracked_download_store,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert not await downloads.moved_by(cycle)
     # HASH_A's completion is recorded despite the failure of reconcile_states on HASH_B
@@ -566,7 +566,7 @@ async def test_tracked_states_store_failure_is_absorbed_at_step_2() -> None:
     cycle = build_cycle(
         client=client,
         tracked_download_store=tracked_download_store,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     # Does not raise: both StoreError are absorbed.
     assert not await downloads.moved_by(cycle)
@@ -579,7 +579,7 @@ async def test_the_completions_re_read_refused_alone_moves_the_downloads_not() -
         client=FakeDownloadClient(),
         # The round's second read: step 1's passed, the starter's will.
         tracked_download_store=FakeTrackedDownloadStore(fail_tracked_states_read=2),
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
 
     assert not await downloads.moved_by(cycle)
@@ -601,7 +601,7 @@ async def test_presence_store_failure_is_absorbed_and_candidates_still_run() -> 
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert not await downloads.moved_by(cycle)  # does not raise
     assert tracked_download_store.states[HASH_A] is DownloadState.QUEUED

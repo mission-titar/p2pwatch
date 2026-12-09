@@ -71,7 +71,7 @@ from p2pwatch.domain.sharing_period import SharingPeriod
 from p2pwatch.domain.source import SourceKey, SourceRole
 from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, SourceUnderName
 from p2pwatch.domain.status_reading import ChannelStatus, ClientStatus, StatusReading
-from p2pwatch.domain.watched_function import WatchedCrawl
+from p2pwatch.domain.watched_activity import WatchedCrawl
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.application.use_cases.fake_console_query_runner import FakeConsoleQueryRunner
 from tests.fakes.application.use_cases.fake_crawl_summarizer import FakeCrawlSummarizer
@@ -379,9 +379,9 @@ _KAD_CRAWL = WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad
 _STALLED = OpenAlert(
     alert=HealthAlert(
         when_failing=ProgressStalledAlert(
-            function=_KAD_CRAWL, stalled_for_seconds=900.0, node_id=NodeId("n1")
+            activity=_KAD_CRAWL, stalled_for_seconds=900.0, node_id=NodeId("n1")
         ),
-        when_healthy_again=ProgressStalledAlertEnded(function=_KAD_CRAWL, node_id=NodeId("n1")),
+        when_healthy_again=ProgressStalledAlertEnded(activity=_KAD_CRAWL, node_id=NodeId("n1")),
     ),
     opened_at=datetime(2026, 6, 12, 14, 15, tzinfo=UTC),
 )

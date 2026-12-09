@@ -72,7 +72,7 @@ from p2pwatch.domain.observability.notification import (
 )
 from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
-from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
+from p2pwatch.domain.watched_activity import WatchedActivity, WatchedCrawl, WatchedDownloads
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -197,15 +197,15 @@ def _channel_alert(
     )
 
 
-def _watched(function: WatchedFunction) -> tuple[str, str]:
-    """What a stall alert calls ``function``, and where it runs: ``("search", "amuled kad")``."""
-    match function:
+def _watched(activity: WatchedActivity) -> tuple[str, str]:
+    """What a stall alert calls ``activity``, and where it runs: ``("search", "amuled kad")``."""
+    match activity:
         case WatchedCrawl():
-            return "search", f"{function.client_name} {function.channel}"
+            return "search", f"{activity.client_name} {activity.channel}"
         case WatchedDownloads():
-            return "downloads", function.client_name
+            return "downloads", activity.client_name
         case _:  # pragma: no cover
-            assert_never(function)
+            assert_never(activity)
 
 
 def _plan_decisions(event: DecisionsRecorded) -> ObservabilityPlan:
@@ -472,7 +472,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 node_id=event.node_id,
             )
         case ProgressStalledAlert():
-            what, where = _watched(event.function)
+            what, where = _watched(event.activity)
             return _relayed(
                 Severity.WARNING,
                 message=f"{what} stalled on {where} for {_duration(event.stalled_for_seconds)}",
@@ -480,7 +480,7 @@ def plan_observability(event: Event) -> ObservabilityPlan:
                 node_id=event.node_id,
             )
         case ProgressStalledAlertEnded():
-            what, where = _watched(event.function)
+            what, where = _watched(event.activity)
             return _relayed(
                 Severity.INFO, message=f"{what} on {where} moving again", node_id=event.node_id
             )

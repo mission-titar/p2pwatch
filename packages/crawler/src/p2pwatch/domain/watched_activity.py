@@ -1,4 +1,4 @@
-"""``WatchedFunction``: a function as its progress is watched, which stalls after 15 minutes
+"""``WatchedActivity``: an activity as its progress is watched, which stalls after 15 minutes
 without progress by default: the crawl on one channel of a client, or the downloads on a client."""
 
 from dataclasses import dataclass
@@ -22,4 +22,4 @@ class WatchedDownloads:
 
 
 # Never an external dependency.
-type WatchedFunction = WatchedCrawl | WatchedDownloads
+type WatchedActivity = WatchedCrawl | WatchedDownloads

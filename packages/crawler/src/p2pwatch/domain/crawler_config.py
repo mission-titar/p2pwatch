@@ -100,7 +100,7 @@ class ObservabilityConfig:
 
 @dataclass(kw_only=True, frozen=True)
 class HealthConfig:
-    """The ``health`` section: amuled's status read every minute, and a watched function stalled
+    """The ``health`` section: amuled's status read every minute, and a watched activity stalled
     after 15 minutes without progress, by default."""
 
     client_status_interval: timedelta

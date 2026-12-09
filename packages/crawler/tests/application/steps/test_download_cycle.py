@@ -5,8 +5,8 @@ import pytest
 
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
+from p2pwatch.application.steps.activity_progress import ActivityProgress
 from p2pwatch.application.steps.download_cycle import DownloadCycle
-from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.domain.client_errors import (
     ClientAuthError,
@@ -63,7 +63,7 @@ async def test_an_unavailable_client_skips_the_round_moving_the_downloads_not(
         decision_reader=FakeDecisionReader(
             candidates=(candidate(HASH_A, target_id=TargetId("062A")),)
         ),
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert not await downloads.moved_by(cycle)  # does not raise
     assert client.started == []  # iteration skipped (no candidates processed)
@@ -87,7 +87,7 @@ async def test_a_candidate_store_error_is_absorbed_moving_the_downloads_not() ->
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert not await downloads.moved_by(cycle)  # does not raise (StoreError absorbed)
 
@@ -110,7 +110,7 @@ async def test_start_unreachable_keeps_queued_and_is_tolerated_moving_the_downlo
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert not await downloads.moved_by(cycle)  # does not raise
     assert tracked_download_store.states[HASH_A] is DownloadState.QUEUED  # stays queued → caught up
@@ -136,7 +136,7 @@ async def test_completion_and_new_candidate_in_the_same_cycle_moving_the_downloa
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert await downloads.moved_by(cycle)
     assert (
@@ -282,7 +282,7 @@ async def test_start_store_failure_is_tolerated_moving_the_downloads_not() -> No
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        function_progress=downloads.function_progress,
+        activity_progress=downloads.activity_progress,
     )
     assert not await downloads.moved_by(cycle)  # does NOT raise (step-4 StoreError tolerated)
 
@@ -320,7 +320,7 @@ async def _alerts_over_a_quarter_hour(
     """Each alert's minute and event while amuled's downloads take a round a minute on one
     candidate for 15 min, the stall watch looking before each round."""
     fake_time, alert_dispatch = FakeTime(), FakeEventDispatch()
-    progress = FunctionProgress(monotonic_clock=fake_time.monotonic)
+    progress = ActivityProgress(monotonic_clock=fake_time.monotonic)
     cycle = build_cycle(
         client=FakeDownloadClient(),
         tracked_download_store=FakeTrackedDownloadStore(),
@@ -332,12 +332,12 @@ async def _alerts_over_a_quarter_hour(
         fake_time=fake_time,
         logger=logger,
         health_dispatch=alert_dispatch,
-        function_progress=progress,
+        activity_progress=progress,
     )
     watch = StallWatch(
         client_name=ClientName("amuled"),
         watched=[DOWNLOADS],
-        function_progress=progress,
+        activity_progress=progress,
         node_health=build_node_health(dispatch=alert_dispatch),
         monotonic_clock=fake_time.monotonic,
         node_id=NODE_ID,
@@ -392,7 +392,7 @@ async def test_an_output_directory_removed_stalls_the_downloads_at_15_min() -> N
     )
 
     assert alerts == [
-        (15, ProgressStalledAlert(function=DOWNLOADS, stalled_for_seconds=900.0, node_id=NODE_ID))
+        (15, ProgressStalledAlert(activity=DOWNLOADS, stalled_for_seconds=900.0, node_id=NODE_ID))
     ]
 
 

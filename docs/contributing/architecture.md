@@ -833,7 +833,7 @@ trace, et l'itération suivante de son job attend au moins 60 s (§3).
 ### 10.1 La santé du nœud
 
 Le nœud surveille ce qui l'empêcherait de chercher, de télécharger ou de prévenir l'opérateur : ce
-dont il dépend sans le contrôler, ses propres jobs, le progrès de ses fonctions, le thread de sa
+dont il dépend sans le contrôler, ses propres jobs, le progrès de ses activités, le thread de sa
 webui et sa boucle d'événements. Chaque ligne est un chemin de détection, de la vérification à ce
 qui s'ensuit :
 
@@ -846,7 +846,7 @@ qui s'ensuit :
 | le disque des téléchargements sous son plancher | la décision de téléchargement (`DownloadDecider`), à chaque mesure | 1 mesure | 1 mesure à son plancher ou au-dessus | l'alerte `amuled download disk low: under the 10.0 GiB floor` |
 | un service de notification ne prend pas nos envois | le job du notifieur du service (`NotificationSender`), à chaque envoi | 3 envois d'affilée | 3 envois d'affilée qu'il prend | l'alerte `discord community does not take our notifications`, par les autres services des opérations |
 | un job rencontre un bug | le `Supervisor`, à chaque itération | 3 itérations d'affilée | 3 itérations d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` |
-| une fonction surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
+| une activité surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
 | le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
 | la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans une itération de la boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
 | un arrêt que quelque chose retient | `FaulthandlerExitTimer`, armé dès que l'arrêt est décidé (§13) | le délai d'arrêt plus 5 s après la décision | | la pile de chaque thread sur stderr et la sortie 1, que Docker relance quand l'arrêt venait du redémarrage de la webui ; aucune alerte |
@@ -854,7 +854,7 @@ qui s'ensuit :
 
 La lecture d'état et `StallWatch` passent toutes les
 [`health.client_status_interval_seconds`](../settings.md#la-fréquence-de-lecture-du-statut-damule),
-une minute par défaut, et une fonction ne progresse plus après
+une minute par défaut, et une activité ne progresse plus après
 [`health.no_progress_alert_after_seconds`](../settings.md#le-délai-de-lalerte-sans-progrès), 15
 minutes par défaut : les durées du tableau et des textes sont celles des réglages par défaut.
 Chaque alerte a sa fin, qui dit le retour (`amuled reachable again`).
@@ -887,7 +887,7 @@ alerte sans fin. `NodeHealth` publie les ouvertes, chacune avec l'instant de son
 leurs deux lignes, et `/health` répond 503 tant qu'une est ouverte, chacune nommée par sa première
 ligne (§13). Elles ne survivent pas à un redémarrage : « node online » a pour seconde ligne
 `alerts reset`, qui dit de lire comme finies celles d'avant. Une panne envoie plusieurs alertes :
-amuled injoignable envoie la sienne, puis une par fonction surveillée, qui ne progresse plus.
+amuled injoignable envoie la sienne, puis une par activité surveillée, qui ne progresse plus.
 
 ### 10.2 Les dépendances externes
 
@@ -957,10 +957,10 @@ relance : le thread neuf se termine, relancé chaque minute, et l'alerte de la s
 au troisième. Une webui dont le thread vit mais qui ne répond plus, seul le healthcheck de Docker
 la voit (§13).
 
-### 10.4 Les fonctions qui ne progressent plus
+### 10.4 Les activités qui ne progressent plus
 
 Une règle n'attrape que les pannes que quelqu'un a listées ; le nœud surveille aussi le symptôme, le
-progrès de chaque fonction surveillée (`WatchedFunction`) : le crawl sur chaque canal d'un client
+progrès de chaque activité surveillée (`WatchedActivity`) : le crawl sur chaque canal d'un client
 (`WatchedCrawl`) et, sur un nœud qui télécharge, les téléchargements d'un client
 (`WatchedDownloads`). Une recherche fait progresser le crawl sur son canal dès qu'un fichier de sa
 réponse est enregistré, ou quand sa réponse ne contient aucun résultat, si bien qu'un nœud qui ne
@@ -968,9 +968,9 @@ trouve rien n'alerte pas ; une réponse dont chaque résultat est illisible, une
 du client, ne le fait pas progresser. Une itération de téléchargement fait progresser les téléchargements
 quand chacune de ses étapes est faite : la liste du client lue, chaque écriture du suivi passée,
 l'espace libre mesuré et les candidats écrits, les téléchargements démarrés. Un candidat sauté pour
-une cible complète, ou différé faute d'espace, laisse l'itération faite. `FunctionProgress`, construit
+une cible complète, ou différé faute d'espace, laisse l'itération faite. `ActivityProgress`, construit
 une fois par client à côté de ses dépendances, garde le dernier progrès de chacune sur l'horloge
-monotone. `StallWatch`, un job par client (`stall watch amuled`), ouvre l'alerte d'une fonction
+monotone. `StallWatch`, un job par client (`stall watch amuled`), ouvre l'alerte d'une activité
 sans progrès depuis le délai, compté depuis son dernier progrès ou depuis son premier regard, et la
 finit au premier progrès. La configuration refuse un délai sous deux fois l'attente la plus longue
 du backoff (2 x 390 s avec celui livré), si bien qu'un canal refusé deux fois de suite n'alerte
@@ -1012,7 +1012,7 @@ saines n'alertent pas.
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
 | Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
-| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/function_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque fonction surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
+| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/activity_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque activité surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/command_line.py` (`build_command_line`) ; le one-shot : la ligne de commande appelle le port `ContainerBooter`, implémenté par la composition `composition/boot_composition.py` (`BootComposition`), qui lit les variables puis lance le cas d'usage `application/use_cases/boot_container.py` ; le port-sync : la ligne de commande appelle le port `PortSyncLoopRunner`, implémenté par la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui assemble `application/port_sync_lifecycle.py`) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |

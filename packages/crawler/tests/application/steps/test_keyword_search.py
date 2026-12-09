@@ -15,11 +15,11 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import Sq
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
 )
+from p2pwatch.application.steps.activity_progress import ActivityProgress
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.cataloguer import Cataloguer
 from p2pwatch.application.steps.file_evaluator import FileEvaluator
-from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.search_worker import SearchWorker
@@ -38,7 +38,7 @@ from p2pwatch.domain.observability.events import (
 from p2pwatch.domain.observation import ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.status_reading import channel_dependency
-from p2pwatch.domain.watched_function import WatchedCrawl
+from p2pwatch.domain.watched_activity import WatchedCrawl
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
@@ -99,7 +99,7 @@ class _Searches:
         self.node_health = build_node_health(
             dispatch=self.alert_dispatch, logger=self.health_logger
         )
-        self.function_progress = FunctionProgress(monotonic_clock=self.monotonic_clock)
+        self.activity_progress = ActivityProgress(monotonic_clock=self.monotonic_clock)
 
     def stall_watch(self, client: Any) -> StallWatch:
         """The watch over the crawl on each channel of ``client``, as the node builds it."""
@@ -109,7 +109,7 @@ class _Searches:
                 WatchedCrawl(client_name=ClientName("amuled"), channel=channel)
                 for channel in client.channels()
             ],
-            function_progress=self.function_progress,
+            activity_progress=self.activity_progress,
             node_health=self.node_health,
             monotonic_clock=self.monotonic_clock,
             node_id=_NODE_ID,
@@ -170,7 +170,7 @@ class _Searches:
                     monotonic_clock=self.monotonic_clock,
                     node_health=self.node_health,
                     channel_dependency=dependency,
-                    function_progress=self.function_progress,
+                    activity_progress=self.activity_progress,
                 ),
                 time_limit=_DAY,
             )
@@ -419,7 +419,7 @@ def test_searches_answered_empty_or_recording_a_file_of_each_answer_stall_nothin
 
 
 _KAD_STALLED = ProgressStalledAlert(
-    function=WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad")),
+    activity=WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad")),
     stalled_for_seconds=900.0,
     node_id=_NODE_ID,
 )

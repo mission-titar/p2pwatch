@@ -31,7 +31,7 @@ from p2pwatch.domain.observability.events import (
     ProgressStalledAlertEnded,
 )
 from p2pwatch.domain.status_reading import CHANNEL_NOT_CONNECTED, SEARCHES_FAILED
-from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads, WatchedFunction
+from p2pwatch.domain.watched_activity import WatchedActivity, WatchedCrawl, WatchedDownloads
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_run_state_store import FakeRunStateStore
@@ -84,12 +84,12 @@ def _unreachable(*, for_seconds: float) -> ClientUnreachableAlert:
     )
 
 
-def _stalled(function: WatchedFunction, *, for_seconds: float) -> ProgressStalledAlert:
-    return ProgressStalledAlert(function=function, stalled_for_seconds=for_seconds, node_id=NODE_ID)
+def _stalled(activity: WatchedActivity, *, for_seconds: float) -> ProgressStalledAlert:
+    return ProgressStalledAlert(activity=activity, stalled_for_seconds=for_seconds, node_id=NODE_ID)
 
 
-def _moving_again(function: WatchedFunction) -> ProgressStalledAlertEnded:
-    return ProgressStalledAlertEnded(function=function, node_id=NODE_ID)
+def _moving_again(activity: WatchedActivity) -> ProgressStalledAlertEnded:
+    return ProgressStalledAlertEnded(activity=activity, node_id=NODE_ID)
 
 
 def _unreachable_login(_request: httpx.Request) -> httpx.Response:

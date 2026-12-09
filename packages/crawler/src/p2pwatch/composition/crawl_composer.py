@@ -36,6 +36,7 @@ from p2pwatch.application.ports.driven.run_state_reader import RunStateReader
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
+from p2pwatch.application.steps.activity_progress import ActivityProgress
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
@@ -46,7 +47,6 @@ from p2pwatch.application.steps.download_labeler import DownloadLabeler
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.file_evaluator import FileEvaluator
-from p2pwatch.application.steps.function_progress import FunctionProgress
 from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
@@ -80,7 +80,7 @@ from p2pwatch.domain.matching.engine import MatchingEngine
 from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
 from p2pwatch.domain.observability.notification_service import NotificationService
 from p2pwatch.domain.status_reading import channel_dependency, client_dependency
-from p2pwatch.domain.watched_function import WatchedCrawl, WatchedDownloads
+from p2pwatch.domain.watched_activity import WatchedCrawl, WatchedDownloads
 
 # One INFO progress line per this many files, so a long sweep visibly advances.
 _REEVALUATION_PROGRESS_EVERY_FILES = 200
@@ -236,8 +236,8 @@ class CrawlComposer:
         }
 
     @LockedCachedProperty
-    def function_progress(self) -> FunctionProgress:
-        return FunctionProgress(monotonic_clock=self._monotonic_clock)
+    def activity_progress(self) -> ActivityProgress:
+        return ActivityProgress(monotonic_clock=self._monotonic_clock)
 
     @LockedCachedProperty
     def time_limits(self) -> AmuleJobTimeLimits:
@@ -389,7 +389,7 @@ class CrawlComposer:
                         node_id=self._node_id,
                         logger=self._logger_factory(DownloadStarter.__module__),
                     ),
-                    function_progress=self.function_progress,
+                    activity_progress=self.activity_progress,
                     poll_interval_seconds=download.poll_interval_seconds,
                     monotonic_clock=self._monotonic_clock,
                     waker=self._waker,
@@ -451,7 +451,7 @@ class CrawlComposer:
                     monotonic_clock=self._monotonic_clock,
                     node_health=self.node_health,
                     channel_dependency=self.channel_dependencies[channel],
-                    function_progress=self.function_progress,
+                    activity_progress=self.activity_progress,
                 ),
                 time_limit=self.time_limits.of_search(keyword, channel=channel),
             )
@@ -472,7 +472,7 @@ class CrawlComposer:
             job=StallWatch(
                 client_name=self._client_name,
                 watched=(*crawl, *downloads),
-                function_progress=self.function_progress,
+                activity_progress=self.activity_progress,
                 node_health=self.node_health,
                 monotonic_clock=self._monotonic_clock,
                 node_id=self._node_id,
