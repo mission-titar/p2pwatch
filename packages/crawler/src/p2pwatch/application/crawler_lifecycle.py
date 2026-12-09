@@ -50,7 +50,7 @@ class CrawlerLifecycle:
         self._backoff.resume_waits()
         self._logger.info("crawler started: node_id=%s", self._node_id)
         if self._download_enabled:
-            self._logger.info("download enabled: download loop armed")
+            self._logger.info("download enabled: download jobs armed")
         await self._dispatch(
             CrawlerStarted(download_enabled=self._download_enabled, node_id=self._node_id)
         )

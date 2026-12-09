@@ -45,7 +45,7 @@ class _SearchRecordedHandler(logging.Handler):
         self.recorded = asyncio.Event()
 
     def emit(self, record: logging.LogRecord) -> None:
-        if "verdict(s) changed" in record.getMessage():
+        if "decision(s) changed" in record.getMessage():
             self.recorded.set()
 
 

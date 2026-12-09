@@ -610,6 +610,6 @@ async def test_a_search_logs_on_the_worker_logger_and_a_failed_observation_on_it
     await worker.search(Keyword("keroro"), channel=Channel("ed2k"))
 
     assert logger.lines == [
-        LoggedLine(level="info", message="client amule-1: 'keroro'/ed2k → 0 verdict(s) changed"),
+        LoggedLine(level="info", message="client amule-1: 'keroro'/ed2k → 0 decision(s) changed"),
     ]
     assert [line.level for line in cataloguer_logger.lines] == ["error"]

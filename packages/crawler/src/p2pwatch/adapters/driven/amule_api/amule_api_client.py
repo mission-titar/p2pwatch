@@ -205,7 +205,7 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
         try:
             await self._connect()
         except ApiUnreachableError as error:
-            _logger.warning("amuled unreachable at startup (%s): tolerated, the loops retry", error)
+            _logger.warning("amuled unreachable at startup (%s): tolerated, the jobs retry", error)
         except ApiAuthError as error:
             _logger.warning("login refused at startup (%s): tolerated", error)
         return self

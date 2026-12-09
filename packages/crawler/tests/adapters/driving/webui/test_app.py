@@ -367,7 +367,7 @@ async def test_health_is_503_naming_each_alert_open_by_its_first_line() -> None:
             "checks": [
                 {"name": "amuled unreachable for 2 min", "status": "DOWN"},
                 {
-                    "name": "status reading amuled: a bug at each of its last 3 turns",
+                    "name": "status reading amuled: a bug at each of its latest 3 iterations",
                     "status": "DOWN",
                 },
             ],
@@ -1317,8 +1317,8 @@ async def test_node_page_lists_each_alert_open_in_its_two_lines_since_its_openin
     assert await _alert_cells(UNREACHABLE, WORK_BUGS) == [
         *("amuled unreachable for 2 min", "impact: no search, no download"),
         "2026-06-12T14:02:00.000000+00:00",
-        "status reading amuled: a bug at each of its last 3 turns",
-        "cause: see this work&#39;s lines in the log",  # autoescaped
+        "status reading amuled: a bug at each of its latest 3 iterations",
+        "cause: see this job&#39;s lines in the log",  # autoescaped
         "2026-06-12T14:17:30.000000+00:00",
     ]
 

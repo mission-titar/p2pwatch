@@ -159,7 +159,7 @@ def test_a_service_never_answering_holds_none_of_another_service_s_sends(
         if isinstance(notification, RelayedLogLine)
     ] == [
         (Audience.OPERATIONS, "🟢 node online (download off)"),
-        (Audience.OPERATIONS, "Reevaluation: 0 files judged, 0 decisions changed"),
+        (Audience.OPERATIONS, "Reevaluation: 0 files evaluated, 0 decisions changed"),
         (Audience.OPERATIONS, "amuled unreachable for 2 min"),
     ]
     assert len(notifier.calls) == 3

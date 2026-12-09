@@ -261,14 +261,14 @@ async def test_full_mode_catalogues_queues_serves_the_webui_and_metrics_and_stop
         f"p2pwatch version {version('p2pwatch')}",
     ) in named_messages
     assert any(
-        name == "p2pwatch.application.steps.search_worker" and "verdict(s) changed" in message
+        name == "p2pwatch.application.steps.search_worker" and "decision(s) changed" in message
         for name, message in named_messages
     )
     assert (
         "p2pwatch.application.crawler_lifecycle",
         "crawler started: node_id=wired-node",
     ) in named_messages
-    assert "Reevaluation: 0 files judged, 0 decisions changed" in caplog.messages
+    assert "Reevaluation: 0 files evaluated, 0 decisions changed" in caplog.messages
     assert (
         "p2pwatch.application.steps.download_decider",
         f"candidate file={_HASH} queued for download",
@@ -677,7 +677,7 @@ async def test_a_node_starting_while_amuled_is_down_tries_its_login_before_it_st
     started = caplog.messages.index("crawler started: node_id=wired-node")
     assert [message for message in caplog.messages[:started] if "amuled" in message] == [
         "amuled unreachable at startup (POST /api/v1/auth/login: 503 daemon_unreachable: nope):"
-        " tolerated, the loops retry"
+        " tolerated, the jobs retry"
     ]
 
 
@@ -889,8 +889,8 @@ async def test_a_restart_on_the_same_policy_re_evaluates_the_catalogue_again(
 
     reevaluations = [message for message in caplog.messages if message.startswith("Reevaluation")]
     assert reevaluations == [
-        "Reevaluation: 0 files judged, 0 decisions changed",
-        "Reevaluation: 0 files judged, 0 decisions changed",
+        "Reevaluation: 0 files evaluated, 0 decisions changed",
+        "Reevaluation: 0 files evaluated, 0 decisions changed",
     ]
 
 

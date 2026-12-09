@@ -283,14 +283,15 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ev.JobBugsAlert(job_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
-            message="search 'keroro' amuled ed2k: a bug at each of its last 3 turns",
-            detail="cause: see this work's lines in the log",
+            message="search 'keroro' amuled ed2k: a bug at each of its latest 3 iterations",
+            detail="cause: see this job's lines in the log",
         ),
     ),
     (
         ev.JobBugsAlertEnded(job_name="search 'keroro' amuled ed2k", in_a_row=3, node_id=_NODE_ID),
         _relayed(
-            Severity.INFO, message="search 'keroro' amuled ed2k: 3 turns in a row without a bug"
+            Severity.INFO,
+            message="search 'keroro' amuled ed2k: 3 iterations in a row without a bug",
         ),
     ),
     (
@@ -334,7 +335,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
             summary=ev.ReevaluationSummary(files_evaluated=2162, files_skipped=0, rows_written=29),
             node_id=_NODE_ID,
         ),
-        _relayed(Severity.INFO, message="Reevaluation: 2162 files judged, 29 decisions changed"),
+        _relayed(Severity.INFO, message="Reevaluation: 2162 files evaluated, 29 decisions changed"),
     ),
     (
         ev.ReevaluationReported(
@@ -343,7 +344,7 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         ),
         _relayed(
             Severity.WARNING,
-            message="Reevaluation: 2159 of 2162 files judged, 29 decisions changed, 3 skipped "
+            message="Reevaluation: 2159 of 2162 files evaluated, 29 decisions changed, 3 skipped "
             "(their decisions may be stale)",
         ),
     ),

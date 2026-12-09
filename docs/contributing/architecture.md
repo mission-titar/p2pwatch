@@ -846,7 +846,7 @@ qui s'ensuit :
 | le réseau refuse les recherches d'un canal | chaque recherche (`KeywordSearch`) | 3 recherches d'affilée | 3 recherches d'affilée qu'il accepte | l'alerte `amuled ed2k: the network refuses our searches` |
 | le disque des téléchargements sous son plancher | la décision de téléchargement (`DownloadDecider`), à chaque mesure | 1 mesure | 1 mesure à son plancher ou au-dessus | l'alerte `amuled download disk low: under the 10.0 GiB floor` |
 | un service de notification ne prend pas nos envois | le job du notifieur du service (`NotificationSender`), à chaque envoi | 3 envois d'affilée | 3 envois d'affilée qu'il prend | l'alerte `discord community does not take our notifications`, par les autres services des opérations |
-| un job rencontre un bug | le `Supervisor`, à chaque itération | 3 itérations d'affilée | 3 itérations d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its last 3 turns` |
+| un job rencontre un bug | le `Supervisor`, à chaque itération | 3 itérations d'affilée | 3 itérations d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its latest 3 iterations` |
 | une activité surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
 | le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
 | la boucle d'événements gelée | `FaulthandlerExitTimer` (§13) | 5 minutes sans une itération de la boucle | | la pile de chaque thread sur stderr, la sortie 1, et Docker relance le crawler ; aucune alerte |
