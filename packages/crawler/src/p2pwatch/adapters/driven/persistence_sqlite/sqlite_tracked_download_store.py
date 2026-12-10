@@ -6,7 +6,7 @@ disciplines as the other stores (data-model spec §7): the given instant convert
 ``immediate_transaction``, ``wrap_sqlite_errors``.
 
 Methods take a ``FileKey``; rows are keyed by its ``file_id`` (stage 2 spec D19). Each write
-stores the instant the use-case gives it. ``record_queued`` is dedup-safe (PK = ``file_id``,
+stores the instant its caller gives it. ``record_queued`` is dedup-safe (PK = ``file_id``,
 ``ON CONFLICT DO NOTHING``); ``set_completed`` stamps ``completed_at_micros``; ``set_seen`` stamps
 ``latest_seen_at_micros`` and the lifecycle columns (stage 2 spec D12), which
 ``read_latest_seen_at_by_file`` reads back for the lost-download detection;
