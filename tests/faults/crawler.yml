@@ -1,4 +1,4 @@
-# FAULT crawler.yml: the smoke's, with short health settings and two services on gotify.
+# FAULT crawler.yml: the smoke's, with short health settings and two destinations on gotify.
 shutdown_deadline_seconds: 5.0
 
 amule_api_password: ${AMULE_API_PASSWORD}

@@ -300,7 +300,7 @@ sollicitée). Sept choses :
    `network_mode`, `PORT_SYNC`, montages d'`ed2k` sous `ed2k/`, **aucun volume nommé** ;
 7. sur la **pile de pannes**, la pile smoke sous `tests/faults/compose.yaml`, un serveur gotify
    reçoit l'alerte puis sa fin : d'amuled arrêté (`s6-svc -d`) puis relancé (`-u`), `/health`
-   la listant puis plus ; d'un service de notification au mauvais jeton, reçue par l'autre ; du
+   la listant puis plus ; d'une destination de notification au mauvais jeton, reçue par l'autre ; du
    disque de téléchargement, un tmpfs de 128 Mio, rempli sous son plancher de 64 Mio puis libéré.
    Le test démarre gotify d'abord, y crée une application (`POST /application`, l'API publiée de
    gotify) et passe son jeton au cœur en `GOTIFY_TOKEN`, puis démarre `ed2k` et le cœur, lus
@@ -378,7 +378,7 @@ les trois arrêts du cœur, `test_a_compose_stop_of_the_core_exits_0_before_its_
 les 2 cas paramétrés de `test_the_deploy_layout_renders` (`direct` et `vpn`),
 `test_gluetun_opens_only_the_forwarded_port_read`, `test_a_file_amuled_shares_is_recorded_completed`,
 et les trois de la pile de pannes, `test_amuled_stopped_then_started_is_alerted_then_ended`,
-`test_a_service_refusing_our_sends_is_alerted_on_the_other` et
+`test_a_destination_refusing_our_sends_is_alerted_on_the_other` et
 `test_the_disk_filled_past_its_floor_then_freed_is_alerted_then_ended`.
 Sous Docker Desktop, les mêmes 21 (le 2026-12-06, l'encadré ci-dessus). En CI les images sont préconstruites
 et `IMAGE_TAG` est posée, si bien que `test_build_succeeds` est **ignoré** (20 passés, 1 skip) et que

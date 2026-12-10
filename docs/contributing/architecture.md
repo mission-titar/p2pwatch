@@ -841,8 +841,8 @@ classe écrit ses paires (nom, texte), que le store garde telles quelles pour l'
 scrape `/metrics` par défaut : pointez-y votre propre Prometheus si vous voulez des tableaux de
 bord.
 
-**Discipline de frontière** : les échecs d'appel au démon, et les envois que refuse un
-service de notification ou qui dépassent `notification_timeout_seconds`, sont **absorbés**
+**Discipline de frontière** : les échecs d'appel au démon, et les envois que refuse une
+destination de notification ou qui dépassent `notification_timeout_seconds`, sont **absorbés**
 (dégradation), écrits en une ligne ; toute autre exception du notifieur est un bug, écrit avec sa
 trace (§10.3) ; un échec dans un composant in-process testé à 100 % (par exemple
 `InMemoryNodeMetricStore`) est un bug, pas un transitoire : il fait échouer son itération, écrit
@@ -862,7 +862,7 @@ qui s'ensuit :
 | un canal hors de son réseau | la lecture d'état | 6 lectures d'affilée | 6 lectures d'affilée sur son réseau | l'alerte `amuled kad: off its network for 5 min` |
 | le réseau refuse les recherches d'un canal | chaque recherche (`KeywordSearch`) | 3 recherches d'affilée | 3 recherches d'affilée qu'il accepte | l'alerte `amuled ed2k: the network refuses our searches` |
 | le disque des téléchargements sous son plancher | la décision de téléchargement (`DownloadDecider`), à chaque mesure | 1 mesure | 1 mesure à son plancher ou au-dessus | l'alerte `amuled download disk low: under the 10.0 GiB floor` |
-| un service de notification ne prend pas nos envois | le job du notifieur du service (`NotificationSender`), à chaque envoi | 3 envois d'affilée | 3 envois d'affilée qu'il prend | l'alerte `discord community does not take our notifications`, par les autres services des opérations |
+| une destination de notification ne prend pas nos envois | le job du notifieur de la destination (`NotificationSender`), à chaque envoi | 3 envois d'affilée | 3 envois d'affilée qu'elle prend | l'alerte `discord community does not take our notifications`, par les autres destinations des opérations |
 | un job rencontre un bug | le `Supervisor`, à chaque itération | 3 itérations d'affilée | 3 itérations d'affilée sans bug | l'alerte `search 'keroro' amuled ed2k: a bug at each of its latest 3 iterations` |
 | une activité surveillée ne progresse plus | `StallWatch` | 15 minutes sans progrès | son premier progrès | l'alerte `search stalled on amuled kad for 15 min` |
 | le thread de la webui terminé | `WebuiThreadWatch`, chaque minute | 1 regard | | le thread relancé, un bug de la surveillance : l'alerte de ses bugs au troisième regard d'affilée qui le trouve terminé |
