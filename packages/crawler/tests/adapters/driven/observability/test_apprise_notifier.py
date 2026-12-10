@@ -63,14 +63,14 @@ def _notifier(
 ) -> tuple[AppriseNotifier, list[FakeApprise]]:
     """The notifier and every apprise object it builds, in order, each answering ``status``; the
     third URL's titles go without the node's prefix."""
-    destinations = (
+    destination_configs = (
         ("discord://x", Audience.COMMUNITY, True),
         ("ntfy://y", Audience.OPERATIONS, True),
         ("discord://z", Audience.COMMUNITY, False),
     )
     built: list[FakeApprise] = []
     factory = _AppriseFactory(status=status, built=built)
-    return AppriseNotifier(destinations, apprise_factory=factory), built
+    return AppriseNotifier(destination_configs, apprise_factory=factory), built
 
 
 async def _sent_without_the_node_prefix(notification: Notification) -> dict[str, object]:
@@ -139,12 +139,12 @@ def test_each_url_is_a_destination_named_by_scheme_and_audience_a_second_alike_b
 
 
 def test_a_scheme_is_read_in_lower_case_and_a_url_without_one_is_of_the_unknown_scheme() -> None:
-    destinations = (
+    destination_configs = (
         ("Discord://x", Audience.COMMUNITY, True),
         ("a-token", Audience.OPERATIONS, True),
     )
 
-    notifier = AppriseNotifier(destinations, apprise_factory=apprise.Apprise)
+    notifier = AppriseNotifier(destination_configs, apprise_factory=apprise.Apprise)
 
     assert [str(destination) for destination in notifier.destinations()] == [
         "discord community",

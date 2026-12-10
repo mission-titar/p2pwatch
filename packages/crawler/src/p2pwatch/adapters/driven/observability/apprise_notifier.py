@@ -44,7 +44,7 @@ from p2pwatch.domain.observability.policy import code_span
 from p2pwatch.domain.observability.severity import Severity
 
 # (url, audience, node_prefix), from the config's ``observability.notifications``.
-AppriseDestinations = Sequence[tuple[str, Audience, bool]]
+AppriseDestinationConfigs = Sequence[tuple[str, Audience, bool]]
 
 _NOTIFY_TYPES: dict[Severity, object] = {
     Severity.DEBUG: apprise.NotifyType.INFO,
@@ -145,10 +145,10 @@ class AppriseNotifier(Notifier):
     that URL alone, one per node."""
 
     def __init__(
-        self, destinations: AppriseDestinations, *, apprise_factory: AppriseFactory
+        self, destination_configs: AppriseDestinationConfigs, *, apprise_factory: AppriseFactory
     ) -> None:
         self._url_and_prefix_of: dict[NotificationDestination, tuple[str, bool]] = {}
-        for url, audience, node_prefix in destinations:
+        for url, audience, node_prefix in destination_configs:
             scheme = _scheme(url)
             alike = sum(
                 (s.scheme, s.audience) == (scheme, audience) for s in self._url_and_prefix_of
