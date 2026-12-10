@@ -30,7 +30,7 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
-from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.observability.policy import (
     ObservabilityPlan,
     audience_of,
@@ -48,7 +48,7 @@ _SOURCE = SourceKey(network=Network.ED2K, native_id="1f2e3d4c" * 4)
 _FILE = FileKey(network=Network.ED2K, native_id="8f3a1c0b9e7d44a2b6c1f0e9d8a7b6c5")
 _062A = (ev.TargetTitle(target_id=TargetId("062A"), title="Les demoiselles cambrioleuses"),)
 _NODE_ID = NodeId("titar-node-1")
-_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY)
+_DISCORD = NotificationDestination(scheme="discord", audience=Audience.COMMUNITY)
 _AMULED_KAD_CRAWL = WatchedCrawl(client_name=ClientName("amuled"), channel=Channel("kad"))
 _AMULED_DOWNLOADS = WatchedDownloads(client_name=ClientName("amuled"))
 
@@ -59,7 +59,7 @@ def _relayed(
     message: str,
     detail: str | None = None,
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = (),
-    skipped_service: NotificationService | None = None,
+    skipped_destination: NotificationDestination | None = None,
 ) -> ObservabilityPlan:
     """An operations plan: its log line relayed under the event's node, its two lines joined."""
     return ObservabilityPlan(
@@ -69,7 +69,7 @@ def _relayed(
         notification=RelayedLogLine(
             message=message, detail=detail, severity=severity, node_id=_NODE_ID
         ),
-        skipped_service=skipped_service,
+        skipped_destination=skipped_destination,
     )
 
 
@@ -263,20 +263,20 @@ CASES: list[tuple[ev.Event, ObservabilityPlan]] = [
         _relayed(Severity.INFO, message="amuled download disk above its floor again"),
     ),
     (
-        ev.SendsFailedAlert(notification_service=_DISCORD, node_id=_NODE_ID),
+        ev.SendsFailedAlert(notification_destination=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.WARNING,
             message="discord community does not take our notifications",
             detail="impact: the notifications sent to it are lost",
-            skipped_service=_DISCORD,
+            skipped_destination=_DISCORD,
         ),
     ),
     (
-        ev.SendsFailedAlertEnded(notification_service=_DISCORD, node_id=_NODE_ID),
+        ev.SendsFailedAlertEnded(notification_destination=_DISCORD, node_id=_NODE_ID),
         _relayed(
             Severity.INFO,
             message="discord community takes our notifications again",
-            skipped_service=_DISCORD,
+            skipped_destination=_DISCORD,
         ),
     ),
     (

@@ -1,6 +1,6 @@
-"""The notifier's jobs as the crawl's composer builds them: one per service, one send's timeout and
-the margin their time limit; a service that never answers holds none of another's sends, and one
-meeting a bug at every send alerts on its own job alone. Its lifecycle runs them on the
+"""The notifier's jobs as the crawl's composer builds them: one per destination, one send's timeout
+and the margin their time limit; a destination that never answers holds none of another's sends,
+and one meeting a bug at every send alerts on its own job alone. Its lifecycle runs them on the
 virtual-time loop, from the node's own events to its last sends."""
 
 import sqlite3
@@ -16,10 +16,10 @@ from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.composition.crawl_composer import CrawlComposer
 from p2pwatch.domain.observability.events import JobBugsAlert
 from p2pwatch.domain.observability.notification import RelayedLogLine, TierRise
-from p2pwatch.domain.observability.notification_service import Audience
+from p2pwatch.domain.observability.notification_destination import Audience
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
+from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
@@ -36,7 +36,7 @@ from tests.support.composition.crawl_composer import (
 )
 from tests.support.virtual_time import VirtualLoop, running_virtual_loop
 
-_COMMUNITY, _OPERATIONS = ONE_SERVICE_PER_AUDIENCE
+_COMMUNITY, _OPERATIONS = ONE_DESTINATION_PER_AUDIENCE
 _CONNECTED = {"state": "connected", "high_id": True, "firewalled_tcp": False}
 # A search's answer the shipped matcher rates at `notify` on 062A: a tier rise for the community.
 _NOTIFY_RESULT = {
@@ -114,7 +114,7 @@ def _status_unreachable(api: FakeAmuleApi) -> None:
 
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
-async def test_each_service_s_sending_is_a_job_of_its_own_one_send_s_timeout_and_the_margin(
+async def test_each_destination_s_sending_is_a_job_of_its_own_one_send_s_timeout_and_the_margin(
     *, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
     loop = running_virtual_loop()
@@ -133,14 +133,14 @@ async def test_each_service_s_sending_is_a_job_of_its_own_one_send_s_timeout_and
         if str(supervised.job).startswith("notification sending ")
     ]
     assert sending == [
-        (f"notification sending {service}", timedelta(minutes=5, seconds=5))
-        for service in ONE_SERVICE_PER_AUDIENCE
+        (f"notification sending {destination}", timedelta(minutes=5, seconds=5))
+        for destination in ONE_DESTINATION_PER_AUDIENCE
     ]
 
 
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
-async def test_a_service_never_answering_holds_none_of_another_service_s_sends(
+async def test_a_destination_never_answering_holds_none_of_another_destination_s_sends(
     *, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
     loop = running_virtual_loop()
@@ -176,7 +176,7 @@ async def test_a_service_never_answering_holds_none_of_another_service_s_sends(
 
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
-async def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_job_alone(
+async def test_one_destination_meeting_a_bug_at_every_send_alerts_on_its_own_job_alone(
     *, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
     loop = running_virtual_loop()

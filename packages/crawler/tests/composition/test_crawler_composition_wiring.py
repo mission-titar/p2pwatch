@@ -429,7 +429,7 @@ async def test_every_job_the_node_builds_has_a_name_of_its_own(
     sink = ThreadingHTTPServer(("127.0.0.1", 0), FakeNotificationSink)
     FakeNotificationSink.received = []
     threading.Thread(target=sink.serve_forever, daemon=True).start()
-    # Two services alike, two keywords on each channel: a job's alert is keyed by its name.
+    # Two destinations alike, two keywords on each channel: a job's alert is keyed by its name.
     notification = {"url": f"json://127.0.0.1:{sink.server_port}/", "audience": "operations"}
     download = {"enabled": True, "poll_interval_seconds": 0.05, "output_dir": str(tmp_path)}
     config = _config(
@@ -450,7 +450,8 @@ async def test_every_job_the_node_builds_has_a_name_of_its_own(
         for message in caplog.messages
         if ": time limit " in message
     ]
-    # The status reading, the downloads' two, 4 searches, the two watches, a sending per service.
+    # The status reading, the downloads' two, 4 searches, the two watches, a sending per
+    # destination.
     assert len(names) == 11
     assert len(set(names)) == len(names), names
 

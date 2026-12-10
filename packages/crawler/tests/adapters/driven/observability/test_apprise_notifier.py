@@ -1,5 +1,5 @@
-"""Apprise notifier: each target URL a service named by its scheme and its audience, sent to
-through an apprise object of its own per node, the node in the title of the services that ask
+"""Apprise notifier: each target URL a destination named by its scheme and its audience, sent to
+through an apprise object of its own per node, the node in the title of the destinations that ask
 for it, each kind's Markdown and notify type, mentions neutralised, a relayed log line sent
 untitled, any answer but a success a refusal."""
 
@@ -26,8 +26,8 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
+from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.observability.notification_sends import NotificationRefusedError
-from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.source import SourceKey
 from tests.contracts.application.ports.driven.notifier_contract import NotifierContract
@@ -40,10 +40,10 @@ _062A = TargetTitle(target_id=TargetId("062A"), title="Les demoiselles cambriole
 _062B = TargetTitle(target_id=TargetId("062B"), title="Le grand combat sous-marin")
 _LINE = RelayedLogLine(message="online", severity=Severity.INFO, node_id=_NODE_ID)
 
-# The services of ``_notifier``'s three URLs, in the order configured.
-_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY)
-_NTFY = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS)
-_SECOND_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
+# The destinations of ``_notifier``'s three URLs, in the order configured.
+_DISCORD = NotificationDestination(scheme="discord", audience=Audience.COMMUNITY)
+_NTFY = NotificationDestination(scheme="ntfy", audience=Audience.OPERATIONS)
+_SECOND_DISCORD = NotificationDestination(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -74,7 +74,7 @@ def _notifier(
 
 
 async def _sent_without_the_node_prefix(notification: Notification) -> dict[str, object]:
-    """What the service whose title has no node prefix is sent for ``notification``."""
+    """What the destination whose title has no node prefix is sent for ``notification``."""
     notifier, built = _notifier()
     await notifier.notify(_SECOND_DISCORD, notification=notification)
     [call] = built[0].sent
@@ -119,7 +119,7 @@ class TestAppriseNotifier(NotifierContract):
     def refusing_notifier(self) -> Notifier:
         return _notifier(apprise.AppriseResultStatus.FAILURE)[0]
 
-    def configured_services(self) -> tuple[NotificationService, ...]:
+    def configured_destinations(self) -> tuple[NotificationDestination, ...]:
         return (_DISCORD, _NTFY, _SECOND_DISCORD)
 
     def sent_under(self) -> list[str]:
@@ -130,28 +130,33 @@ class TestAppriseNotifier(NotifierContract):
         ]
 
 
-def test_each_url_is_a_service_named_by_its_scheme_and_audience_a_second_alike_by_its_ordinal() -> (
+def test_each_url_is_a_destination_named_by_scheme_and_audience_a_second_alike_by_its_ordinal() -> (
     None
 ):
     notifier, _ = _notifier()
 
-    assert notifier.services() == (_DISCORD, _NTFY, _SECOND_DISCORD)
+    assert notifier.destinations() == (_DISCORD, _NTFY, _SECOND_DISCORD)
 
 
 def test_a_scheme_is_read_in_lower_case_and_a_url_without_one_is_of_the_unknown_scheme() -> None:
     targets = (("Discord://x", Audience.COMMUNITY, True), ("a-token", Audience.OPERATIONS, True))
 
-    services = AppriseNotifier(targets, apprise_factory=apprise.Apprise).services()
+    destinations = AppriseNotifier(targets, apprise_factory=apprise.Apprise).destinations()
 
-    assert [str(service) for service in services] == ["discord community", "unknown operations"]
+    assert [str(destination) for destination in destinations] == [
+        "discord community",
+        "unknown operations",
+    ]
 
 
-def test_a_notifier_without_a_url_has_no_service() -> None:
-    assert AppriseNotifier((), apprise_factory=apprise.Apprise).services() == ()
+def test_a_notifier_without_a_url_has_no_destination() -> None:
+    assert AppriseNotifier((), apprise_factory=apprise.Apprise).destinations() == ()
 
 
 @pytest.mark.asyncio
-async def test_each_service_is_sent_to_through_an_apprise_object_holding_its_url_alone() -> None:
+async def test_each_destination_is_sent_to_through_an_apprise_object_holding_its_url_alone() -> (
+    None
+):
     notifier, built = _notifier()
     built_before_a_notification = list(built)
 
@@ -180,7 +185,9 @@ async def test_each_apprise_object_names_the_node_and_sends_no_image() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_node_keeps_its_apprise_object_per_service_and_another_node_gets_its_own() -> None:
+async def test_a_node_keeps_its_apprise_object_per_destination_and_another_node_gets_its_own() -> (
+    None
+):
     notifier, built = _notifier()
     other_node = CompletedDownload(
         target_titles=(_062A,), filename="Keroro 062.avi", node_id=NodeId("titar-node-2")
@@ -198,7 +205,7 @@ async def test_a_node_keeps_its_apprise_object_per_service_and_another_node_gets
 
 
 @pytest.mark.asyncio
-async def test_the_node_prefix_goes_into_the_title_of_the_services_that_ask_for_it() -> None:
+async def test_the_node_prefix_goes_into_the_title_of_the_destinations_that_ask_for_it() -> None:
     notifier, built = _notifier()
 
     await notifier.notify(_DISCORD, notification=_rise(DecisionTier.DOWNLOAD))
@@ -417,7 +424,7 @@ async def test_a_backtick_in_a_source_name_cannot_close_its_code_span() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_send_its_service_does_not_take_is_refused_with_apprise_s_answer() -> None:
+async def test_a_send_its_destination_does_not_take_is_refused_with_apprise_s_answer() -> None:
     notifier, _ = _notifier(apprise.AppriseResultStatus.FAILURE)
 
     with pytest.raises(NotificationRefusedError, match=r"^the service refused it \(FAILURE\)$"):
@@ -425,7 +432,7 @@ async def test_a_send_its_service_does_not_take_is_refused_with_apprise_s_answer
 
 
 @pytest.mark.asyncio
-async def test_a_real_apprise_whose_service_refuses_the_send_raises_a_refusal() -> None:
+async def test_a_real_apprise_whose_destination_refuses_the_send_raises_a_refusal() -> None:
     with socket.socket() as probe:  # once closed, nothing listens on its port
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -433,10 +440,10 @@ async def test_a_real_apprise_whose_service_refuses_the_send_raises_a_refusal() 
         ((f"json://127.0.0.1:{port}/", Audience.COMMUNITY, False),),
         apprise_factory=apprise.Apprise,
     )
-    [service] = notifier.services()
+    [destination] = notifier.destinations()
 
     with pytest.raises(NotificationRefusedError, match=r"^the service refused it \(FAILURE\)$"):
-        await notifier.notify(service, notification=_LINE)
+        await notifier.notify(destination, notification=_LINE)
 
 
 @pytest.mark.asyncio
@@ -445,8 +452,8 @@ async def test_a_url_a_real_apprise_cannot_load_is_refused_at_each_send() -> Non
     notifier = AppriseNotifier(
         (("discord://x", Audience.COMMUNITY, False),), apprise_factory=apprise.Apprise
     )
-    [service] = notifier.services()
+    [destination] = notifier.destinations()
 
     for _ in range(2):
         with pytest.raises(NotificationRefusedError, match=r"^apprise could not load its URL$"):
-            await notifier.notify(service, notification=_LINE)
+            await notifier.notify(destination, notification=_LINE)

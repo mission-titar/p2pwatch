@@ -50,7 +50,7 @@ from p2pwatch.domain.crawler_config import (
     cross_value_problems,
 )
 from p2pwatch.domain.invalid_config import InvalidConfigError
-from p2pwatch.domain.observability.notification_service import Audience
+from p2pwatch.domain.observability.notification_destination import Audience
 
 _FILE_NAME = "crawler.yml"
 

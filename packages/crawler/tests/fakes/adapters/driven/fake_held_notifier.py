@@ -1,7 +1,7 @@
 import asyncio
 
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_service import NotificationService
+from p2pwatch.domain.observability.notification_destination import NotificationDestination
 from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 
 
@@ -13,6 +13,8 @@ class FakeHeldNotifier(FakeNotifier):
         super().__init__()
         self.reached = asyncio.Event()
 
-    async def notify(self, service: NotificationService, *, notification: Notification) -> None:
+    async def notify(
+        self, destination: NotificationDestination, *, notification: Notification
+    ) -> None:
         self.reached.set()
         await asyncio.Event().wait()

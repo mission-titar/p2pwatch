@@ -1,5 +1,5 @@
-"""The dispatch step: log + metrics always; a notification left for each service of its audience,
-for the notifier's job to send."""
+"""The dispatch step: log + metrics always; a notification left for each destination of its
+audience, for the notifier's job to send."""
 
 import asyncio
 from collections.abc import Sequence
@@ -26,10 +26,10 @@ from p2pwatch.domain.observability.notification import (
     RelayedLogLine,
     TierRise,
 )
-from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
-from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE
+from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE
 
 _NODE_ID = NodeId("titar-node-1")
 _COMPLETED = ev.DownloadCompleted(
@@ -44,21 +44,21 @@ _COMPLETED_NOTIFICATION = CompletedDownload(
     node_id=_NODE_ID,
 )
 
-_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY)
-_NTFY = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS)
-_SECOND_DISCORD = NotificationService(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
+_DISCORD = NotificationDestination(scheme="discord", audience=Audience.COMMUNITY)
+_NTFY = NotificationDestination(scheme="ntfy", audience=Audience.OPERATIONS)
+_SECOND_DISCORD = NotificationDestination(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
 
 
 class _Left:
-    """Keeps each notification the dispatcher leaves, with the services it is left for."""
+    """Keeps each notification the dispatcher leaves, with the destinations it is left for."""
 
     def __init__(self) -> None:
-        self.notifications: list[tuple[Notification, tuple[NotificationService, ...]]] = []
+        self.notifications: list[tuple[Notification, tuple[NotificationDestination, ...]]] = []
 
     def __call__(
-        self, notification: Notification, *, services: Sequence[NotificationService]
+        self, notification: Notification, *, destinations: Sequence[NotificationDestination]
     ) -> None:
-        self.notifications.append((notification, tuple(services)))
+        self.notifications.append((notification, tuple(destinations)))
 
 
 def _dispatcher(
@@ -66,13 +66,13 @@ def _dispatcher(
     *,
     left: _Left | None = None,
     logger: FakeLogger | None = None,
-    services: Sequence[NotificationService] = ONE_SERVICE_PER_AUDIENCE,
+    destinations: Sequence[NotificationDestination] = ONE_DESTINATION_PER_AUDIENCE,
 ) -> ObservabilityDispatcher:
     return ObservabilityDispatcher(
         logger=logger or FakeLogger(),
         node_metric_writer=node_metric_store,
         leave_notification=left or _Left(),
-        services=services,
+        destinations=destinations,
     )
 
 
@@ -138,7 +138,7 @@ async def test_relays_the_log_line_under_the_events_node() -> None:
                 severity=Severity.INFO,
                 node_id=_NODE_ID,
             ),
-            (ONE_SERVICE_PER_AUDIENCE[1],),
+            (ONE_DESTINATION_PER_AUDIENCE[1],),
         )
     ]
 
@@ -179,7 +179,7 @@ async def test_logs_the_message_but_notifies_the_plans_notification() -> None:
                 size_bytes=1024,
                 node_id=_NODE_ID,
             ),
-            (ONE_SERVICE_PER_AUDIENCE[0],),
+            (ONE_DESTINATION_PER_AUDIENCE[0],),
         )
     ]
 
@@ -206,10 +206,10 @@ async def test_each_severity_logs_at_its_level(
 
 
 @pytest.mark.asyncio
-async def test_a_notification_is_left_for_each_service_of_its_audience() -> None:
+async def test_a_notification_is_left_for_each_destination_of_its_audience() -> None:
     left = _Left()
     dispatcher = _dispatcher(
-        InMemoryNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, _SECOND_DISCORD)
+        InMemoryNodeMetricStore(), left=left, destinations=(_DISCORD, _NTFY, _SECOND_DISCORD)
     )
 
     await dispatcher.dispatch(_COMPLETED)
@@ -218,38 +218,44 @@ async def test_a_notification_is_left_for_each_service_of_its_audience() -> None
 
 
 @pytest.mark.asyncio
-async def test_a_notification_is_left_for_every_service_of_its_audience_but_the_one_skipped() -> (
+async def test_a_notification_is_left_for_every_destination_of_its_audience_but_one_skipped() -> (
     None
 ):
-    left, slack = _Left(), NotificationService(scheme="slack", audience=Audience.OPERATIONS)
+    left, slack = _Left(), NotificationDestination(scheme="slack", audience=Audience.OPERATIONS)
     dispatcher = _dispatcher(
-        InMemoryNodeMetricStore(), left=left, services=(_DISCORD, _NTFY, slack)
+        InMemoryNodeMetricStore(), left=left, destinations=(_DISCORD, _NTFY, slack)
     )
 
-    await dispatcher.dispatch(ev.SendsFailedAlert(notification_service=_NTFY, node_id=_NODE_ID))
+    await dispatcher.dispatch(ev.SendsFailedAlert(notification_destination=_NTFY, node_id=_NODE_ID))
 
-    assert [services for _, services in left.notifications] == [(slack,)]
+    assert [destinations for _, destinations in left.notifications] == [(slack,)]
 
 
 @pytest.mark.asyncio
-async def test_two_alike_operations_services_the_second_refusing_alert_the_first_alone() -> None:
+async def test_two_alike_operations_destinations_the_second_refusing_alert_the_first_alone() -> (
+    None
+):
     left = _Left()
-    second_ntfy = NotificationService(scheme="ntfy", audience=Audience.OPERATIONS, ordinal=2)
-    dispatcher = _dispatcher(InMemoryNodeMetricStore(), left=left, services=(_NTFY, second_ntfy))
+    second_ntfy = NotificationDestination(scheme="ntfy", audience=Audience.OPERATIONS, ordinal=2)
+    dispatcher = _dispatcher(
+        InMemoryNodeMetricStore(), left=left, destinations=(_NTFY, second_ntfy)
+    )
 
     await dispatcher.dispatch(
-        ev.SendsFailedAlert(notification_service=second_ntfy, node_id=_NODE_ID)
+        ev.SendsFailedAlert(notification_destination=second_ntfy, node_id=_NODE_ID)
     )
 
-    assert [services for _, services in left.notifications] == [(_NTFY,)]
+    assert [destinations for _, destinations in left.notifications] == [(_NTFY,)]
 
 
 @pytest.mark.asyncio
-async def test_the_one_operations_service_refusing_is_alerted_in_the_log_alone() -> None:
+async def test_the_one_operations_destination_refusing_is_alerted_in_the_log_alone() -> None:
     logger, left = FakeLogger(), _Left()
-    dispatcher = _dispatcher(InMemoryNodeMetricStore(), left=left, logger=logger, services=(_NTFY,))
+    dispatcher = _dispatcher(
+        InMemoryNodeMetricStore(), left=left, logger=logger, destinations=(_NTFY,)
+    )
 
-    await dispatcher.dispatch(ev.SendsFailedAlert(notification_service=_NTFY, node_id=_NODE_ID))
+    await dispatcher.dispatch(ev.SendsFailedAlert(notification_destination=_NTFY, node_id=_NODE_ID))
 
     assert ([line.level for line in logger.lines], left.notifications[0][1]) == (["warning"], ())
 
@@ -263,14 +269,16 @@ async def test_a_dispatch_suspends_nothing_so_an_iteration_cut_after_it_left_its
 
     await _dispatcher(InMemoryNodeMetricStore(), left=left).dispatch(_COMPLETED)
 
-    community = ONE_SERVICE_PER_AUDIENCE[0]
+    community = ONE_DESTINATION_PER_AUDIENCE[0]
     assert (left.notifications, callbacks_run) == ([(_COMPLETED_NOTIFICATION, (community,))], [])
 
 
 @pytest.mark.asyncio
-async def test_a_notification_whose_audience_has_no_service_is_left_for_none() -> None:
+async def test_a_notification_whose_audience_has_no_destination_is_left_for_none() -> None:
     left = _Left()
 
-    await _dispatcher(InMemoryNodeMetricStore(), left=left, services=(_NTFY,)).dispatch(_COMPLETED)
+    await _dispatcher(InMemoryNodeMetricStore(), left=left, destinations=(_NTFY,)).dispatch(
+        _COMPLETED
+    )
 
     assert left.notifications == [(_COMPLETED_NOTIFICATION, ())]

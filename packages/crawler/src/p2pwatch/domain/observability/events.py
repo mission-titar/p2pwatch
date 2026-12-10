@@ -11,7 +11,7 @@ from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.file_target_decision import FileTargetDecision
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.notification_service import NotificationService
+from p2pwatch.domain.observability.notification_destination import NotificationDestination
 from p2pwatch.domain.source import SourceKey
 from p2pwatch.domain.watched_activity import WatchedActivity
 
@@ -177,13 +177,13 @@ class DiskSpaceLowAlertEnded:
 @dataclass(kw_only=True, frozen=True)
 class SendsFailedAlert:
     # "discord community" not taking our sends, refused or timed out: told through the others.
-    notification_service: NotificationService
+    notification_destination: NotificationDestination
     node_id: NodeId
 
 
 @dataclass(kw_only=True, frozen=True)
 class SendsFailedAlertEnded:
-    notification_service: NotificationService
+    notification_destination: NotificationDestination
     node_id: NodeId
 
 
