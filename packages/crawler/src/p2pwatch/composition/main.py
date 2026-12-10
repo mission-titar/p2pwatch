@@ -32,9 +32,9 @@ from p2pwatch.adapters.driving.cli.argparse_command_line import (
     MergeArguments,
     ValidateConfigArguments,
 )
-from p2pwatch.application.use_cases.check_health import CheckHealth
-from p2pwatch.application.use_cases.merge_catalogs import MergeCatalogs
-from p2pwatch.application.use_cases.validate_config import ValidateConfig
+from p2pwatch.application.services.check_health_service import CheckHealthService
+from p2pwatch.application.services.merge_catalogs_service import MergeCatalogsService
+from p2pwatch.application.services.validate_config_service import ValidateConfigService
 from p2pwatch.composition.crawler_composition import CrawlerComposition
 
 # 8080, not 80: an unprivileged process cannot bind a port below 1024 under ``cap_drop: ALL``.
@@ -73,11 +73,12 @@ def main(
             return exit_status.code
         case ValidateConfigArguments():
             return command_line.validate_config(
-                arguments, config_validator=ValidateConfig(FilesystemConfigChecker(env))
+                arguments,
+                validate_config_use_case=ValidateConfigService(FilesystemConfigChecker(env)),
             )
         case MergeArguments():
             ticker = ThreadingTicker(AsyncioMonotonicClock())
-            catalog_merger = MergeCatalogs(
+            merge_catalogs_service = MergeCatalogsService(
                 FilesystemCatalogFinder(),
                 catalog_copier=SqliteCatalogCopier(
                     SqliteDatabaseConnector(
@@ -94,12 +95,12 @@ def main(
                         is_shutdown_requested=lambda: False,
                     )
                 ),
-                logger=StdlibLogger(MergeCatalogs.__module__),
+                logger=StdlibLogger(MergeCatalogsService.__module__),
             )
-            return command_line.merge(arguments, catalog_merger=catalog_merger)
+            return command_line.merge(arguments, merge_catalogs_use_case=merge_catalogs_service)
         case HealthArguments():
             return command_line.health(
-                CheckHealth(
+                CheckHealthService(
                     health_endpoint_client=UrllibHealthEndpointClient(
                         url=f"http://127.0.0.1:{webui_port}/health",
                         timeout_seconds=HEALTH_TIMEOUT_SECONDS,

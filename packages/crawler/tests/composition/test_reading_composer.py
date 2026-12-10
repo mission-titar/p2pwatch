@@ -15,7 +15,7 @@ from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMet
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
-from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
+from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
 from p2pwatch.composition.reading_composer import ReadingComposer
 from p2pwatch.domain.crawler_config import LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
@@ -104,10 +104,10 @@ def armings() -> list[timedelta]:
 
 
 @pytest.fixture
-def shutdown_requester(
+def request_shutdown_service(
     *, shutdown_request: FakeShutdownRequestStore, armings: list[timedelta]
-) -> RequestShutdown:
-    return RequestShutdown(
+) -> RequestShutdownService:
+    return RequestShutdownService(
         shutdown_request,
         last_resort_exit=FakeLastResortExit(on_arming=armings.append),
         last_resort_delay=_LAST_RESORT_DELAY,
@@ -123,7 +123,7 @@ def app(
     status_reading_store: InMemoryStatusReadingStore,
     node_metric_store: InMemoryNodeMetricStore,
     open_alert_store: InMemoryOpenAlertStore,
-    shutdown_requester: RequestShutdown,
+    request_shutdown_service: RequestShutdownService,
 ) -> Iterator[Starlette]:
     """The app of a reading composer on this thread's read connections to the two databases
     ``catalog`` and ``local`` created."""
@@ -145,7 +145,7 @@ def app(
             status_reading_reader=status_reading_store,
             node_metric_reader=node_metric_store,
             open_alert_reader=open_alert_store,
-            shutdown_requester=shutdown_requester,
+            request_shutdown_service=request_shutdown_service,
         ).app
 
 

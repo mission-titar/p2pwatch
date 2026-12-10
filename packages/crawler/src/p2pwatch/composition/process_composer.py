@@ -46,8 +46,8 @@ from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
+from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
-from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.composition.crawl_composer import CrawlComposer, LoggerFactory
 from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
@@ -149,8 +149,8 @@ class ProcessComposer:
         return AsyncioShutdownRequestStore(loop=self._loop)
 
     @LockedCachedProperty
-    def shutdown_requester(self) -> RequestShutdown:
-        return RequestShutdown(
+    def request_shutdown_service(self) -> RequestShutdownService:
+        return RequestShutdownService(
             self.shutdown_request_store,
             last_resort_exit=self.exit_timer,
             last_resort_delay=self.last_resort_delay,
@@ -158,7 +158,7 @@ class ProcessComposer:
 
     @LockedCachedProperty
     def posix_process(self) -> PosixProcess:
-        return PosixProcess(self.shutdown_requester)
+        return PosixProcess(self.request_shutdown_service)
 
     @LockedCachedProperty
     def connector(self) -> SqliteDatabaseConnector:
@@ -264,7 +264,7 @@ class ProcessComposer:
                 status_reading_reader=self.status_reading_store,
                 node_metric_reader=self.node_metric_store,
                 open_alert_reader=self.open_alert_store,
-                shutdown_requester=self.shutdown_requester,
+                request_shutdown_service=self.request_shutdown_service,
             ).app
 
     def webui_thread(self) -> UvicornServerThread:

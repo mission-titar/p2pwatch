@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import assert_never
 
-from coverage_checks.application.ports.driving.unit_coverage_checker import (
-    UnitCoverageChecker,
+from coverage_checks.application.ports.driving.check_unit_coverage_use_case import (
+    CheckUnitCoverageUseCase,
     UnitCoverageProblem,
 )
 from coverage_checks.domain.broken_input_error import BrokenInputError
@@ -44,11 +44,11 @@ class ArgparseCommandLine:
         parser.parse_args(argv)
         return UnitCoverageArguments()
 
-    def unit_coverage(self, unit_coverage_checker: UnitCoverageChecker) -> int:
+    def unit_coverage(self, check_unit_coverage_use_case: CheckUnitCoverageUseCase) -> int:
         """Prints each problem and the package's summary, returns 1 on any problem or a broken
         input."""
         try:
-            report = unit_coverage_checker.check_unit_coverage()
+            report = check_unit_coverage_use_case.check_unit_coverage()
         except BrokenInputError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1

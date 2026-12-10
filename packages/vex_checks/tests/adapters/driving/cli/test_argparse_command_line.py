@@ -6,13 +6,15 @@ from typing import Protocol
 
 import pytest
 
-from tests.fakes.application.use_cases.fake_applied_claims_checker import (
+from tests.fakes.application.services.fake_check_applied_claims_use_case import (
     AppliedClaimsCheck,
-    FakeAppliedClaimsChecker,
+    FakeCheckAppliedClaimsUseCase,
 )
-from tests.fakes.application.use_cases.fake_claim_coverage_checker import FakeClaimCoverageChecker
-from tests.fakes.application.use_cases.fake_image_claims_checker import (
-    FakeImageClaimsChecker,
+from tests.fakes.application.services.fake_check_claim_coverage_use_case import (
+    FakeCheckClaimCoverageUseCase,
+)
+from tests.fakes.application.services.fake_check_image_claims_use_case import (
+    FakeCheckImageClaimsUseCase,
     ImageClaimsCheck,
 )
 from vex_checks.adapters.driving.cli.argparse_command_line import (
@@ -62,13 +64,15 @@ def _image_claims(
     broken_input_error: BrokenInputError | None = None,
 ) -> int:
     """``image-claims``' exit code on a checker answering ``problems`` or raising."""
-    image_claims_checker = FakeImageClaimsChecker(
+    check_image_claims_use_case = FakeCheckImageClaimsUseCase(
         problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
     )
     arguments = ImageClaimsArguments(
         sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
     )
-    return _command_line().image_claims(arguments, image_claims_checker=image_claims_checker)
+    return _command_line().image_claims(
+        arguments, check_image_claims_use_case=check_image_claims_use_case
+    )
 
 
 def _applied_claims(
@@ -78,13 +82,15 @@ def _applied_claims(
     broken_input_error: BrokenInputError | None = None,
 ) -> int:
     """``applied-claims``' exit code on a checker answering ``problems`` or raising."""
-    applied_claims_checker = FakeAppliedClaimsChecker(
+    check_applied_claims_use_case = FakeCheckAppliedClaimsUseCase(
         problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
     )
     arguments = AppliedClaimsArguments(
         sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
     )
-    return _command_line().applied_claims(arguments, applied_claims_checker=applied_claims_checker)
+    return _command_line().applied_claims(
+        arguments, check_applied_claims_use_case=check_applied_claims_use_case
+    )
 
 
 _IMAGE_CHECKS = pytest.mark.parametrize(
@@ -140,27 +146,29 @@ def test_claim_coverage_is_parsed() -> None:
 
 
 def test_image_claims_hands_the_checker_its_paths() -> None:
-    image_claims_checker = FakeImageClaimsChecker()
+    check_image_claims_use_case = FakeCheckImageClaimsUseCase()
     arguments = ImageClaimsArguments(
         sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif"
     )
 
-    _command_line().image_claims(arguments, image_claims_checker=image_claims_checker)
+    _command_line().image_claims(arguments, check_image_claims_use_case=check_image_claims_use_case)
 
-    assert image_claims_checker.checks == [
+    assert check_image_claims_use_case.checks == [
         ImageClaimsCheck(sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif")
     ]
 
 
 def test_applied_claims_hands_the_checker_its_paths() -> None:
-    applied_claims_checker = FakeAppliedClaimsChecker()
+    check_applied_claims_use_case = FakeCheckAppliedClaimsUseCase()
     arguments = AppliedClaimsArguments(
         sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif"
     )
 
-    _command_line().applied_claims(arguments, applied_claims_checker=applied_claims_checker)
+    _command_line().applied_claims(
+        arguments, check_applied_claims_use_case=check_applied_claims_use_case
+    )
 
-    assert applied_claims_checker.checks == [
+    assert check_applied_claims_use_case.checks == [
         AppliedClaimsCheck(sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif")
     ]
 
@@ -235,38 +243,38 @@ def test_an_image_check_requires_the_sbom_and_the_vex(
 def test_claim_coverage_prints_each_problem_as_an_error_and_returns_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    claim_coverage_checker = FakeClaimCoverageChecker(
+    check_claim_coverage_use_case = FakeCheckClaimCoverageUseCase(
         [
             ClaimProblem(advisory_id="CVE-A", message="claim has no premise or code rule"),
             ClaimProblem(advisory_id="CVE-B", message="premise has no claim"),
         ]
     )
 
-    assert _command_line().claim_coverage(claim_coverage_checker) == 1
+    assert _command_line().claim_coverage(check_claim_coverage_use_case) == 1
 
     assert capsys.readouterr().out == (
         "::error::CVE-A: claim has no premise or code rule\n::error::CVE-B: premise has no claim\n"
     )
-    assert claim_coverage_checker.check_count == 1
+    assert check_claim_coverage_use_case.check_count == 1
 
 
 def test_claim_coverage_with_no_problem_prints_nothing_and_returns_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    claim_coverage_checker = FakeClaimCoverageChecker()
+    check_claim_coverage_use_case = FakeCheckClaimCoverageUseCase()
 
-    assert _command_line().claim_coverage(claim_coverage_checker) == 0
+    assert _command_line().claim_coverage(check_claim_coverage_use_case) == 0
 
     assert capsys.readouterr().out == ""
-    assert claim_coverage_checker.check_count == 1
+    assert check_claim_coverage_use_case.check_count == 1
 
 
 def test_a_broken_input_is_printed_as_one_error_line_and_returns_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    claim_coverage_checker = FakeClaimCoverageChecker(broken_input_error=_BROKEN_INPUT)
+    check_claim_coverage_use_case = FakeCheckClaimCoverageUseCase(broken_input_error=_BROKEN_INPUT)
 
-    assert _command_line().claim_coverage(claim_coverage_checker) == 1
+    assert _command_line().claim_coverage(check_claim_coverage_use_case) == 1
 
     captured = capsys.readouterr()
     assert captured.err == "error: /work/repo/security/crawler.vex.json: no such file\n"

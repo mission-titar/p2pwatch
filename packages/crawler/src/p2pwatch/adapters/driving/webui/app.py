@@ -74,11 +74,11 @@ from p2pwatch.adapters.driving.webui.view_models import (
     TrackedDownloadViewModel,
 )
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
-from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRunner
-from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary
-from p2pwatch.application.ports.driving.health_describer import HealthDescriber
-from p2pwatch.application.ports.driving.node_metric_lister import NodeMetricLister
-from p2pwatch.application.ports.driving.shutdown_requester import ShutdownRequester
+from p2pwatch.application.ports.driving.describe_health_use_case import DescribeHealthUseCase
+from p2pwatch.application.ports.driving.list_node_metrics_use_case import ListNodeMetricsUseCase
+from p2pwatch.application.ports.driving.request_shutdown_use_case import RequestShutdownUseCase
+from p2pwatch.application.ports.driving.run_console_query_use_case import RunConsoleQueryUseCase
+from p2pwatch.application.ports.driving.summarize_crawl_use_case import ClientSummary
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFailure
 from p2pwatch.domain.ed2k_link import build_ed2k_link
@@ -759,8 +759,8 @@ def _to_query_answer_view_model(query_answer: QueryAnswer, *, row_cap: int) -> Q
 
 
 class WebuiPages:
-    """The webui's pages, one method each: ``/files`` is ``files``, reading the file lister of
-    ``reads``."""
+    """The webui's pages, one method each: ``/files`` is ``files``, reading
+    ``reads.list_files_use_case``."""
 
     def __init__(
         self,
@@ -768,24 +768,24 @@ class WebuiPages:
         templates: Jinja2Templates,
         segment_by_id: Mapping[TargetId, TargetSegment],
         reads: WebuiReads,
-        console_query_runner: ConsoleQueryRunner,
-        node_metric_lister: NodeMetricLister,
-        health_describer: HealthDescriber,
-        shutdown_requester: ShutdownRequester,
+        run_console_query_use_case: RunConsoleQueryUseCase,
+        list_node_metrics_use_case: ListNodeMetricsUseCase,
+        describe_health_use_case: DescribeHealthUseCase,
+        request_shutdown_use_case: RequestShutdownUseCase,
     ) -> None:
         self._templates = templates
         self._segment_by_id = segment_by_id
         self._reads = reads
-        self._console_query_runner = console_query_runner
-        self._node_metric_lister = node_metric_lister
-        self._health_describer = health_describer
-        self._shutdown_requester = shutdown_requester
+        self._run_console_query_use_case = run_console_query_use_case
+        self._list_node_metrics_use_case = list_node_metrics_use_case
+        self._describe_health_use_case = describe_health_use_case
+        self._request_shutdown_use_case = request_shutdown_use_case
 
     async def health(self, request: Request) -> JSONResponse:
         # MicroProfile Health's body: a check per alert open, named by its first line, each DOWN.
         checks = [
             {"name": _open_alert_view_model(open_alert).message, "status": "DOWN"}
-            for open_alert in self._health_describer.describe_health().open_alerts
+            for open_alert in self._describe_health_use_case.describe_health().open_alerts
         ]
         return JSONResponse(
             {"status": "DOWN" if checks else "UP", "checks": checks},
@@ -793,7 +793,7 @@ class WebuiPages:
         )
 
     async def dashboard(self, request: Request) -> Response:
-        summary = self._reads.crawl_summarizer.summarize_crawl()
+        summary = self._reads.summarize_crawl_use_case.summarize_crawl()
 
         coverage_rows = [
             TargetCoverageViewModel(
@@ -834,7 +834,7 @@ class WebuiPages:
         direction_param = _normalize_direction(request.query_params.get("direction"))
         page = _page_number(request.query_params.get("page"))
 
-        file_listing = self._reads.file_lister.list_files(
+        file_listing = self._reads.list_files_use_case.list_files(
             target_id=target_id_param,
             tier=tier_param,
             search_text=search_text,
@@ -919,7 +919,9 @@ class WebuiPages:
     async def sources(self, request: Request) -> Response:
         search_text = _normalize_param(request.query_params.get("search"))
         page = _page_number(request.query_params.get("page"))
-        source_listing = self._reads.source_lister.list_sources(search_text=search_text, page=page)
+        source_listing = self._reads.list_sources_use_case.list_sources(
+            search_text=search_text, page=page
+        )
         count = source_listing.source_count
         kept_params = {} if search_text is None else {"search": search_text}
         return self._templates.TemplateResponse(
@@ -947,7 +949,7 @@ class WebuiPages:
         page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
-            self._reads.source_describer.describe_source(
+            self._reads.describe_source_use_case.describe_source(
                 SourceId(bytes.fromhex(source_id_hex)),
                 page=page,
                 requested_since=requested_since,
@@ -999,7 +1001,7 @@ class WebuiPages:
         description = (
             None
             if source_name is None
-            else self._reads.source_name_describer.describe_source_name(
+            else self._reads.describe_source_name_use_case.describe_source_name(
                 source_name,
                 page=page,
                 requested_since=requested_since,
@@ -1046,7 +1048,7 @@ class WebuiPages:
 
         requested_since, requested_until = _requested_ends(request)
         description = (
-            self._reads.file_describer.describe_file(
+            self._reads.describe_file_use_case.describe_file(
                 FileId(bytes.fromhex(file_id_hex)),
                 requested_since=requested_since,
                 requested_until=requested_until,
@@ -1133,7 +1135,7 @@ class WebuiPages:
 
     async def target(self, request: Request) -> Response:
         target_id = TargetId(request.path_params["target_id"])
-        file_listing = self._reads.file_lister.list_files(
+        file_listing = self._reads.list_files_use_case.list_files(
             target_id=target_id,
             tier=None,
             search_text=None,
@@ -1165,7 +1167,7 @@ class WebuiPages:
         )
 
     async def node(self, request: Request) -> Response:
-        node_description = self._reads.node_describer.describe_node()
+        node_description = self._reads.describe_node_use_case.describe_node()
         node_state = node_description.node_state
         return self._templates.TemplateResponse(
             request,
@@ -1187,7 +1189,7 @@ class WebuiPages:
     # ------------------------------------------------------------------
 
     async def restart(self, request: Request) -> Response:
-        self._shutdown_requester.request_shutdown()
+        self._request_shutdown_use_case.request_shutdown()
         return RedirectResponse("/?done=restarted", status_code=303)
 
     # ------------------------------------------------------------------
@@ -1225,7 +1227,7 @@ class WebuiPages:
                 },
             )
         console_query_run = await run_in_threadpool(
-            self._console_query_runner.run_console_query, database, sql=sql
+            self._run_console_query_use_case.run_console_query, database, sql=sql
         )
         query_answer = console_query_run.query_answer
         if isinstance(query_answer, QueryFailure):
@@ -1258,7 +1260,7 @@ class WebuiPages:
         if database is None:
             return Response(_CONSOLE_UNKNOWN_DB, status_code=400, media_type="text/plain")
         console_query_run = await run_in_threadpool(
-            self._console_query_runner.run_console_query, database, sql=sql
+            self._run_console_query_use_case.run_console_query, database, sql=sql
         )
         query_answer = console_query_run.query_answer
         if isinstance(query_answer, QueryFailure):
@@ -1274,7 +1276,7 @@ class WebuiPages:
         )
 
     async def metrics(self, request: Request) -> Response:
-        node_metric_listing = self._node_metric_lister.list_node_metrics()
+        node_metric_listing = self._list_node_metrics_use_case.list_node_metrics()
         return Response(prometheus_text(node_metric_listing), media_type=PROMETHEUS_TEXT_MEDIA_TYPE)
 
 
@@ -1283,11 +1285,11 @@ def build_app(
     target_segments: tuple[TargetSegment, ...],
     templates_directory: Path,
     static_directory: Path,
-    shutdown_requester: ShutdownRequester,
+    request_shutdown_use_case: RequestShutdownUseCase,
     reads: WebuiReads,
-    console_query_runner: ConsoleQueryRunner,
-    node_metric_lister: NodeMetricLister,
-    health_describer: HealthDescriber,
+    run_console_query_use_case: RunConsoleQueryUseCase,
+    list_node_metrics_use_case: ListNodeMetricsUseCase,
+    describe_health_use_case: DescribeHealthUseCase,
     amule_url: str,
 ) -> Starlette:
     """Build and return the wired Starlette application.
@@ -1296,8 +1298,8 @@ def build_app(
 
     A POST to ``/controls/restart`` calls its use case, which returns at once; the webui
     itself holds no write connection (spec §4/§10). ``reads`` serve the pages reading a
-    database, ``console_query_runner`` the console, ``node_metric_lister`` /metrics,
-    ``health_describer`` /health.
+    database, ``run_console_query_use_case`` the console, ``list_node_metrics_use_case`` /metrics,
+    ``describe_health_use_case`` /health.
 
     ``amule_url`` is the base the nav's aMule entry points at (design §9); the caller reads it
     from ``webui.amule_url``."""
@@ -1317,10 +1319,10 @@ def build_app(
         # Full segment by target_id (Task 3: seasonal locator + title resolution on /files)
         segment_by_id={seg.target_id: seg for seg in target_segments},
         reads=reads,
-        console_query_runner=console_query_runner,
-        node_metric_lister=node_metric_lister,
-        health_describer=health_describer,
-        shutdown_requester=shutdown_requester,
+        run_console_query_use_case=run_console_query_use_case,
+        list_node_metrics_use_case=list_node_metrics_use_case,
+        describe_health_use_case=describe_health_use_case,
+        request_shutdown_use_case=request_shutdown_use_case,
     )
 
     return Starlette(

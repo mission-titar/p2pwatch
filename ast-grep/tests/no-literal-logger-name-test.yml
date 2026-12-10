@@ -1,6 +1,6 @@
 id: no-literal-logger-name
 valid:
-  - StdlibLogger(MergeCatalogs.__module__)
+  - StdlibLogger(MergeCatalogsService.__module__)
   - self._logger_factory(Supervisor.__module__)
   - StdlibLogger(name)
   - _logger = logging.getLogger(__name__)

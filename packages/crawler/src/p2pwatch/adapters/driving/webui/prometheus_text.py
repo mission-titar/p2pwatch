@@ -1,7 +1,7 @@
 """The node metrics in Prometheus's text format 0.0.4, which every Prometheus scrapes. Like the
 console's CSV, the text goes through no display."""
 
-from p2pwatch.application.ports.driving.node_metric_lister import NodeMetricListing
+from p2pwatch.application.ports.driving.list_node_metrics_use_case import NodeMetricListing
 from p2pwatch.domain.observability.node_metric import NodeCounter
 
 PROMETHEUS_TEXT_MEDIA_TYPE = "text/plain; version=0.0.4; charset=utf-8"

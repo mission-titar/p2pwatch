@@ -1,5 +1,5 @@
 from p2pwatch.adapters.driving.webui.prometheus_text import prometheus_text
-from p2pwatch.application.ports.driving.node_metric_lister import NodeMetricListing
+from p2pwatch.application.ports.driving.list_node_metrics_use_case import NodeMetricListing
 from p2pwatch.domain.observability.node_metric import NodeCounter, NodeGauge, NodeMetricSample
 
 _SEARCHES = NodeCounter.SEARCHES

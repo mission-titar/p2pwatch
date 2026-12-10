@@ -19,9 +19,9 @@ from vex_checks.adapters.driving.cli.argparse_command_line import (
     ClaimCoverageArguments,
     ImageClaimsArguments,
 )
-from vex_checks.application.use_cases.check_applied_claims import CheckAppliedClaims
-from vex_checks.application.use_cases.check_claim_coverage import CheckClaimCoverage
-from vex_checks.application.use_cases.check_image_claims import CheckImageClaims
+from vex_checks.application.services.check_applied_claims_service import CheckAppliedClaimsService
+from vex_checks.application.services.check_claim_coverage_service import CheckClaimCoverageService
+from vex_checks.application.services.check_image_claims_service import CheckImageClaimsService
 from vex_checks.domain.registry import PREMISES
 
 # Bare, so that the environment's PATH finds it where the workflow installs it.
@@ -37,7 +37,7 @@ def main(argv: Sequence[str], *, env: Mapping[str, str], cwd: Path) -> int:
         case ImageClaimsArguments():
             return command_line.image_claims(
                 arguments,
-                image_claims_checker=CheckImageClaims(
+                check_image_claims_use_case=CheckImageClaimsService(
                     premises=PREMISES,
                     repository_root=cwd,
                     vex_reader=OpenVexReader(),
@@ -48,7 +48,7 @@ def main(argv: Sequence[str], *, env: Mapping[str, str], cwd: Path) -> int:
         case AppliedClaimsArguments():
             return command_line.applied_claims(
                 arguments,
-                applied_claims_checker=CheckAppliedClaims(
+                check_applied_claims_use_case=CheckAppliedClaimsService(
                     repository_root=cwd,
                     vulnerability_scanner=GrypeVulnerabilityScanner(
                         grype_executable=_GRYPE_EXECUTABLE, env=env, run_command=subprocess.run
@@ -59,7 +59,7 @@ def main(argv: Sequence[str], *, env: Mapping[str, str], cwd: Path) -> int:
             )
         case ClaimCoverageArguments():
             return command_line.claim_coverage(
-                CheckClaimCoverage(
+                CheckClaimCoverageService(
                     premises=PREMISES,
                     vex_paths=tuple(
                         cwd / "security" / f"{image}.vex.openvex.json"

@@ -1,4 +1,4 @@
-"""The text the store, the use case and the writer give, against the fixtures that
+"""The text the store, the service and the writer give, against the fixtures that
 the 4.x recorder wrote for the same instructions, ``_created`` lines stripped, less
 the series 5.0 removed."""
 
@@ -9,7 +9,7 @@ import pytest
 
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.adapters.driving.webui.prometheus_text import prometheus_text
-from p2pwatch.application.use_cases.list_node_metrics import ListNodeMetrics
+from p2pwatch.application.services.list_node_metrics_service import ListNodeMetricsService
 from p2pwatch.domain.file_key import Network
 from p2pwatch.domain.identifiers import Channel, ClientName
 from p2pwatch.domain.matching.decision_tier import DecisionTier
@@ -121,7 +121,7 @@ def test_the_text_holds_the_metadata_and_samples_the_4x_recorder_wrote(
             store.record_increment(instruction)
         else:
             store.set_gauge(instruction)
-    text = prometheus_text(ListNodeMetrics(store).list_node_metrics())
+    text = prometheus_text(ListNodeMetricsService(store).list_node_metrics())
     old_text = _less_the_removed_series((_FIXTURES / fixture).read_text(encoding="utf-8"))
     assert _metadata(text) == _metadata(old_text)
     assert _samples(text) == _samples(old_text)

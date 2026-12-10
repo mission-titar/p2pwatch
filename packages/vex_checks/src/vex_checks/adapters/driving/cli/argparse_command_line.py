@@ -7,9 +7,13 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Protocol
 
-from vex_checks.application.ports.driving.applied_claims_checker import AppliedClaimsChecker
-from vex_checks.application.ports.driving.claim_coverage_checker import ClaimCoverageChecker
-from vex_checks.application.ports.driving.image_claims_checker import ImageClaimsChecker
+from vex_checks.application.ports.driving.check_applied_claims_use_case import (
+    CheckAppliedClaimsUseCase,
+)
+from vex_checks.application.ports.driving.check_claim_coverage_use_case import (
+    CheckClaimCoverageUseCase,
+)
+from vex_checks.application.ports.driving.check_image_claims_use_case import CheckImageClaimsUseCase
 from vex_checks.domain.broken_input_error import BrokenInputError
 from vex_checks.domain.claim_problem import ClaimProblem
 
@@ -103,12 +107,15 @@ class ArgparseCommandLine:
         return ClaimCoverageArguments()
 
     def image_claims(
-        self, arguments: ImageClaimsArguments, *, image_claims_checker: ImageClaimsChecker
+        self,
+        arguments: ImageClaimsArguments,
+        *,
+        check_image_claims_use_case: CheckImageClaimsUseCase,
     ) -> int:
         """Prints each problem, exit 1 on any, or nothing, exit 0, once the check wrote them as
         SARIF; a broken input prints its line, exit 1."""
         try:
-            report = image_claims_checker.check_image_claims(
+            report = check_image_claims_use_case.check_image_claims(
                 arguments.sbom_path, vex_path=arguments.vex_path, sarif_path=arguments.sarif_path
             )
         except BrokenInputError as error:
@@ -119,12 +126,15 @@ class ArgparseCommandLine:
         )
 
     def applied_claims(
-        self, arguments: AppliedClaimsArguments, *, applied_claims_checker: AppliedClaimsChecker
+        self,
+        arguments: AppliedClaimsArguments,
+        *,
+        check_applied_claims_use_case: CheckAppliedClaimsUseCase,
     ) -> int:
         """Prints each problem, exit 1 on any, or nothing, exit 0, once the check wrote them as
         SARIF; a broken input prints its line, exit 1."""
         try:
-            report = applied_claims_checker.check_applied_claims(
+            report = check_applied_claims_use_case.check_applied_claims(
                 arguments.sbom_path, vex_path=arguments.vex_path, sarif_path=arguments.sarif_path
             )
         except BrokenInputError as error:
@@ -134,10 +144,10 @@ class ArgparseCommandLine:
             report.problems, vex_location=report.vex_location, sarif_output=arguments.sarif_path
         )
 
-    def claim_coverage(self, claim_coverage_checker: ClaimCoverageChecker) -> int:
+    def claim_coverage(self, check_claim_coverage_use_case: CheckClaimCoverageUseCase) -> int:
         """Prints each problem, exit 1 on any problem or a broken input."""
         try:
-            report = claim_coverage_checker.check_claim_coverage()
+            report = check_claim_coverage_use_case.check_claim_coverage()
         except BrokenInputError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1

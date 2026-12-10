@@ -1,6 +1,6 @@
 ---
 paths:
-  - "packages/crawler/src/p2pwatch/application/use_cases/merge_catalogs.py"
+  - "packages/crawler/src/p2pwatch/application/services/merge_catalogs_service.py"
   - "packages/crawler/src/p2pwatch/adapters/driven/persistence_sqlite/sqlite_catalog_copier.py"
   - "packages/crawler/src/p2pwatch/adapters/driven/persistence_sqlite/sqlite_database_connector.py"
   - "packages/crawler/src/p2pwatch/adapters/driving/cli/**"

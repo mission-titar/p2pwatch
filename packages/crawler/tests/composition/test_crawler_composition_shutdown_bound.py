@@ -27,8 +27,8 @@ from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutd
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
 from p2pwatch.application.ports.driven.shutdown_request_writer import ShutdownRequestWriter
+from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
 from p2pwatch.application.steps.last_resort_at_run_end import LastResortAtRunEnd
-from p2pwatch.application.use_cases.request_shutdown import RequestShutdown
 from p2pwatch.composition.crawler_composition import CrawlerComposition
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
 from tests.support.child_process import Scenario, run_in_a_child
@@ -68,9 +68,11 @@ def _child_shutdown_request() -> AsyncioShutdownRequestStore:
     return AsyncioShutdownRequestStore(loop=asyncio.get_running_loop())
 
 
-def _child_shutdown_requester(shutdown_request: ShutdownRequestWriter) -> RequestShutdown:
+def _child_request_shutdown_service(
+    shutdown_request: ShutdownRequestWriter,
+) -> RequestShutdownService:
     """As the node's, its last resort armed the deadline plus the margin away."""
-    return RequestShutdown(
+    return RequestShutdownService(
         shutdown_request,
         last_resort_exit=_child_exit_timer(),
         last_resort_delay=_CHILD_LAST_RESORT_DELAY,
@@ -78,13 +80,13 @@ def _child_shutdown_requester(shutdown_request: ShutdownRequestWriter) -> Reques
 
 
 @asynccontextmanager
-async def _child_bound() -> AsyncIterator[RequestShutdown]:
-    """As the node's, armed at a request of the requester it yields."""
+async def _child_bound() -> AsyncIterator[RequestShutdownService]:
+    """As the node's, armed at a request of the service it yields."""
     shutdown_request = _child_shutdown_request()
     async with AsyncioShutdownDeadline(
         deadline_seconds=_CHILD_DEADLINE_SECONDS, shutdown_request_reader=shutdown_request
     ):
-        yield _child_shutdown_requester(shutdown_request)
+        yield _child_request_shutdown_service(shutdown_request)
 
 
 class _Bounded(Protocol):
@@ -110,7 +112,7 @@ def _run(bounded: _Bounded) -> None:
 
 
 async def _holding_once_requested() -> None:
-    _child_shutdown_requester(_child_shutdown_request()).request_shutdown()
+    _child_request_shutdown_service(_child_shutdown_request()).request_shutdown()
     threading.Event().wait(_HANG_SECONDS)
 
 
@@ -119,7 +121,7 @@ def hold_the_main_thread_once_requested() -> None:
 
 
 async def _holding_once_signalled() -> None:
-    async with PosixProcess(_child_shutdown_requester(_child_shutdown_request())):
+    async with PosixProcess(_child_request_shutdown_service(_child_shutdown_request())):
         await AsyncioMonotonicClock().sleep(timedelta(0))
         threading.Timer(_SIGNAL_SECONDS, os.kill, (os.getpid(), signal.SIGTERM)).start()
         threading.Event().wait(_HANG_SECONDS)
@@ -173,8 +175,8 @@ def hang_a_close_once_the_body_raised() -> None:
 
 
 async def _holding_a_thread_of_asyncio_s_executor() -> None:
-    async with _child_bound() as shutdown_requester, _closing_after(0):
-        shutdown_requester.request_shutdown()
+    async with _child_bound() as request_shutdown_service, _closing_after(0):
+        request_shutdown_service.request_shutdown()
         asyncio.get_running_loop().run_in_executor(None, threading.Event().wait, _HANG_SECONDS)
 
 
@@ -183,8 +185,8 @@ def hold_a_thread_of_asyncio_s_executor_once_closed_in_time() -> None:
 
 
 async def _holding_a_thread_of_another_pool() -> None:
-    async with _child_bound() as shutdown_requester, _closing_after(0):
-        shutdown_requester.request_shutdown()
+    async with _child_bound() as request_shutdown_service, _closing_after(0):
+        request_shutdown_service.request_shutdown()
         ThreadPoolExecutor(max_workers=1).submit(threading.Event().wait, _HANG_SECONDS)
 
 
@@ -195,11 +197,11 @@ def hold_a_thread_of_another_pool_once_closed_in_time() -> None:
 
 async def _hanging_two_closes() -> None:
     async with (
-        _child_bound() as shutdown_requester,
+        _child_bound() as request_shutdown_service,
         _closing_after(_HANG_SECONDS),
         _closing_after(_HANG_SECONDS),
     ):
-        shutdown_requester.request_shutdown()
+        request_shutdown_service.request_shutdown()
 
 
 def hang_an_exit_once_the_deadline_cut_another() -> None:
@@ -207,8 +209,8 @@ def hang_an_exit_once_the_deadline_cut_another() -> None:
 
 
 async def _hanging_the_body_and_its_close() -> None:
-    async with _child_bound() as shutdown_requester, _closing_after(_HANG_SECONDS):
-        shutdown_requester.request_shutdown()
+    async with _child_bound() as request_shutdown_service, _closing_after(_HANG_SECONDS):
+        request_shutdown_service.request_shutdown()
         await AsyncioMonotonicClock().sleep(timedelta(seconds=_HANG_SECONDS))
 
 
@@ -218,12 +220,12 @@ def hang_an_exit_once_the_deadline_cut_the_body() -> None:
 
 async def _hanging_one_close_of_three() -> None:
     async with (
-        _child_bound() as shutdown_requester,
+        _child_bound() as request_shutdown_service,
         _closing_after(0),
         _closing_after(_HANG_SECONDS),
         _closing_after(0),
     ):
-        shutdown_requester.request_shutdown()
+        request_shutdown_service.request_shutdown()
 
 
 def cut_an_exit_and_close_the_others_in_time() -> None:
@@ -231,8 +233,8 @@ def cut_an_exit_and_close_the_others_in_time() -> None:
 
 
 async def _ending_in_time() -> None:
-    async with _child_bound() as shutdown_requester, _closing_after(0):
-        shutdown_requester.request_shutdown()
+    async with _child_bound() as request_shutdown_service, _closing_after(0):
+        request_shutdown_service.request_shutdown()
 
 
 def end_the_body_in_time() -> None:

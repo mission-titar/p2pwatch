@@ -6,9 +6,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
 
-from template_checks.application.ports.driving.logic_free_checker import LogicFreeChecker
-from template_checks.application.ports.driving.template_attribute_lister import (
-    TemplateAttributeLister,
+from template_checks.application.ports.driving.check_logic_free_use_case import (
+    CheckLogicFreeUseCase,
+)
+from template_checks.application.ports.driving.list_template_attributes_use_case import (
+    ListTemplateAttributesUseCase,
 )
 from template_checks.domain.broken_input_error import BrokenInputError
 from template_checks.domain.logic_constructs import FilteredLoop, LogicConstruct
@@ -59,11 +61,13 @@ class ArgparseCommandLine:
         return TemplateAttributesArguments(templates_directory=args.templates_directory)
 
     def logic_free(
-        self, arguments: LogicFreeArguments, *, logic_free_checker: LogicFreeChecker
+        self, arguments: LogicFreeArguments, *, check_logic_free_use_case: CheckLogicFreeUseCase
     ) -> int:
         """Prints each problem of the report, exit 1 on any problem or a broken input."""
         try:
-            logic_free_report = logic_free_checker.check_logic_free(arguments.templates_directory)
+            logic_free_report = check_logic_free_use_case.check_logic_free(
+                arguments.templates_directory
+            )
         except BrokenInputError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
@@ -75,12 +79,12 @@ class ArgparseCommandLine:
         self,
         arguments: TemplateAttributesArguments,
         *,
-        template_attribute_lister: TemplateAttributeLister,
+        list_template_attributes_use_case: ListTemplateAttributesUseCase,
     ) -> int:
         """Prints the attribute names the templates read, sorted and comma-joined; exit 1 on a
         broken input."""
         try:
-            template_attribute_listing = template_attribute_lister.list_template_attributes(
+            template_attribute_listing = list_template_attributes_use_case.list_template_attributes(
                 arguments.templates_directory
             )
         except BrokenInputError as error:

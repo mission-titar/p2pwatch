@@ -17,7 +17,7 @@ from amule_bump.adapters.driving.cli.argparse_command_line import (
     ArgparseCommandLine,
     BumpArguments,
 )
-from amule_bump.application.use_cases.bump_amule import BumpAmule
+from amule_bump.application.services.bump_amule_service import BumpAmuleService
 from amule_bump.domain.upstream import UPSTREAM
 
 _CHANGELOG_WIDTH_CHARACTERS = 100
@@ -36,7 +36,7 @@ def main(
         case BumpArguments():
             return command_line.bump(
                 arguments,
-                amule_bumper=build_amule_bumper(
+                bump_amule_use_case=build_bump_amule_service(
                     env=env,
                     github_api_url=_GITHUB_API_URL,
                     url_opener=build_opener(),  # the environment's proxies, wanted for GitHub
@@ -46,13 +46,13 @@ def main(
             assert_never(arguments)  # pragma: no cover
 
 
-def build_amule_bumper(
+def build_bump_amule_service(
     *, env: Mapping[str, str], github_api_url: str, url_opener: OpenerDirector
-) -> BumpAmule:
+) -> BumpAmuleService:
     """The bump run in the environment ``env``, GitHub at ``github_api_url`` by ``url_opener``."""
     dockerfile_store = FilesystemDockerfileStore()
     github_output = env.get("GITHUB_OUTPUT")
-    return BumpAmule(
+    return BumpAmuleService(
         upstream_client=GithubUpstreamClient(
             github_api_url,
             full_name=UPSTREAM,

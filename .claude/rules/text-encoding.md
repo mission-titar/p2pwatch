@@ -3,7 +3,7 @@ paths:
   - "packages/crawler/src/p2pwatch/adapters/driven/config/**"
   - "packages/crawler/src/p2pwatch/adapters/driven/amule_api/mapping.py"
   - "packages/crawler/src/p2pwatch/domain/value_bounds.py"
-  - "packages/crawler/src/p2pwatch/application/use_cases/merge_catalogs.py"
+  - "packages/crawler/src/p2pwatch/application/services/merge_catalogs_service.py"
 ---
 
 # Text encoding

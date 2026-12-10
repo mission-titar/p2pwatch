@@ -6,7 +6,7 @@ import signal
 from contextlib import suppress
 from typing import Self
 
-from p2pwatch.application.ports.driving.shutdown_requester import ShutdownRequester
+from p2pwatch.application.ports.driving.request_shutdown_use_case import RequestShutdownUseCase
 
 _SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
@@ -22,8 +22,8 @@ class PosixProcess:
     """A first SIGINT or SIGTERM requests the shutdown, a second exits 1: one plain handler for
     the whole run, run at the main thread's next bytecode, whatever holds the event loop."""
 
-    def __init__(self, shutdown_requester: ShutdownRequester) -> None:
-        self._shutdown_requester = shutdown_requester
+    def __init__(self, request_shutdown_use_case: RequestShutdownUseCase) -> None:
+        self._request_shutdown_use_case = request_shutdown_use_case
         self._signal_count = 0
 
     async def __aenter__(self) -> Self:
@@ -46,7 +46,7 @@ class PosixProcess:
         if self._signal_count == 1:
             _write_progress("Shutdown requested: stopping, clean close… (Ctrl-C again to force)")
             # Callable from a plain handler: the shutdown request is scheduled on the loop.
-            self._shutdown_requester.request_shutdown()
+            self._request_shutdown_use_case.request_shutdown()
         else:
             _write_progress("Forced shutdown.")
             # On the loop, never here: sqlite3 swallows an exit raised inside a progress handler.
