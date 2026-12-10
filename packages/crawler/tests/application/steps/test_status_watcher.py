@@ -43,7 +43,7 @@ from tests.fakes.adapters.driven.fake_status_client import FakeStatusClient
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.virtual_time import VirtualLoop
+from tests.support.virtual_time import running_virtual_loop
 
 type _Reading = ClientStatus | ClientError
 
@@ -447,16 +447,17 @@ async def test_a_reading_that_raised_waits_a_full_minute_before_the_next() -> No
     assert fake_time.sleeps == [timedelta(seconds=60)]
 
 
-def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on() -> None:
+    loop = running_virtual_loop()
     refused = ClientAuthError("amuleapi refused the admin password")
     dispatched = _Dispatched(FakeTime())
-    monotonic_clock = FakeLoopMonotonicClock(virtual_loop)
+    monotonic_clock = FakeLoopMonotonicClock(loop)
     watcher = StatusWatcher(
         client_name=_AMULED,
         client=FakeStatusClient([refused] * 5),
-        wall_clock=FakeLoopWallClock(virtual_loop),
+        wall_clock=FakeLoopWallClock(loop),
         monotonic_clock=monotonic_clock,
         dispatch=dispatched.dispatch,
         status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
@@ -466,7 +467,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
         status_interval=_A_MINUTE,
     )
     shutdown_request, logger = FakeShutdownRequestStore(), FakeLogger()
-    virtual_loop.call_later(4 * 60.0 + 1.0, shutdown_request.set_shutdown_requested)
+    loop.call_later(4 * 60.0 + 1.0, shutdown_request.set_shutdown_requested)
     supervisor = Supervisor(
         jobs=[SupervisedJob(job=watcher, time_limit=timedelta(hours=1))],
         shutdown_request_reader=shutdown_request,
@@ -477,7 +478,7 @@ def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs_on(
     )
 
     # Returns at the shutdown, with no exception: the node ran on.
-    virtual_loop.run_until_complete(supervisor.supervise())
+    await supervisor.supervise()
 
     # A refused password is an expected error: no iteration met a bug.
     message = "status reading amuled: amuleapi refused the admin password"

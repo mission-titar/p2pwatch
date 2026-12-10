@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+import pytest_asyncio
 
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import SqliteDecisionStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
@@ -53,7 +54,7 @@ from tests.fakes.adapters.driven.fake_timed_search_client import FakeTimedSearch
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.virtual_time import EPOCH, VirtualLoop
+from tests.support.virtual_time import EPOCH, VirtualLoop, running_virtual_loop
 
 _NODE_ID = NodeId("n1")
 _HOUR = 3600.0
@@ -191,28 +192,29 @@ class _Searches:
         )
         await supervisor.supervise()
 
-    def run_for(self, seconds: float, *, client: Any, keywords: list[str]) -> None:
+    async def run_for(self, seconds: float, *, client: Any, keywords: list[str]) -> None:
         self.loop.call_later(seconds, self.shutdown_request.set_shutdown_requested)
-        self.loop.run_until_complete(self.searching(client, keywords=keywords))
+        await self.searching(client, keywords=keywords)
 
 
-@pytest.fixture
-def searches(
+@pytest_asyncio.fixture
+async def searches(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
     engine: MatchingEngine,
-    virtual_loop: VirtualLoop,
 ) -> _Searches:
     return _Searches(
-        observation_store, decision_store=decision_store, engine=engine, loop=virtual_loop
+        observation_store, decision_store=decision_store, engine=engine, loop=running_virtual_loop()
     )
 
 
-def test_no_search_waits_for_another(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_no_search_waits_for_another(searches: _Searches) -> None:
     # A channel named `x` needs no code: the searches never test a channel's name.
     client = FakeTimedSearchClient({Channel("x"): 30.0, Channel("y"): 30.0})
-    searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
+    await searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
     assert sorted(client.searches) == sorted(
         (start, keyword, channel)
         for start in (0.0, 30.0, 60.0, 90.0)
@@ -221,19 +223,25 @@ def test_no_search_waits_for_another(searches: _Searches) -> None:
     )
 
 
-def test_channels_do_not_wait_for_each_other(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_channels_do_not_wait_for_each_other(searches: _Searches) -> None:
     client = FakeTimedSearchClient({Channel("ed2k"): 6.0, Channel("kad"): 60.0})
-    searches.run_for(_HOUR, client=client, keywords=["keroro"])
+    await searches.run_for(_HOUR, client=client, keywords=["keroro"])
     counts = {name: sum(1 for *_, c in client.searches if c == name) for name in client.channels()}
     assert counts[Channel("ed2k")] >= 5 * counts[Channel("kad")]
 
 
-def test_a_bug_on_every_kad_search_leaves_the_ed2k_searches_going_on(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_bug_on_every_kad_search_leaves_the_ed2k_searches_going_on(
+    searches: _Searches,
+) -> None:
     client = FakeTimedSearchClient(
         {Channel("ed2k"): 30.0, Channel("kad"): 30.0}, broken_channels=frozenset({Channel("kad")})
     )
 
-    searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
+    await searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
 
     starts = {
         channel: sorted(
@@ -248,14 +256,16 @@ def test_a_bug_on_every_kad_search_leaves_the_ed2k_searches_going_on(searches: _
     }
 
 
-def test_a_bug_on_one_keywords_searches_leaves_the_other_keyword_searching(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_bug_on_one_keywords_searches_leaves_the_other_keyword_searching(
     searches: _Searches,
 ) -> None:
     client = FakeTimedSearchClient(
         {Channel("kad"): 30.0}, broken_keywords=frozenset({Keyword("keroro")})
     )
 
-    searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
+    await searches.run_for(100.0, client=client, keywords=["keroro", "titar"])
 
     starts = {
         keyword: [start for start, searched, _ in client.searches if searched == keyword]
@@ -268,13 +278,15 @@ def test_a_bug_on_one_keywords_searches_leaves_the_other_keyword_searching(
     assert searches.backoff.snapshot() == {}  # a bug never backs its channel off
 
 
-def test_a_bug_on_every_kad_search_logs_no_line_of_bugs_on_kad(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_bug_on_every_kad_search_logs_no_line_of_bugs_on_kad(searches: _Searches) -> None:
     client = FakeTimedSearchClient(
         {Channel("ed2k"): 30.0, Channel("kad"): 30.0}, broken_channels=frozenset({Channel("kad")})
     )
 
     # Each Kad search meets its bug at 30 s, 120 s and 210 s.
-    searches.run_for(215.0, client=client, keywords=["keroro", "titar"])
+    await searches.run_for(215.0, client=client, keywords=["keroro", "titar"])
 
     # A bug is our code's, never Kad's: each line names its search alone.
     lines = [*searches.health_logger.lines, *searches.supervisor_logger.lines]
@@ -287,14 +299,16 @@ def _searches_failed_lines(searches: _Searches) -> list[LoggedLine]:
     return [line for line in searches.health_logger.lines if ", searches failed: " in line.message]
 
 
-def test_three_refused_searches_in_a_row_fail_the_channel_and_three_that_ran_heal_it(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_three_refused_searches_in_a_row_fail_the_channel_and_three_that_ran_heal_it(
     searches: _Searches,
 ) -> None:
     refused: list[Exception] = [SearchFailedError("refused")] * 3
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=refused)
 
     # Refused at 0 s, 60 s and 180 s, each after its backoff; the third that ran starts at 480 s.
-    searches.run_for(520.0, client=client, keywords=["keroro"])
+    await searches.run_for(520.0, client=client, keywords=["keroro"])
 
     assert _searches_failed_lines(searches) == [
         LoggedLine(
@@ -304,7 +318,9 @@ def test_three_refused_searches_in_a_row_fail_the_channel_and_three_that_ran_hea
     ]
 
 
-def test_the_third_refused_search_in_a_row_alerts_and_the_third_that_ran_ends_it(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_third_refused_search_in_a_row_alerts_and_the_third_that_ran_ends_it(
     searches: _Searches,
 ) -> None:
     refused: list[Exception] = [SearchFailedError("refused")] * 3
@@ -314,7 +330,7 @@ def test_the_third_refused_search_in_a_row_alerts_and_the_third_that_ran_ends_it
     alerts_after_each: list[int] = []
     for _ in range(3 + 3):
         with suppress(SearchFailedError):
-            searches.loop.run_until_complete(search.job.run_once())
+            await search.job.run_once()
         alerts_after_each.append(len(searches.alert_dispatch.events))
 
     assert alerts_after_each == [0, 0, 1, 1, 1, 2]
@@ -327,7 +343,9 @@ def test_the_third_refused_search_in_a_row_alerts_and_the_third_that_ran_ends_it
     ]
 
 
-def test_an_unreachable_client_after_three_refused_searches_leaves_the_channel_failing(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_unreachable_client_after_three_refused_searches_leaves_the_channel_failing(
     searches: _Searches,
 ) -> None:
     refused: list[Exception] = [SearchFailedError("refused")] * 3
@@ -335,7 +353,7 @@ def test_an_unreachable_client_after_three_refused_searches_leaves_the_channel_f
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=refused + unreachable)
 
     # The ninth unreachable iteration starts at 3720 s, after the client's backoff of 600 s.
-    searches.run_for(4000.0, client=client, keywords=["keroro"])
+    await searches.run_for(4000.0, client=client, keywords=["keroro"])
 
     assert len(client.searches) == 12
     # aMule down tells nothing of the network: the channel is neither healed nor failed by it.
@@ -354,7 +372,9 @@ def test_an_unreachable_client_after_three_refused_searches_leaves_the_channel_f
     ],
     ids=["a-refused-password", "a-bug"],
 )
-def test_a_refused_password_or_a_bug_tells_nothing_of_the_channel_s_searches(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_refused_password_or_a_bug_tells_nothing_of_the_channel_s_searches(
     searches: _Searches, *, error: Exception
 ) -> None:
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=[error] * 3)
@@ -362,7 +382,7 @@ def test_a_refused_password_or_a_bug_tells_nothing_of_the_channel_s_searches(
 
     for _ in range(3):
         with pytest.raises(type(error)):
-            searches.loop.run_until_complete(search.job.run_once())
+            await search.job.run_once()
 
     # Three checks would have changed the rule's state, either way.
     assert searches.health_logger.lines == []
@@ -389,7 +409,7 @@ _RECORDED = _reported_file("31d6cfe0d16ae931b73c59d7e0c089c0", source_count=3)
 _REFUSED = _reported_file("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", source_count=13)
 
 
-def _alerts_over_a_quarter_hour(
+async def _alerts_over_a_quarter_hour(
     searches: _Searches, *, answer: tuple[ReportedFile, ...], unreadable: int = 0
 ) -> list[Event]:
     """The alerts dispatched while Kad searches "keroro" for 15 min, each search answered
@@ -400,8 +420,8 @@ def _alerts_over_a_quarter_hour(
     [search] = searches.jobs(client, keywords=["keroro"])
     watch = searches.stall_watch(client)
     while searches.loop.time() <= 900.0:
-        searches.loop.run_until_complete(watch.run_once())
-        searches.loop.run_until_complete(search.job.run_once())
+        await watch.run_once()
+        await search.job.run_once()
     return searches.alert_dispatch.events
 
 
@@ -410,12 +430,14 @@ def _alerts_over_a_quarter_hour(
     [(), (_RECORDED,), (_REFUSED, _RECORDED)],
     ids=["empty", "recorded", "one-file-refused"],
 )
-def test_searches_answered_empty_or_recording_a_file_of_each_answer_stall_nothing(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_searches_answered_empty_or_recording_a_file_of_each_answer_stall_nothing(
     searches: _Searches, *, catalog_connection: sqlite3.Connection, answer: tuple[ReportedFile, ...]
 ) -> None:
     catalog_connection.execute(_REFUSE_THIRTEEN_SOURCES)
 
-    assert _alerts_over_a_quarter_hour(searches, answer=answer) == []
+    assert await _alerts_over_a_quarter_hour(searches, answer=answer) == []
 
 
 _KAD_STALLED = ProgressStalledAlert(
@@ -425,33 +447,41 @@ _KAD_STALLED = ProgressStalledAlert(
 )
 
 
-def test_searches_whose_every_file_is_refused_stall_the_crawl_on_their_channel_at_15_min(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_searches_whose_every_file_is_refused_stall_the_crawl_on_their_channel_at_15_min(
     searches: _Searches, *, catalog_connection: sqlite3.Connection
 ) -> None:
     catalog_connection.execute(_REFUSE_THIRTEEN_SOURCES)
 
-    assert _alerts_over_a_quarter_hour(searches, answer=(_REFUSED,)) == [_KAD_STALLED]
+    assert await _alerts_over_a_quarter_hour(searches, answer=(_REFUSED,)) == [_KAD_STALLED]
 
 
-def test_searches_whose_every_result_is_unreadable_stall_the_crawl_on_their_channel_at_15_min(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_searches_whose_every_result_is_unreadable_stall_the_crawl_on_their_channel_at_15_min(
     searches: _Searches,
 ) -> None:
-    assert _alerts_over_a_quarter_hour(searches, answer=(), unreadable=1) == [_KAD_STALLED]
+    assert await _alerts_over_a_quarter_hour(searches, answer=(), unreadable=1) == [_KAD_STALLED]
 
 
-def test_a_failed_channel_sleeps_until_its_backoff_ends(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_failed_channel_sleeps_until_its_backoff_ends(searches: _Searches) -> None:
     client = FakeTimedSearchClient(
         {Channel("kad"): 30.0}, search_failures=[SearchFailedError("refused")]
     )
-    searches.run_for(100.0, client=client, keywords=["keroro"])
+    await searches.run_for(100.0, client=client, keywords=["keroro"])
     assert [start for start, *_ in client.searches] == [0.0, 60.0, 90.0]
 
 
-def test_an_unreachable_client_sleeps_until_its_backoff_ends(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_unreachable_client_sleeps_until_its_backoff_ends(searches: _Searches) -> None:
     client = FakeTimedSearchClient(
         {Channel("ed2k"): 30.0, Channel("kad"): 30.0}, search_failures=[make_unreachable()]
     )
-    searches.run_for(100.0, client=client, keywords=["keroro"])
+    await searches.run_for(100.0, client=client, keywords=["keroro"])
     # The first search fails; the other channel's search meets the backoff it set.
     assert [start for start, *_ in client.searches] == [0.0, 60.0, 60.0, 90.0, 90.0]
 
@@ -472,25 +502,29 @@ def test_an_unreachable_client_sleeps_until_its_backoff_ends(searches: _Searches
     ],
     ids=["a-refused-search", "an-unreachable-client"],
 )
-def test_a_failed_search_fails_its_iteration_as_an_expected_error_once_its_backoff_is_saved(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_failed_search_fails_its_iteration_as_an_expected_error_once_its_backoff_is_saved(
     searches: _Searches, *, error: Exception, line: str, backed_off: BackoffKey
 ) -> None:
     client = FakeTimedSearchClient({Channel("kad"): 30.0}, search_failures=[error])
 
-    searches.run_for(50.0, client=client, keywords=["keroro"])
+    await searches.run_for(50.0, client=client, keywords=["keroro"])
 
     assert searches.supervisor_logger.lines == [LoggedLine(level="warning", message=line)]
     assert [set(saved) for saved in searches.state.saved] == [{backed_off}]
 
 
-def test_a_search_woken_from_its_wait_waits_again_for_a_backoff_set_meanwhile(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_search_woken_from_its_wait_waits_again_for_a_backoff_set_meanwhile(
     searches: _Searches,
 ) -> None:
     client = FakeTimedSearchClient(
         {Channel("ed2k"): 30.0, Channel("kad"): 30.0},
         search_failures=[make_unreachable(), make_unreachable()],
     )
-    searches.run_for(200.0, client=client, keywords=["keroro"])
+    await searches.run_for(200.0, client=client, keywords=["keroro"])
     # Both wake at 60 s; Kad's search fails again, so eD2k waits the second backoff's 120 s.
     assert [(start, channel) for start, _, channel in client.searches] == [
         (0.0, "ed2k"),
@@ -500,7 +534,11 @@ def test_a_search_woken_from_its_wait_waits_again_for_a_backoff_set_meanwhile(
     ]
 
 
-def test_a_backoff_the_previous_run_saved_delays_the_first_search(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_backoff_the_previous_run_saved_delays_the_first_search(
+    searches: _Searches,
+) -> None:
     searches.state.set_backoff_states(
         {
             BackoffKey(client_name=ClientName("amuled"), channel=Channel("kad")): BackoffState(
@@ -512,15 +550,17 @@ def test_a_backoff_the_previous_run_saved_delays_the_first_search(searches: _Sea
     )
     searches.backoff.resume_waits()  # as the lifecycle does at the start
     client = FakeTimedSearchClient({Channel("kad"): 30.0})
-    searches.run_for(100.0, client=client, keywords=["keroro"])
+    await searches.run_for(100.0, client=client, keywords=["keroro"])
     assert [start for start, *_ in client.searches] == [40.0, 70.0]
 
 
-def test_the_backoff_is_saved_at_each_change(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_backoff_is_saved_at_each_change(searches: _Searches) -> None:
     client = FakeTimedSearchClient(
         {Channel("kad"): 30.0}, search_failures=[SearchFailedError("refused")]
     )
-    searches.run_for(_HOUR, client=client, keywords=["keroro"])
+    await searches.run_for(_HOUR, client=client, keywords=["keroro"])
     assert [set(saved) for saved in searches.state.saved] == [
         {BackoffKey(client_name=ClientName("amuled"), channel=Channel("kad"))},
         set(),
@@ -541,13 +581,19 @@ async def _ticking_for_a_hundred_searches(
         await searching
 
 
-def test_a_search_that_never_suspends_does_not_starve_the_loop(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_search_that_never_suspends_does_not_starve_the_loop(searches: _Searches) -> None:
     client = FakeNeverSuspendingSearchClient()
 
-    searches.loop.run_until_complete(_ticking_for_a_hundred_searches(searches, client=client))
+    await _ticking_for_a_hundred_searches(searches, client=client)
     assert client.calls >= 100
 
 
-def test_each_search_is_named_after_its_keyword_client_and_channel(searches: _Searches) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_each_search_is_named_after_its_keyword_client_and_channel(
+    searches: _Searches,
+) -> None:
     [search] = searches.jobs(FakeTimedSearchClient({Channel("kad"): 30.0}), keywords=["keroro"])
     assert str(search.job) == "search 'keroro' amuled kad"

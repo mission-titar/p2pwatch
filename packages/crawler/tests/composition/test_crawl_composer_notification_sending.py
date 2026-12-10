@@ -34,7 +34,7 @@ from tests.support.composition.crawl_composer import (
     loaded_config,
     run_lifecycle,
 )
-from tests.support.virtual_time import VirtualLoop
+from tests.support.virtual_time import VirtualLoop, running_virtual_loop
 
 _COMMUNITY, _OPERATIONS = ONE_SERVICE_PER_AUDIENCE
 _CONNECTED = {"state": "connected", "high_id": True, "firewalled_tcp": False}
@@ -89,10 +89,10 @@ class _Node:
             shutdown_request=self.shutdown_request,
         )
 
-    def run_for(self, duration: timedelta) -> None:
+    async def run_for(self, duration: timedelta) -> None:
         """Runs the composer's lifecycle until the shutdown, ``duration`` from now."""
         self.loop.call_later(duration.total_seconds(), self.shutdown_request.set_shutdown_requested)
-        self.loop.run_until_complete(run_lifecycle(self.composer, client=self.client))
+        await run_lifecycle(self.composer, client=self.client)
 
 
 def _api(loop: VirtualLoop, *, results: list[dict[str, object]] | None = None) -> FakeAmuleApi:
@@ -112,13 +112,16 @@ def _status_unreachable(api: FakeAmuleApi) -> None:
     api.overrides[("GET", "/api/v1/status")] = _unreachable
 
 
-def test_each_service_s_sending_is_a_job_of_its_own_one_send_s_timeout_and_the_margin(
-    *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_each_service_s_sending_is_a_job_of_its_own_one_send_s_timeout_and_the_margin(
+    *, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
+    loop = running_virtual_loop()
     notifier = FakeNotifier()
     node = _Node(
-        virtual_loop,
-        api=_api(virtual_loop),
+        loop,
+        api=_api(loop),
         connections=connections,
         notifier=notifier,
         last_sends_notifier=FakeNotifier(),
@@ -135,15 +138,18 @@ def test_each_service_s_sending_is_a_job_of_its_own_one_send_s_timeout_and_the_m
     ]
 
 
-def test_a_service_never_answering_holds_none_of_another_service_s_sends(
-    *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_service_never_answering_holds_none_of_another_service_s_sends(
+    *, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
+    loop = running_virtual_loop()
     # The tier rise first, held for good; then amuled unreachable, alerted to the operations.
-    api = _api(virtual_loop, results=[_NOTIFY_RESULT])
-    virtual_loop.call_later(10.0, _status_unreachable, api)
+    api = _api(loop, results=[_NOTIFY_RESULT])
+    loop.call_later(10.0, _status_unreachable, api)
     notifier, last_sends = FakeNotifier(hanging=[_COMMUNITY]), FakeNotifier()
     node = _Node(
-        virtual_loop,
+        loop,
         api=api,
         connections=connections,
         notifier=notifier,
@@ -151,7 +157,7 @@ def test_a_service_never_answering_holds_none_of_another_service_s_sends(
         notification_timeout_seconds=3600.0,
     )
 
-    node.run_for(timedelta(minutes=5))
+    await node.run_for(timedelta(minutes=5))
 
     assert [
         (audience, notification.message)
@@ -168,22 +174,25 @@ def test_a_service_never_answering_holds_none_of_another_service_s_sends(
     ]
 
 
-def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_job_alone(
-    *, virtual_loop: VirtualLoop, connections: tuple[sqlite3.Connection, sqlite3.Connection]
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_one_service_meeting_a_bug_at_every_send_alerts_on_its_own_job_alone(
+    *, connections: tuple[sqlite3.Connection, sqlite3.Connection]
 ) -> None:
+    loop = running_virtual_loop()
     # amuled unreachable: the operations hear of the start, then of each alert; the community never.
-    api = _api(virtual_loop)
+    api = _api(loop)
     api.overrides[("POST", "/api/v1/auth/login")] = _unreachable
     raising = FakeRaisingNotifier(RuntimeError("an embed apprise cannot build"))
     node = _Node(
-        virtual_loop,
+        loop,
         api=api,
         connections=connections,
         notifier=raising,
         last_sends_notifier=FakeNotifier(),
     )
 
-    node.run_for(timedelta(minutes=20))
+    await node.run_for(timedelta(minutes=20))
 
     bugs = [
         open_alert.alert.when_failing
