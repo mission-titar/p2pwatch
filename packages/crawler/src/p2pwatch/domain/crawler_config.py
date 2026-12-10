@@ -41,7 +41,7 @@ class SearchConfig:
 @dataclass(kw_only=True, frozen=True)
 class NotificationDestinationConfig:
     """A notification destination's apprise URL (secret via ``${...}``) and ``audience`` (E-D7).
-    ``node_prefix: false`` drops the ``[node-id]`` prefix, for a service with its own identity."""
+    ``node_prefix: false``: no ``[node-id]`` prefix, for a destination with its own identity."""
 
     url: str
     audience: Audience

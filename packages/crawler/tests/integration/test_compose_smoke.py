@@ -15,7 +15,7 @@ the core `p2pwatch` and the aMule container `ed2k`, and asserts the WIRING, NO r
   6. the core stopped by `docker compose stop`, `ed2k` answering or frozen, or by the webui's
      restart, exits 0 within its budget.
   7. on the fault stack, the smoke stack under tests/faults/compose.yaml, gotify receives the
-     alert and the end of amuled stopped then started, of a service refusing our sends, and of
+     alert and the end of amuled stopped then started, of a destination refusing our sends, and of
      the download disk filled past its floor then freed.
 Tear-down: `docker compose down -v` plus the throwaway state directory, in a finally.
 The suite refuses to run as root: a PUID of 0 would make the ownership check pass on a root file.
@@ -1055,7 +1055,7 @@ def test_a_file_amuled_shares_is_recorded_completed(project_files: tuple[Path, .
 # --- The fault stack ---------------------------------------------------------------------------
 #
 # The smoke stack under tests/faults/compose.yaml: a gotify server the core notifies through two
-# operations services, the second's token wrong, short health settings, the downloads on a small
+# operations destinations, the second's token wrong, short health settings, the downloads on a small
 # tmpfs. Each test reads the alerts gotify received, leaving aside the channel alerts the stack
 # holds open without an eD2k server. gotify's API: https://gotify.net/api-docs (v3.1.1's spec).
 _FAULTS = _REPOSITORY_ROOT / "tests/faults/compose.yaml"
@@ -1065,7 +1065,7 @@ _GOTIFY_ADMIN = "admin:fault-gotify-password"
 
 _AMULED_UNREACHABLE = "amuled unreachable for 4 s"
 _AMULED_REACHABLE = "amuled reachable again"
-_REFUSED_SERVICE = "gotify operations 2 does not take our notifications"
+_REFUSED_DESTINATION = "gotify operations 2 does not take our notifications"
 _DISK_LOW = "amuled download disk low: under the 0.1 GiB floor"
 _DISK_ABOVE_FLOOR = "amuled download disk above its floor again"
 
@@ -1217,12 +1217,12 @@ def test_amuled_stopped_then_started_is_alerted_then_ended(
     _wait_for("/health's checks", probe=listed, target="False", files=fault_files)
 
 
-def test_a_service_refusing_our_sends_is_alerted_on_the_other(
+def test_a_destination_refusing_our_sends_is_alerted_on_the_other(
     fault_files: tuple[Path, ...],
 ) -> None:
     _up_with_gotify(fault_files)
 
-    _wait_received(_REFUSED_SERVICE, files=fault_files)
+    _wait_received(_REFUSED_DESTINATION, files=fault_files)
 
 
 def test_the_disk_filled_past_its_floor_then_freed_is_alerted_then_ended(
