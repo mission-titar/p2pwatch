@@ -1,0 +1,26 @@
+id: driving-port-names
+valid:
+  - |
+    class MergeCatalogsUseCase(ABC):
+        @abstractmethod
+        def merge_catalogs(self, sources: list[Path], /, *, destination: Path) -> MergeOutcome: ...
+  - "class ListFilesUseCase(abc.ABC): ..."
+  # A response model.
+  - |
+    @dataclass(frozen=True, kw_only=True)
+    class FileListing:
+        files: tuple[FileSummary, ...]
+  - "class ValidationOutcome(Enum): ..."
+invalid:
+  # Named after the one who does its action.
+  - |
+    class SourceRanker(ABC):
+        @abstractmethod
+        def rank_sources(self, sources: list[SourceKey], /) -> SourceRanking: ...
+  - "class FileCounter(abc.ABC): ..."
+  - "class Both(Base, ABC): ..."
+  - |
+    @dataclass(frozen=True, kw_only=True)
+    class QuxUseCase:
+        name: str
+  - "class ListFilesUseCase(Base): ..."

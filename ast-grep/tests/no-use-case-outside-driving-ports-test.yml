@@ -1,0 +1,11 @@
+id: no-use-case-outside-driving-ports
+valid:
+  - "class MergeCatalogsService(MergeCatalogsUseCase): ..."
+  - "class UseCaseRegistry: ..."
+  - "def merge_catalogs_use_case() -> None: ..."
+invalid:
+  - "class MergeCatalogsUseCase(ABC): ..."
+  - |
+    @dataclass(frozen=True, kw_only=True)
+    class QuxUseCase:
+        name: str

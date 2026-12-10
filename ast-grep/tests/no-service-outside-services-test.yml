@@ -1,0 +1,16 @@
+id: no-service-outside-services
+valid:
+  - |
+    @dataclass(frozen=True, kw_only=True)
+    class NotificationDestination:
+        scheme: str
+        audience: Audience
+  - "class ServiceRefusedError(ExpectedError): ..."
+  - "def build_bump_amule_service() -> BumpAmuleService: ..."
+invalid:
+  - |
+    @dataclass(frozen=True, kw_only=True)
+    class WebhookService:
+        scheme: str
+        audience: Audience
+  - "class BazService(ABC): ..."
