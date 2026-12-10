@@ -172,17 +172,17 @@ développement et en CI, jamais dans une image.
 
 | Hexagone | Paquet | Ports pilotants | Ce que pilotent ses adaptateurs |
 |---|---|---|---|
-| `p2pwatch` | `packages/crawler/` | `ConfigValidator`, `CatalogMerger`, `HealthChecker` pour la ligne de commande, un port par page ou contrôle de la webui, `/metrics` compris, que Prometheus appelle | amuleapi, les deux bases SQLite, les horloges, apprise, le `/health` de sa propre webui |
-| `p2pwatch_amule` | `packages/amule/` | `ContainerBooter`, `ApiHealthChecker` | `amule.conf`, s6, gluetun, les comptes et répertoires d'amuled, `amuleapi --set-admin-pass-stdin`, le REST d'amuleapi (santé, préférences) |
-| `vex_checks` | `packages/vex_checks/` | `ImageClaimsChecker`, `AppliedClaimsChecker`, `ClaimCoverageChecker` | les VEX, le SBOM Syft, Grype, le SARIF, les règles de code d'ast-grep |
-| `template_checks` | `packages/template_checks/` | `LogicFreeChecker`, `TemplateAttributeLister` | les gabarits de la webui |
-| `coverage_checks` | `packages/coverage_checks/` | `UnitCoverageChecker` | `.coverage`, l'arbre du paquet et son `pyproject.toml` |
-| `amule_bump` | `packages/amule_bump/` | `AmuleBumper` | l'API GitHub, le Dockerfile, le corps de la pull request, `GITHUB_OUTPUT` |
+| `p2pwatch` | `packages/crawler/` | `ValidateConfigUseCase`, `MergeCatalogsUseCase`, `CheckHealthUseCase` pour la ligne de commande, un port par page ou contrôle de la webui, `/metrics` compris, que Prometheus appelle | amuleapi, les deux bases SQLite, les horloges, apprise, le `/health` de sa propre webui |
+| `p2pwatch_amule` | `packages/amule/` | `BootContainerUseCase`, `CheckApiHealthUseCase` | `amule.conf`, s6, gluetun, les comptes et répertoires d'amuled, `amuleapi --set-admin-pass-stdin`, le REST d'amuleapi (santé, préférences) |
+| `vex_checks` | `packages/vex_checks/` | `CheckImageClaimsUseCase`, `CheckAppliedClaimsUseCase`, `CheckClaimCoverageUseCase` | les VEX, le SBOM Syft, Grype, le SARIF, les règles de code d'ast-grep |
+| `template_checks` | `packages/template_checks/` | `CheckLogicFreeUseCase`, `ListTemplateAttributesUseCase` | les gabarits de la webui |
+| `coverage_checks` | `packages/coverage_checks/` | `CheckUnitCoverageUseCase` | `.coverage`, l'arbre du paquet et son `pyproject.toml` |
+| `amule_bump` | `packages/amule_bump/` | `BumpAmuleUseCase` | l'API GitHub, le Dockerfile, le corps de la pull request, `GITHUB_OUTPUT` |
 
 Chaque hexagone se découpe en quatre **cercles**, lus dans le chemin : `domain/`, `application/`,
 `adapters/` et `composition/`, les ports et `adapters/` séparés en `driving/` (ce qui appelle le
 cœur : la ligne de commande, la webui) et `driven/` (ce que le cœur appelle : SQLite, amuleapi). Les
-ports, les cas d'usage, les étapes et le cycle de vie sont les couches de tach dans le cercle
+ports, les services, les étapes et le cycle de vie sont les couches de tach dans le cercle
 `application/`. Un `__main__.py` racine appartient à la composition. Le graphe des imports est un DAG qui pointe vers
 le **domaine pur**.
 
@@ -190,7 +190,7 @@ le **domaine pur**.
 flowchart TB
   comp["composition/ · __main__.py"]
   drivingAdp["adapters/driving/"]
-  appl["application/ · cycle de vie, étapes, cas d'usage"]
+  appl["application/ · cycle de vie, étapes, services"]
   ports["application/ports/ · ABC"]
   dom["domain/ · pure"]
   drivenAdp["adapters/driven/ · I/O"]
@@ -207,25 +207,26 @@ flowchart TB
 
 - Un adaptateur n'importe jamais un autre adaptateur ; un adaptateur pilotant ne dépend que des
   ports pilotants, un adaptateur piloté que des ports pilotés qu'il implémente ou consomme.
-- `application/` range ses ports (`ports/`, un port par fichier, nommé d'après lui), ses cas
-  d'usage (`use_cases/`), ses étapes (`steps/`) et au plus un cycle de vie (`<x>_lifecycle.py`).
-  Un cas d'usage est appelé du dehors, par un port pilotant qu'il implémente sur des ports pilotés.
+- `application/` range ses ports (`ports/`, un port par fichier, nommé d'après lui), ses
+  services (`services/`), ses étapes (`steps/`) et au plus un cycle de vie (`<x>_lifecycle.py`).
+  Un cas d'usage est une opération que le cœur offre au dehors, son port pilotant
+  (`MergeCatalogsUseCase`) ; un service l'implémente sur des ports pilotés (`MergeCatalogsService`).
   Une étape est un morceau du programme que la composition assemble, qu'aucun port pilotant
   n'expose : une classe, une par module, nommé d'après elle (`steps/node_id_resolver.py` contient
   `NodeIdResolver`). Elle reçoit à sa construction ses dépendances et ce qui vaut pour tout le run
   (le `node_id`), à l'appel ce qui change d'un appel à l'autre (un fichier). Le cycle de vie
   (`CrawlerLifecycle`, `PortSyncLifecycle`) est le programme de son démarrage à son arrêt, que la
-  composition lance ; il n'a pas de port. Cas d'usage et étapes ne
+  composition lance ; il n'a pas de port. Services et étapes ne
   s'importent pas entre eux, ni le cycle de vie. Ce qui n'appelle aucun port va au domaine.
 - Chaque hexagone a son `main`, dans `composition/main.py` : il construit la ligne de commande, lui
   fait lire `argv` (`parse_arguments`), puis construit les seuls objets de la sous-commande choisie,
   par leur classe, une branche par sous-commande ; `__main__.py` lit l'état du processus et appelle
-  `main`. La composition n'implémente aucun port pilotant : `main` passe un cas d'usage à la méthode
-  de la ligne de commande nommée d'après sa sous-commande, qui l'appelle, et lance un cycle de vie
-  (le crawl, le port-sync) par le `run` de sa composition, dans le bloc `with` que lui donne la ligne
-  de commande (`exit_status_of_crawl()`). La ligne de commande change ainsi l'issue de chaque
-  sous-commande en lignes et en code de sortie. `code-pattern-check` refuse un port pilotant
-  importé sous `composition/` ou dans un `__main__.py`.
+  `main`. La composition n'implémente aucun port pilotant : `main` passe un service à la méthode
+  de la ligne de commande nommée d'après sa sous-commande, qui l'appelle par son cas d'usage, et
+  lance un cycle de vie (le crawl, le port-sync) par le `run` de sa composition, dans le bloc `with`
+  que lui donne la ligne de commande (`exit_status_of_crawl()`). La ligne de commande change ainsi
+  l'issue de chaque sous-commande en lignes et en code de sortie. `code-pattern-check` refuse un
+  port pilotant importé sous `composition/` ou dans un `__main__.py`.
 - Seul un `__main__.py` lit l'état du processus (`argv`, l'environnement, le répertoire courant, le
   logger racine, le répertoire temporaire) et le passe en valeurs ; un adaptateur reçoit de la composition ce qu'il pilote (un
   répertoire, une URL, un exécutable). Aucun test ne patche un module : `monkeypatch` et
@@ -240,7 +241,8 @@ flowchart TB
 - **`domain/`** est **pur** : pas d'I/O, pas de `yaml`/DB/réseau/horloge/logging, aucune lecture
   d'env. L'adapter de config résout `${VAR}` dans toute valeur texte de `crawler.yml` **avant**
   que quoi que ce soit n'atteigne le domaine.
-- **`application/`** orchestre les cas d'usage asynchrones en parlant à des **ports** (des ABC).
+- **`application/`** orchestre ses services et ses étapes, asynchrones, en parlant à des **ports**
+  (des ABC).
   Ses journaux passent eux aussi par un port, `Logger`, que `StdlibLogger` implémente sous le nom
   que la composition dérive du code qui journalise, celui de son module
   (`p2pwatch.application.steps.search_worker`), que filtre un opérateur.
@@ -263,10 +265,11 @@ flowchart TB
 - **`composition/main.py`** (`main`) fait lire la sous-commande à la ligne de commande,
   `adapters/driving/cli/`, puis construit les seuls objets de celle-ci : pour `crawl`, la
   `CrawlerComposition`, qu'il lance dans le bloc où la ligne de commande change ses refus en lignes
-  et en code de sortie ; pour `validate-config`, `merge` et `health`, le cas d'usage
-  (`ValidateConfig`, `MergeCatalogs`, `CheckHealth`, qui lit le `/health` de la webui sur
-  `127.0.0.1` en 2 s au plus), qu'il passe à la ligne de commande, qui l'appelle et rend son code de
-  sortie ; `python -m p2pwatch` lit l'état du processus et appelle `main`.
+  et en code de sortie ; pour `validate-config`, `merge` et `health`, le service
+  (`ValidateConfigService`, `MergeCatalogsService`, `CheckHealthService`, qui lit le `/health` de
+  la webui sur `127.0.0.1` en 2 s au plus), qu'il passe à la ligne de commande, qui l'appelle par
+  son cas d'usage et rend son code de sortie ; `python -m p2pwatch` lit l'état du processus et
+  appelle `main`.
 
 ## 5. Les recherches
 
@@ -789,7 +792,7 @@ flowchart LR
   uc --> desc --> disp
   disp --> log
   disp -->|NodeMetricWriter| store
-  prom -->|"ListNodeMetrics · NodeMetricReader"| store
+  prom -->|"ListNodeMetricsService · NodeMetricReader"| store
   disp -->|leave| outbox
   outbox --> sender
   sender -->|best-effort| notif
@@ -826,8 +829,8 @@ destinations à la fois (`empty_the_outbox`), dans la borne de l'arrêt, avant d
 ressources. La boîte d'envoi ne vit qu'en mémoire : ce qu'elle garde quand le processus meurt, ou
 quand la borne de l'arrêt coupe ses derniers envois, est perdu. Les métriques du nœud sont un état à
 nous : le dispatcher les écrit par le `NodeMetricWriter` d'`InMemoryNodeMetricStore`, et la route
-`/metrics` de la webui les lit par le cas d'usage `ListNodeMetrics`, derrière son port pilotant
-`NodeMetricLister`, puis écrit elle-même le format texte 0.0.4 de Prometheus. Le domaine porte le
+`/metrics` de la webui les lit par le cas d'usage `ListNodeMetricsUseCase`, qu'implémente le service
+`ListNodeMetricsService`, puis écrit elle-même le format texte 0.0.4 de Prometheus. Le domaine porte le
 catalogue des métriques, compteurs `NodeCounter` et jauges `NodeGauge`, chacun avec sa description
 et sa classe de labels (`ChannelLabels`, `ClientLabels`, `DecisionLabels`, `SourceAlertLabels`, ou
 aucune) : un `CounterIncrement` ne prend qu'un compteur, un `GaugeSetting` qu'une jauge, et des
@@ -1018,7 +1021,7 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 | Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/job.py` (`Job`, `SupervisedJob`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health` : chaque sous-commande lue, son issue en lignes et en code de sortie) |
 | Les jobs | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un job, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un job), `download_cycle.py` (`DownloadCycle`, un job, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un job), `webui_thread_watch.py` (`WebuiThreadWatch`, un job), `stall_watch.py` (`StallWatch`, un job), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
-| Cas d'usage | `application/use_cases/` : les pages (`summarize_crawl.py`, `describe_*.py`, `list_*.py`, `run_console_query.py`), le contrôle de redémarrage (`request_shutdown.py`), le healthcheck (`check_health.py`), `validate_config.py`, `merge_catalogs.py` |
+| Services | `application/services/` : les pages (`summarize_crawl_service.py`, `describe_*_service.py`, `list_*_service.py`, `run_console_query_service.py`), le contrôle de redémarrage (`request_shutdown_service.py`), le healthcheck (`check_health_service.py`), `validate_config_service.py`, `merge_catalogs_service.py` ; leurs cas d'usage sous `application/ports/driving/` |
 | Config | `adapters/driven/config/` (lit les trois fichiers, résout `${VAR}`, les contrôle par leurs schémas pydantic et construit les objets du domaine), `domain/crawler_config.py` (les objets de `crawler.yml` et ses règles entre valeurs) |
 | Recherche (pure) | `domain/search/` (`backoff`, `answer`, `latest_search_start`) |
 | Matching | `domain/matching/` (moteur + politique `deploy/matcher.yml`) |
@@ -1027,7 +1030,7 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 | Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
 | Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque destination de notification de `notification_destination.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/activity_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque activité surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
-| Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits) ; le one-shot : `main` construit le cas d'usage `application/use_cases/boot_container.py`, que la ligne de commande appelle sur les variables qu'elle a lues ; le port-sync : `main` lance la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui lit ses variables puis assemble `application/port_sync_lifecycle.py`, dans le bloc où la ligne de commande change un refus en ligne et en code de sortie) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
+| Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits) ; le one-shot : `main` construit le service `application/services/boot_container_service.py`, que la ligne de commande appelle sur les variables qu'elle a lues ; le port-sync : `main` lance la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui lit ses variables puis assemble `application/port_sync_lifecycle.py`, dans le bloc où la ligne de commande change un refus en ligne et en code de sortie) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |
 
 ## 13. Les healthchecks ; un service mort arrête le conteneur
@@ -1069,7 +1072,7 @@ couperait une fonction synchrone en pleine écriture.
 
 **Un arrêt retenu sort en 1.** `faulthandler` ne garde qu'un minuteur par processus, et le même
 `FaulthandlerExitTimer` en tient le dernier recours de l'arrêt. Dès que l'arrêt est décidé, à sa
-demande par un signal ou le redémarrage de la webui (`RequestShutdown`), ou quand le run finit sur
+demande par un signal ou le redémarrage de la webui (`RequestShutdownService`), ou quand le run finit sur
 une erreur, à la sortie du dernier élément de son `async with`, le minuteur est réglé une dernière
 fois au délai d'arrêt plus 5 s (`exit_after`) : le premier réglage l'emporte, les battements ne le
 repoussent plus, et seule la fin du processus l'annule, celles d'`asyncio` et de l'interpréteur
