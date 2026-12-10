@@ -203,8 +203,12 @@ class ProcessComposer:
         webhook."""
         return AppriseNotifier(
             tuple(
-                (target.url, target.audience, target.node_prefix)
-                for target in self._crawler_config.observability.notifications
+                (
+                    destination_config.url,
+                    destination_config.audience,
+                    destination_config.node_prefix,
+                )
+                for destination_config in self._crawler_config.observability.notifications
             ),
             apprise_factory=apprise.Apprise,
         )
