@@ -1,4 +1,4 @@
-"""Apprise notifier: each target URL a destination, named by its scheme and its audience.
+"""Apprise notifier: each URL a destination, named by its scheme and its audience.
 
 ADAPTER circle (implements ``Notifier``). A destination is named by its URL's scheme and audience,
 never by its URL, which carries a webhook's token. On a ``node_id``'s first notification to a
@@ -44,7 +44,7 @@ from p2pwatch.domain.observability.policy import code_span
 from p2pwatch.domain.observability.severity import Severity
 
 # (url, audience, node_prefix), from the config's ``observability.notifications``.
-AppriseTargets = Sequence[tuple[str, Audience, bool]]
+AppriseDestinations = Sequence[tuple[str, Audience, bool]]
 
 _NOTIFY_TYPES: dict[Severity, object] = {
     Severity.DEBUG: apprise.NotifyType.INFO,
@@ -144,9 +144,11 @@ class AppriseNotifier(Notifier):
     """``Notifier`` adapter: each URL a destination, sent to through an apprise object holding
     that URL alone, one per node."""
 
-    def __init__(self, targets: AppriseTargets, *, apprise_factory: AppriseFactory) -> None:
+    def __init__(
+        self, destinations: AppriseDestinations, *, apprise_factory: AppriseFactory
+    ) -> None:
         self._url_and_prefix_of: dict[NotificationDestination, tuple[str, bool]] = {}
-        for url, audience, node_prefix in targets:
+        for url, audience, node_prefix in destinations:
             scheme = _scheme(url)
             alike = sum(
                 (s.scheme, s.audience) == (scheme, audience) for s in self._url_and_prefix_of

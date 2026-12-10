@@ -1,4 +1,4 @@
-"""Apprise notifier: each target URL a destination named by its scheme and its audience, sent to
+"""Apprise notifier: each URL a destination named by its scheme and its audience, sent to
 through an apprise object of its own per node, the node in the title of the destinations that ask
 for it, each kind's Markdown and notify type, mentions neutralised, a relayed log line sent
 untitled, any answer but a success a refusal."""
@@ -63,14 +63,14 @@ def _notifier(
 ) -> tuple[AppriseNotifier, list[FakeApprise]]:
     """The notifier and every apprise object it builds, in order, each answering ``status``; the
     third URL's titles go without the node's prefix."""
-    targets = (
+    destinations = (
         ("discord://x", Audience.COMMUNITY, True),
         ("ntfy://y", Audience.OPERATIONS, True),
         ("discord://z", Audience.COMMUNITY, False),
     )
     built: list[FakeApprise] = []
     factory = _AppriseFactory(status=status, built=built)
-    return AppriseNotifier(targets, apprise_factory=factory), built
+    return AppriseNotifier(destinations, apprise_factory=factory), built
 
 
 async def _sent_without_the_node_prefix(notification: Notification) -> dict[str, object]:
@@ -139,11 +139,14 @@ def test_each_url_is_a_destination_named_by_scheme_and_audience_a_second_alike_b
 
 
 def test_a_scheme_is_read_in_lower_case_and_a_url_without_one_is_of_the_unknown_scheme() -> None:
-    targets = (("Discord://x", Audience.COMMUNITY, True), ("a-token", Audience.OPERATIONS, True))
+    destinations = (
+        ("Discord://x", Audience.COMMUNITY, True),
+        ("a-token", Audience.OPERATIONS, True),
+    )
 
-    destinations = AppriseNotifier(targets, apprise_factory=apprise.Apprise).destinations()
+    notifier = AppriseNotifier(destinations, apprise_factory=apprise.Apprise)
 
-    assert [str(destination) for destination in destinations] == [
+    assert [str(destination) for destination in notifier.destinations()] == [
         "discord community",
         "unknown operations",
     ]
