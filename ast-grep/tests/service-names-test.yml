@@ -1,0 +1,13 @@
+id: service-names
+valid:
+  - |
+    class MergeCatalogsService(MergeCatalogsUseCase):
+        def __init__(self, catalog_copier: CatalogCopier) -> None:
+            self._catalog_copier = catalog_copier
+  # `paging.py`, a module without a class.
+  - "PAGE_SIZE = 50"
+  - "def page_count(total: int) -> int: ..."
+invalid:
+  - "class Bar: ..."
+  - "class RankSources(RankSourcesUseCase): ..."
+  - "class MergeCatalogsUseCase(ABC): ..."

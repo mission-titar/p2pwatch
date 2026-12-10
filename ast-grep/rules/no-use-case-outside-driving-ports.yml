@@ -1,0 +1,10 @@
+id: no-use-case-outside-driving-ports
+language: python
+severity: error
+message: A class ends with `UseCase` exactly when it is a driving port, an abstract class of `application/ports/driving/`.
+note: "Its implementation is the `<Verb><Thing>Service` of `application/services/`."
+files: ["packages/*/src/**/*.py"]
+ignores: ["packages/*/src/*/application/ports/driving/**"]
+rule:
+  kind: class_definition
+  has: { field: name, regex: 'UseCase$' }

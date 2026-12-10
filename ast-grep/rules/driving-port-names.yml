@@ -1,0 +1,14 @@
+id: driving-port-names
+language: python
+severity: error
+message: A class ends with `UseCase` exactly when it is a driving port, an abstract class of `application/ports/driving/`.
+note: "Name the port after its operation, `<Verb><Thing>UseCase`, and its response models after their verb (`FileListing`)."
+files: ["packages/*/src/*/application/ports/driving/**/*.py"]
+utils:
+  abstract: { has: { field: superclasses, has: { regex: '^(abc\.)?ABC$' } } }
+  named-use-case: { has: { field: name, regex: 'UseCase$' } }
+rule:
+  kind: class_definition
+  any:
+    - { matches: abstract, not: { matches: named-use-case } }
+    - { matches: named-use-case, not: { matches: abstract } }

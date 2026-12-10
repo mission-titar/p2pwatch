@@ -1,0 +1,9 @@
+id: service-names
+language: python
+severity: error
+message: A class ends with `Service` exactly when it is a class of `application/services/`, a use case's implementation.
+note: "Name it after the use case it implements, `<Verb><Thing>Service`; a piece of the program behind no driving port is a step, in `application/steps/`."
+files: ["packages/*/src/*/application/services/**/*.py"]
+rule:
+  kind: class_definition
+  not: { has: { field: name, regex: 'Service$' } }

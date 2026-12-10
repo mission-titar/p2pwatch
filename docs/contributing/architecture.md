@@ -211,6 +211,8 @@ flowchart TB
   services (`services/`), ses étapes (`steps/`) et au plus un cycle de vie (`<x>_lifecycle.py`).
   Un cas d'usage est une opération que le cœur offre au dehors, son port pilotant
   (`MergeCatalogsUseCase`) ; un service l'implémente sur des ports pilotés (`MergeCatalogsService`).
+  `code-pattern-check` réserve chaque suffixe à son rôle : une classe finit par `UseCase` si et
+  seulement si c'est un port pilotant, par `Service` si et seulement si elle est sous `services/`.
   Une étape est un morceau du programme que la composition assemble, qu'aucun port pilotant
   n'expose : une classe, une par module, nommé d'après elle (`steps/node_id_resolver.py` contient
   `NodeIdResolver`). Elle reçoit à sa construction ses dépendances et ce qui vaut pour tout le run
