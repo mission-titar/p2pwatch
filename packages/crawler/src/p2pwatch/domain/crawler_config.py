@@ -39,8 +39,8 @@ class SearchConfig:
 
 
 @dataclass(kw_only=True, frozen=True)
-class NotificationTarget:
-    """An apprise target (secret via ``${...}``), notified for one ``audience`` (E-D7).
+class NotificationDestinationConfig:
+    """A notification destination's apprise URL (secret via ``${...}``) and ``audience`` (E-D7).
     ``node_prefix: false`` drops the ``[node-id]`` prefix, for a service with its own identity."""
 
     url: str
@@ -91,11 +91,11 @@ class WebuiConfig:
 @dataclass(kw_only=True, frozen=True)
 class ObservabilityConfig:
     """Observability settings (``crawler.yml``). ``log_level`` drives the global logging
-    (bootstrap → setLevel); ``notifications`` = apprise targets (interpolated URLs, E-D2/E-D7)."""
+    (bootstrap → setLevel); ``notifications`` = the destinations (interpolated URLs, E-D2/E-D7)."""
 
     log_level: str
     notification_timeout_seconds: float
-    notifications: tuple[NotificationTarget, ...]
+    notifications: tuple[NotificationDestinationConfig, ...]
 
 
 @dataclass(kw_only=True, frozen=True)

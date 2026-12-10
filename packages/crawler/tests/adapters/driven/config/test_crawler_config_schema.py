@@ -11,7 +11,7 @@ from p2pwatch.domain.crawler_config import (
     CrawlerConfig,
     DownloadConfig,
     HealthConfig,
-    NotificationTarget,
+    NotificationDestinationConfig,
     ObservabilityConfig,
     SearchConfig,
     WebuiConfig,
@@ -281,10 +281,10 @@ def test_the_observability_values_build_its_config() -> None:
             log_level="DEBUG",
             notification_timeout_seconds=86_400,
             notifications=(
-                NotificationTarget(
+                NotificationDestinationConfig(
                     url="discord://a", audience=Audience.COMMUNITY, node_prefix=False
                 ),
-                NotificationTarget(
+                NotificationDestinationConfig(
                     url="discord://b", audience=Audience.OPERATIONS, node_prefix=True
                 ),
             ),

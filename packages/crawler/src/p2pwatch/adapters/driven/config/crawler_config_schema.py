@@ -43,7 +43,7 @@ from p2pwatch.domain.crawler_config import (
     CrawlerConfig,
     DownloadConfig,
     HealthConfig,
-    NotificationTarget,
+    NotificationDestinationConfig,
     ObservabilityConfig,
     SearchConfig,
     WebuiConfig,
@@ -276,7 +276,7 @@ def _observability(observability: _ObservabilityKeysSchema) -> ObservabilityConf
         log_level=observability.log_level,
         notification_timeout_seconds=observability.notification_timeout_seconds,
         notifications=tuple(
-            NotificationTarget(
+            NotificationDestinationConfig(
                 url=notification.url,
                 audience=Audience(notification.audience),
                 node_prefix=notification.node_prefix,

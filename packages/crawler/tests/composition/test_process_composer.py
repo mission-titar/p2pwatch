@@ -18,7 +18,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterrupte
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
 from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS, ProcessComposer
 from p2pwatch.composition.served_webui import serve_webui
-from p2pwatch.domain.crawler_config import LoadedConfig, NotificationTarget
+from p2pwatch.domain.crawler_config import LoadedConfig, NotificationDestinationConfig
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.models import FileCandidate
 from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
@@ -37,7 +37,7 @@ from tests.support.catalog_rows import insert_decision, insert_file, insert_obse
 from tests.support.composition.crawl_composer import loaded_config
 
 _DEADLINE_SECONDS = 10.0
-_OPERATIONS = NotificationTarget(
+_OPERATIONS = NotificationDestinationConfig(
     url="json://127.0.0.1:9/", audience=Audience.OPERATIONS, node_prefix=True
 )
 _HASH = "a" * 32
