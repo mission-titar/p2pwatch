@@ -81,10 +81,10 @@ checks that hold them: appendix B.
 
 | Block | Branch | Content | Size, estimated |
 |---|---|---|---|
-| 10 | `refactor/notification-destination` | `NotificationService` renamed; the spec; past the file bound | 375 lines, 34 files |
-| 20 | `refactor/use-cases-and-services` | the 23 driving ports and their implementations renamed, `services/`, the fakes, the parameters, the glossary, the architecture page; past both bounds | 950 lines, 155 files |
-| 30 | `chore/use-case-and-service-names-rule` | the gate rule and its tests | 120 lines, 7 files |
-| 40 | `docs/use-cases-and-services-wrap` | closing block | 40 lines, 3 files |
+| 10 | `refactor/notification-destination` | `NotificationService` renamed; the spec; past the file bound (Corrected: past both bounds, two adjacent renames added, appendix A) | 375 lines, 34 files (Corrected: 525 lines, 35 files) |
+| 20 | `refactor/use-cases-and-services` | the 23 driving ports and their implementations renamed, `services/`, the fakes, the parameters, the glossary, the architecture page; past both bounds | 950 lines, 155 files (Corrected: 1104 lines) |
+| 30 | `chore/use-case-and-service-names-rule` | the gate rule and its tests | 120 lines, 7 files (Corrected: 112 lines, 10 files: four rules, four tests, `pyproject.toml`, the architecture page) |
+| 40 | `docs/use-cases-and-services-wrap` | closing block | 40 lines, 3 files (Corrected: 117 lines, 19 files, the holistic review's seven findings fixed) |
 
 One stack from `main`. Blocks 10 and 20 rename and move, and rewrite only the documents that describe what they
 rename (glossary rows, the architecture page, `.claude/CLAUDE.md`) and the one test asserting `merge`'s logger name:
@@ -156,14 +156,19 @@ folders' empty `__init__.py`) are each detected as a rename.
   `notifier <destination>` (`notifier discord community`), the refusal's "the service refused it".
 - The glossary: the `notification service` row becomes `notification destination`, its "never" a bare `destination`
   outside the notification code (the notifier, its outbox, sender and dispatcher), since a merge's destination is a
-  catalog; the rows `external dependency` and `notification` ("what a `Notifier` sends each service of an audience")
-  follow.
+  catalog (Corrected: a bare `destination` in the merge's code, the composers' names breaking the list, the holistic
+  review's third finding); the rows `external dependency` and `notification` ("what a `Notifier` sends each service
+  of an audience") follow.
 - The comments that say service for it: `domain/health/external_dependency.py` ("None for the notification
   services"), `tests/composition/test_crawler_composition_wiring.py`, `tests/support/composition/crawl_composer.py`.
 - `docs/contributing/`: its lines naming the class or the notifier's methods.
 - A test name saying `destination` for `service` is 4 characters longer: ruff then formats the `def` past 100
   columns in at least `test_apprise_notifier.py:133`, `test_notification_sender.py:261`,
   `test_notification_outbox.py:75` and `test_observability_dispatcher.py:221`; each is shortened, its meaning kept.
+- (Corrected: two adjacent renames, asked by the lead and approved by the operator during the block:
+  `NotificationTarget` became `NotificationDestinationConfig`, as the other config classes, and `AppriseTargets`
+  `AppriseDestinations` with its parameter `targets`, "target" being an episode segment; block 40 renamed the latter
+  `AppriseDestinationConfigs` and `destination_configs`, the holistic review's fourth finding.)
 - **Tests**: renamed with what they test; no behaviour changes, so no red step.
 - **Why**: D4; first, so that block 20's services are the only classes named so.
 
@@ -216,6 +221,8 @@ folders' empty `__init__.py`) are each detected as a rename.
   a stub rule matching nothing, since a test naming no rule is an error, not a failed assertion (pitfall of
   `agents/handoffs/2026-12-09 - handoff - main runs the chosen subcommand.md`).
 - `pyproject.toml`: `code-pattern-check`'s help names the new check.
+- (Corrected: `docs/contributing/architecture.md` states the rule in one sentence, beside its definition of a use
+  case and a service.)
 - **Why**: D5.
 
 ### Block 40, the closing block
@@ -244,6 +251,10 @@ git grep -o -E "$SNAKE" -- "${W[@]}"               # today 574
 git ls-files 'packages/*/src/*/application/use_cases/**' 'packages/*/tests/**/use_cases/**'  # today 87 files
 grep -c use_cases .claude/rules/glossary.md                                    # today 2
 ```
+
+- (Corrected: once block 20 lands, block 10's second command prints the new module paths `application.services`
+  and `application/services`, which `| grep -v -E 'application[./]services'` drops; and it leaves out
+  `tests/integration`, where the fault stack's test still said service, the holistic review's second finding.)
 
 - **The new names**: `git grep -h -o '^class [A-Za-z]*(ABC)' -- 'packages/*/src/*/application/ports/driving/*.py'`
   prints 23 lines, each ending with `UseCase(ABC)` (today none), and
