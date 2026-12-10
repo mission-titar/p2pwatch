@@ -1499,7 +1499,7 @@ async def test_unknown_tier_filter_is_ignored_and_lists_every_file() -> None:
 
 
 @pytest.mark.asyncio
-async def test_tier_filter_reaches_the_lister_as_the_type() -> None:
+async def test_tier_filter_reaches_the_use_case_as_the_type() -> None:
     _, call = await _files_page("/files?tier=notify")
     assert call.tier is DecisionTier.NOTIFY
 

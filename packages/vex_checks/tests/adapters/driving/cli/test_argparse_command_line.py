@@ -63,7 +63,7 @@ def _image_claims(
     sarif_path: PurePath | None = None,
     broken_input_error: BrokenInputError | None = None,
 ) -> int:
-    """``image-claims``' exit code on a checker answering ``problems`` or raising."""
+    """``image-claims``' exit code on a use case answering ``problems`` or raising."""
     check_image_claims_use_case = FakeCheckImageClaimsUseCase(
         problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
     )
@@ -81,7 +81,7 @@ def _applied_claims(
     sarif_path: PurePath | None = None,
     broken_input_error: BrokenInputError | None = None,
 ) -> int:
-    """``applied-claims``' exit code on a checker answering ``problems`` or raising."""
+    """``applied-claims``' exit code on a use case answering ``problems`` or raising."""
     check_applied_claims_use_case = FakeCheckAppliedClaimsUseCase(
         problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
     )
@@ -145,7 +145,7 @@ def test_claim_coverage_is_parsed() -> None:
     assert _command_line().parse_arguments(["claim-coverage"]) == ClaimCoverageArguments()
 
 
-def test_image_claims_hands_the_checker_its_paths() -> None:
+def test_image_claims_hands_the_use_case_its_paths() -> None:
     check_image_claims_use_case = FakeCheckImageClaimsUseCase()
     arguments = ImageClaimsArguments(
         sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif"
@@ -158,7 +158,7 @@ def test_image_claims_hands_the_checker_its_paths() -> None:
     ]
 
 
-def test_applied_claims_hands_the_checker_its_paths() -> None:
+def test_applied_claims_hands_the_use_case_its_paths() -> None:
     check_applied_claims_use_case = FakeCheckAppliedClaimsUseCase()
     arguments = AppliedClaimsArguments(
         sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=_CWD / "o.sarif"

@@ -42,7 +42,7 @@ CVE_B_NOT_FOUND = VulnerabilityScan(
 )
 
 
-def _checker(
+def _check_applied_claims_service(
     vulnerability_scanner: FakeVulnerabilityScanner,
     *,
     code_scanning_reporter: FakeCodeScanningReporter | None = None,
@@ -59,9 +59,13 @@ def _checker(
 
 
 def test_a_claim_grype_does_not_report_is_stale_located_at_the_vex() -> None:
-    checker = _checker(FakeVulnerabilityScanner(CVE_B_NOT_FOUND))
+    check_applied_claims_service = _check_applied_claims_service(
+        FakeVulnerabilityScanner(CVE_B_NOT_FOUND)
+    )
 
-    report = checker.check_applied_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    report = check_applied_claims_service.check_applied_claims(
+        SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
+    )
 
     assert report == AppliedClaimsReport(problems=(CVE_B_STALE,), vex_location=VEX_LOCATION)
 
@@ -72,25 +76,33 @@ def test_a_claim_with_an_unsuppressed_match_is_not_applied_though_others_are_sup
         found_advisory_ids=frozenset({"CVE-A", "CVE-B"}),
         unsuppressed_advisory_ids=frozenset({"CVE-B"}),
     )
-    checker = _checker(FakeVulnerabilityScanner(scan))
+    check_applied_claims_service = _check_applied_claims_service(FakeVulnerabilityScanner(scan))
 
-    report = checker.check_applied_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    report = check_applied_claims_service.check_applied_claims(
+        SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
+    )
 
     assert report == AppliedClaimsReport(problems=(CVE_B_NOT_APPLIED,), vex_location=VEX_LOCATION)
 
 
 def test_no_claim_is_a_problem_while_grype_suppresses_every_match_of_each() -> None:
-    checker = _checker(FakeVulnerabilityScanner(BOTH_APPLIED))
+    check_applied_claims_service = _check_applied_claims_service(
+        FakeVulnerabilityScanner(BOTH_APPLIED)
+    )
 
-    report = checker.check_applied_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    report = check_applied_claims_service.check_applied_claims(
+        SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
+    )
 
     assert report.problems == ()
 
 
 def test_a_vex_outside_the_repository_is_located_at_its_path_as_given() -> None:
-    checker = _checker(FakeVulnerabilityScanner(BOTH_APPLIED))
+    check_applied_claims_service = _check_applied_claims_service(
+        FakeVulnerabilityScanner(BOTH_APPLIED)
+    )
 
-    report = checker.check_applied_claims(
+    report = check_applied_claims_service.check_applied_claims(
         SBOM_PATH, vex_path=PurePath("/tmp/vex.openvex.json"), sarif_path=None
     )
 
@@ -100,7 +112,7 @@ def test_a_vex_outside_the_repository_is_located_at_its_path_as_given() -> None:
 def test_the_scanner_is_given_the_sbom_and_the_vex() -> None:
     vulnerability_scanner = FakeVulnerabilityScanner(BOTH_APPLIED)
 
-    _checker(vulnerability_scanner).check_applied_claims(
+    _check_applied_claims_service(vulnerability_scanner).check_applied_claims(
         SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
     )
 
@@ -112,21 +124,25 @@ def test_the_scanner_is_given_the_sbom_and_the_vex() -> None:
 def test_an_unreadable_vex_raises_before_the_scanner_runs() -> None:
     vulnerability_scanner = FakeVulnerabilityScanner(BOTH_APPLIED)
     vex_reader = FakeVexReader(CLAIMS, unreadable_vex_paths=frozenset({VEX_PATH}))
-    checker = _checker(vulnerability_scanner, vex_reader=vex_reader)
+    check_applied_claims_service = _check_applied_claims_service(
+        vulnerability_scanner, vex_reader=vex_reader
+    )
 
     with pytest.raises(BrokenInputError, match=f"^{re.escape(str(VEX_PATH))}: no such file$"):
-        checker.check_applied_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+        check_applied_claims_service.check_applied_claims(
+            SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
+        )
 
     assert vulnerability_scanner.scanned_sboms == []
 
 
 def test_asked_for_sarif_the_problems_are_written_under_the_unapplied_vex_claim_rule() -> None:
     code_scanning_reporter = FakeCodeScanningReporter()
-    checker = _checker(
+    check_applied_claims_service = _check_applied_claims_service(
         FakeVulnerabilityScanner(CVE_B_NOT_FOUND), code_scanning_reporter=code_scanning_reporter
     )
 
-    report = checker.check_applied_claims(
+    report = check_applied_claims_service.check_applied_claims(
         SBOM_PATH, vex_path=VEX_PATH, sarif_path=PurePath("/tmp/out.sarif")
     )
 
@@ -143,11 +159,11 @@ def test_asked_for_sarif_the_problems_are_written_under_the_unapplied_vex_claim_
 
 def test_asked_for_sarif_with_no_problem_an_empty_report_is_written() -> None:
     code_scanning_reporter = FakeCodeScanningReporter()
-    checker = _checker(
+    check_applied_claims_service = _check_applied_claims_service(
         FakeVulnerabilityScanner(BOTH_APPLIED), code_scanning_reporter=code_scanning_reporter
     )
 
-    checker.check_applied_claims(
+    check_applied_claims_service.check_applied_claims(
         SBOM_PATH, vex_path=VEX_PATH, sarif_path=PurePath("/tmp/out.sarif")
     )
 
@@ -156,10 +172,10 @@ def test_asked_for_sarif_with_no_problem_an_empty_report_is_written() -> None:
 
 def test_not_asked_for_sarif_nothing_is_written() -> None:
     code_scanning_reporter = FakeCodeScanningReporter()
-    checker = _checker(
+    check_applied_claims_service = _check_applied_claims_service(
         FakeVulnerabilityScanner(CVE_B_NOT_FOUND), code_scanning_reporter=code_scanning_reporter
     )
 
-    checker.check_applied_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    check_applied_claims_service.check_applied_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
 
     assert code_scanning_reporter.written_sarifs == []
