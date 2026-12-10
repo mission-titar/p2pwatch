@@ -28,7 +28,7 @@ from tests.support.composition.crawl_composer import (
     loaded_config,
     supervise,
 )
-from tests.support.virtual_time import VirtualLoop
+from tests.support.virtual_time import running_virtual_loop
 
 
 @pytest.fixture
@@ -43,27 +43,27 @@ def local_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
         yield connection
 
 
-def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limit(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limit(
     *,
-    virtual_loop: VirtualLoop,
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
+    loop = running_virtual_loop()
     # Each search held for its whole budget; requests bounded at 10 s, so that a limit counting
     # no search ahead on the client would cut the last keywords' searches.
     keywords = [f"keroro {number:02}" for number in range(1, 11)]
     request_bound = timedelta(seconds=10)
-    api = FakeAmuleApi(
-        monotonic_clock=FakeLoopMonotonicClock(virtual_loop), progress={"state": "running"}
-    )
+    api = FakeAmuleApi(monotonic_clock=FakeLoopMonotonicClock(loop), progress={"state": "running"})
     client = amule_api_client(
         api,
-        wall_clock=FakeLoopWallClock(virtual_loop),
+        wall_clock=FakeLoopWallClock(loop),
         request_bound_seconds=request_bound.total_seconds(),
     )
     loggers, shutdown_request = Loggers(), FakeShutdownRequestStore()
     composer = build_crawl_composer(
-        virtual_loop,
+        loop,
         catalog=catalog_connection,
         local=local_connection,
         amule_client=client,
@@ -72,8 +72,8 @@ def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_time_limi
         shutdown_request=shutdown_request,
     )
 
-    virtual_loop.call_later(3000.0, shutdown_request.set_shutdown_requested)
-    virtual_loop.run_until_complete(supervise(composer, client=client))
+    loop.call_later(3000.0, shutdown_request.set_shutdown_requested)
+    await supervise(composer, client=client)
 
     ed2k_starts = [
         json.loads(request.content)["query"]

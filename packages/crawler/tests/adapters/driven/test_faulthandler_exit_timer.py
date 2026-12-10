@@ -14,7 +14,7 @@ from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClo
 from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.support.child_process import run_in_a_child
-from tests.support.virtual_time import VirtualLoop, running_virtual_loop
+from tests.support.virtual_time import running_virtual_loop
 
 # The child's, short so that its test is.
 _TIMEOUT = timedelta(seconds=0.5)
@@ -117,8 +117,10 @@ async def test_a_raise_out_of_the_context_disarms_too() -> None:
     assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 5 s: cancelled"]
 
 
-def test_an_exit_after_a_delay_sets_the_timer_to_it(virtual_loop: VirtualLoop) -> None:
-    timer = _FaulthandlerTimer(virtual_loop)
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_exit_after_a_delay_sets_the_timer_to_it() -> None:
+    timer = _FaulthandlerTimer(running_virtual_loop())
 
     timer.exit_timer().exit_after(timedelta(seconds=15))
 

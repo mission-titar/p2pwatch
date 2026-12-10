@@ -23,7 +23,7 @@ from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.virtual_time import EPOCH, VirtualLoop
+from tests.support.virtual_time import EPOCH, running_virtual_loop
 
 
 class _Webui:
@@ -94,11 +94,12 @@ def test_the_log_names_it_webui_thread_watch() -> None:
     assert str(_watch(_Webui())) == "webui thread watch"
 
 
-def _watched_until(
-    loop: VirtualLoop, *, webui: _Webui, seconds: float, logger: FakeLogger
+async def _watched_until(
+    *, webui: _Webui, seconds: float, logger: FakeLogger
 ) -> InMemoryOpenAlertStore:
     """Has the supervisor take the iterations of ``webui``'s watch, the first job of its list, until
     the shutdown requested at ``seconds``; returns the alerts left open."""
+    loop = running_virtual_loop()
     open_alerts = InMemoryOpenAlertStore()
     shutdown_request = FakeShutdownRequestStore()
     loop.call_later(seconds, shutdown_request.set_shutdown_requested)
@@ -117,7 +118,7 @@ def _watched_until(
         node_id=NodeId("n1"),
         logger=logger,
     )
-    loop.run_until_complete(supervisor.supervise())
+    await supervisor.supervise()
     return open_alerts
 
 
@@ -125,29 +126,31 @@ def _bug_lines(logger: FakeLogger) -> int:
     return sum(1 for line in logger.lines if line.message == "bug in webui thread watch")
 
 
-def test_a_thread_ended_is_relaunched_at_the_watch_s_next_look_one_bug_and_no_alert(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_thread_ended_is_relaunched_at_the_watch_s_next_look_one_bug_and_no_alert() -> None:
     webui = _Webui()
     logger = FakeLogger()
     # Ended between the watch's first look, at 60 s, which found it running, and its second.
-    virtual_loop.call_later(90.0, webui.end)
+    running_virtual_loop().call_later(90.0, webui.end)
 
-    open_alerts = _watched_until(virtual_loop, webui=webui, seconds=600.0, logger=logger)
+    open_alerts = await _watched_until(webui=webui, seconds=600.0, logger=logger)
 
     assert webui.relaunched_at == [120.0]
     assert _bug_lines(logger) == 1
     assert open_alerts.read_open_alerts() == ()
 
 
-def test_threads_ending_at_each_relaunch_are_relaunched_every_minute_alerting_at_the_third(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_threads_ending_at_each_relaunch_are_relaunched_every_minute_the_third_alerting() -> (
+    None
+):
     webui = _Webui(relaunched_threads_serve=False)
     webui.end()  # its bind failed: the port is held elsewhere
     logger = FakeLogger()
 
-    open_alerts = _watched_until(virtual_loop, webui=webui, seconds=250.0, logger=logger)
+    open_alerts = await _watched_until(webui=webui, seconds=250.0, logger=logger)
 
     assert webui.relaunched_at == [60.0, 120.0, 180.0, 240.0]
     assert _bug_lines(logger) == 4

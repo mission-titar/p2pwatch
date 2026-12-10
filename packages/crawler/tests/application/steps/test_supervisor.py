@@ -30,7 +30,7 @@ from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonoto
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.support.application.steps.node_health import build_node_health
-from tests.support.virtual_time import EPOCH, VirtualLoop
+from tests.support.virtual_time import EPOCH, running_virtual_loop
 
 # Every wait on a job's start is bounded: a job that never starts would hang the test.
 _START_BOUND_SECONDS = 1.0
@@ -208,16 +208,16 @@ async def _supervise(
     await supervisor.supervise()
 
 
-def _supervise_until(
-    loop: VirtualLoop,
+async def _supervise_until(
     *jobs: Job | SupervisedJob,
     seconds: float,
     logger: FakeLogger | None = None,
     time_limit: timedelta = _DAY,
     node_health: NodeHealth | None = None,
 ) -> None:
-    """Takes the iterations of ``jobs`` on ``loop``, each a job alone with ``time_limit``, until the
-    shutdown requested at ``seconds``, their alerts opened through ``node_health``."""
+    """Takes the iterations of ``jobs``, each a job alone with ``time_limit``, until the shutdown
+    requested at ``seconds``, their alerts opened through ``node_health``."""
+    loop = running_virtual_loop()
     shutdown_request = FakeShutdownRequestStore()
     loop.call_later(seconds, shutdown_request.set_shutdown_requested)
     supervisor = Supervisor(
@@ -231,7 +231,7 @@ def _supervise_until(
         node_id=NodeId("n1"),
         logger=logger or FakeLogger(),
     )
-    loop.run_until_complete(supervisor.supervise())
+    await supervisor.supervise()
 
 
 @pytest.mark.asyncio
@@ -257,19 +257,21 @@ async def test_an_iteration_that_never_suspends_still_lets_other_tasks_run_after
     await asyncio.wait_for(supervision, 1.0)
 
 
-def test_it_takes_the_iterations_of_each_job_of_its_list(virtual_loop: VirtualLoop) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_it_takes_the_iterations_of_each_job_of_its_list() -> None:
     watch = _TimedJob("webui thread watch", wait_seconds=10.0)
     search = _TimedJob("search 'keroro' amuled kad", wait_seconds=10.0)
     sending = _TimedJob("notification sending discord community", wait_seconds=10.0)
 
-    _supervise_until(virtual_loop, watch, search, sending, seconds=35.0)
+    await _supervise_until(watch, search, sending, seconds=35.0)
 
     assert watch.iterations == search.iterations == sending.iterations == [10.0, 20.0, 30.0]
 
 
-def test_an_expected_error_fails_its_iteration_alone_in_one_warning_line(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_expected_error_fails_its_iteration_alone_in_one_warning_line() -> None:
     logger = FakeLogger()
     refused = _TimedJob(
         "search 'keroro' amuled kad",
@@ -278,7 +280,7 @@ def test_an_expected_error_fails_its_iteration_alone_in_one_warning_line(
     )
     searching = _TimedJob("search 'keroro' amuled ed2k", wait_seconds=10.0)
 
-    _supervise_until(virtual_loop, refused, searching, seconds=35.0, logger=logger)
+    await _supervise_until(refused, searching, seconds=35.0, logger=logger)
 
     # Neither waits longer than its own wait: an expected error is no bug.
     assert refused.iterations == searching.iterations == [10.0, 20.0, 30.0]
@@ -286,13 +288,15 @@ def test_an_expected_error_fails_its_iteration_alone_in_one_warning_line(
     assert logger.lines == [LoggedLine(level="warning", message=message)] * 3
 
 
-def test_a_bug_fails_its_iteration_alone_logged_with_its_trace(virtual_loop: VirtualLoop) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_bug_fails_its_iteration_alone_logged_with_its_trace() -> None:
     logger = FakeLogger()
     bug = KeyError("channels")
     broken = _TimedJob("status reading amuled", wait_seconds=1.0, errors=itertools.repeat(bug))
     searching = _TimedJob("search 'keroro' amuled ed2k", wait_seconds=30.0)
 
-    _supervise_until(virtual_loop, broken, searching, seconds=100.0, logger=logger)
+    await _supervise_until(broken, searching, seconds=100.0, logger=logger)
 
     assert searching.iterations == [30.0, 60.0, 90.0]
     assert broken.iterations == [1.0, 61.0]
@@ -300,11 +304,13 @@ def test_a_bug_fails_its_iteration_alone_logged_with_its_trace(virtual_loop: Vir
     assert logger.lines == [bug_line, bug_line]
 
 
-def test_a_bug_is_logged_with_the_exception_it_was_raised_from(virtual_loop: VirtualLoop) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_bug_is_logged_with_the_exception_it_was_raised_from() -> None:
     logger = FakeLogger()
     broken = _JobRaisingFromAKeyError()
 
-    _supervise_until(virtual_loop, broken, seconds=30.0, logger=logger)
+    await _supervise_until(broken, seconds=30.0, logger=logger)
 
     [bug_line] = logger.lines
     assert bug_line.message == "bug in status reading amuled"
@@ -312,38 +318,38 @@ def test_a_bug_is_logged_with_the_exception_it_was_raised_from(virtual_loop: Vir
     assert bug_line.error.__cause__ is broken.missing
 
 
-def test_two_iterations_of_a_job_meeting_a_bug_at_once_are_never_closer_than_60_s(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_two_iterations_of_a_job_meeting_a_bug_at_once_are_never_closer_than_60_s() -> None:
     # Its own wait is 1 s: without the 60 s after a bug, its iterations would follow each other.
     broken = _TimedJob("broken", wait_seconds=1.0, errors=itertools.repeat(RuntimeError("bug")))
 
-    _supervise_until(virtual_loop, broken, seconds=2.0 + 2 * _AFTER_A_BUG)
+    await _supervise_until(broken, seconds=2.0 + 2 * _AFTER_A_BUG)
 
     assert broken.iterations[:3] == [1.0, 1.0 + _AFTER_A_BUG, 1.0 + 2 * _AFTER_A_BUG]
 
 
-def test_after_a_bug_a_wait_of_its_own_longer_than_60_s_is_waited_alone(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_after_a_bug_a_wait_of_its_own_longer_than_60_s_is_waited_alone() -> None:
     broken_once = _TimedJob("broken once", wait_seconds=100.0, errors=[RuntimeError("bug")])
 
-    _supervise_until(virtual_loop, broken_once, seconds=250.0)
+    await _supervise_until(broken_once, seconds=250.0)
 
     # The later of the two waits, never their sum.
     assert broken_once.iterations == [100.0, 200.0]
 
 
-def test_an_iteration_still_running_at_its_time_limit_is_cut_as_a_bug_and_its_job_goes_on(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_iteration_still_running_at_its_time_limit_is_cut_as_a_bug_its_job_going_on() -> (
+    None
+):
     logger = FakeLogger()
     hung = _HungJob()
     stop_at = 2 * (30.0 + _AFTER_A_BUG) + 1.0
 
-    _supervise_until(
-        virtual_loop, hung, seconds=stop_at, logger=logger, time_limit=timedelta(seconds=30)
-    )
+    await _supervise_until(hung, seconds=stop_at, logger=logger, time_limit=timedelta(seconds=30))
 
     # Each iteration cut at 30 s, then the 60 s after a bug before the next; the last one at the
     # stop.
@@ -361,9 +367,11 @@ def _bugs_alert(job_name: str) -> HealthAlert:
     )
 
 
-def _health_keeping(open_alerts: InMemoryOpenAlertStore, *, loop: VirtualLoop) -> NodeHealth:
-    """The node's health keeping its open alerts in ``open_alerts``, opened at ``loop``'s time."""
-    return build_node_health(open_alert_writer=open_alerts, wall_clock=FakeLoopWallClock(loop))
+def _health_keeping(open_alerts: InMemoryOpenAlertStore) -> NodeHealth:
+    """The node's health keeping its open alerts in ``open_alerts``, opened at the loop's time."""
+    return build_node_health(
+        open_alert_writer=open_alerts, wall_clock=FakeLoopWallClock(running_virtual_loop())
+    )
 
 
 def _opened(open_alerts: InMemoryOpenAlertStore) -> list[tuple[HealthAlert, float]]:
@@ -374,20 +382,21 @@ def _opened(open_alerts: InMemoryOpenAlertStore) -> list[tuple[HealthAlert, floa
     ]
 
 
-def test_a_job_meeting_a_bug_at_three_iterations_in_a_row_opens_its_alert_the_others_going_on(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_job_meeting_a_bug_at_three_iterations_in_a_row_opens_its_alert_others_go_on() -> (
+    None
+):
     open_alerts = InMemoryOpenAlertStore()
     bug = KeyError("results")
     broken = _TimedJob("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedJob("search 'keroro' amuled kad", wait_seconds=10.0)
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         broken,
         searching,
         seconds=185.0,
-        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+        node_health=_health_keeping(open_alerts),
     )
 
     # Its third bug, at 130 s, stops no job: the other's iterations go on every 10 s.
@@ -396,9 +405,11 @@ def test_a_job_meeting_a_bug_at_three_iterations_in_a_row_opens_its_alert_the_ot
     assert _opened(open_alerts) == [(_bugs_alert("search 'keroro' amuled ed2k"), 130.0)]
 
 
-def test_a_job_meeting_a_bug_at_every_iteration_for_an_hour_keeps_its_one_alert_open_all_along(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_a_job_meeting_a_bug_at_every_iteration_for_an_hour_keeps_its_one_alert_open() -> (
+    None
+):
     open_alerts = InMemoryOpenAlertStore()
     bug = KeyError("results")
     broken = _TimedJob(
@@ -406,12 +417,11 @@ def test_a_job_meeting_a_bug_at_every_iteration_for_an_hour_keeps_its_one_alert_
     )
     searching = _TimedJob("search 'keroro' amuled kad", wait_seconds=10.0)
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         broken,
         searching,
         seconds=3605.0,
-        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+        node_health=_health_keeping(open_alerts),
     )
 
     assert _opened(open_alerts) == [(_bugs_alert("search 'keroro' amuled ed2k"), 130.0)]
@@ -430,29 +440,28 @@ class _OpenAlertsRead:
         self.held.append([open_alert.alert for open_alert in self.open_alerts.read_open_alerts()])
 
 
-def _open_at(
-    loop: VirtualLoop, *seconds: float, open_alerts: InMemoryOpenAlertStore
-) -> list[list[HealthAlert]]:
-    """The alerts open at each of ``seconds`` on ``loop``, filled as the loop reaches each."""
+def _open_at(*seconds: float, open_alerts: InMemoryOpenAlertStore) -> list[list[HealthAlert]]:
+    """The alerts open at each of ``seconds``, filled as the loop reaches each."""
     held: list[list[HealthAlert]] = []
     read = _OpenAlertsRead(open_alerts=open_alerts, held=held)
     for at in seconds:
-        loop.call_later(at, read)
+        running_virtual_loop().call_later(at, read)
     return held
 
 
-def test_the_alert_of_a_job_s_bugs_ends_at_its_third_iteration_in_a_row_without_a_bug(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_alert_of_a_job_s_bugs_ends_at_its_third_iteration_in_a_row_without_a_bug() -> (
+    None
+):
     open_alerts = InMemoryOpenAlertStore()
     broken = _TimedJob("status reading amuled", wait_seconds=10.0, errors=[KeyError("ed2k")] * 3)
-    held = _open_at(virtual_loop, 205.0, 215.0, open_alerts=open_alerts)
+    held = _open_at(205.0, 215.0, open_alerts=open_alerts)
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         broken,
         seconds=225.0,
-        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+        node_health=_health_keeping(open_alerts),
     )
 
     # Its third bug, at 130 s, opens its alert; its iterations at 190, 200 and 210 s, each without
@@ -471,17 +480,16 @@ class _DispatchRaising:
         raise self.refused
 
 
-def test_an_opening_of_a_job_s_alert_that_raises_fails_that_iteration_alone(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_opening_of_a_job_s_alert_that_raises_fails_that_iteration_alone() -> None:
     logger = FakeLogger()
     refused = RuntimeError("an alert the outbox cannot hold")
     bug = KeyError("results")
     broken = _TimedJob("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedJob("search 'keroro' amuled kad", wait_seconds=10.0)
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         broken,
         searching,
         seconds=135.0,
@@ -508,17 +516,18 @@ class _DispatchRaisingAtTheEnd:
             raise self.refused
 
 
-def test_an_end_of_a_job_s_alert_that_raises_fails_that_iteration_alone_its_next_60_s_later(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_an_end_of_a_job_s_alert_that_raises_fails_that_iteration_alone_next_60_s_later() -> (
+    None
+):
     logger = FakeLogger()
     refused = RuntimeError("an end the outbox cannot hold")
     bug = KeyError("results")
     broken = _TimedJob("search 'keroro' amuled ed2k", wait_seconds=10.0, errors=[bug] * 3)
     searching = _TimedJob("search 'keroro' amuled kad", wait_seconds=10.0)
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         broken,
         searching,
         seconds=275.0,
@@ -537,12 +546,12 @@ def test_an_end_of_a_job_s_alert_that_raises_fails_that_iteration_alone_its_next
     ]
 
 
-def test_after_an_iteration_that_worked_the_job_waits_its_own_wait_alone_again(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_after_an_iteration_that_worked_the_job_waits_its_own_wait_alone_again() -> None:
     broken_once = _TimedJob("broken once", wait_seconds=10.0, errors=[RuntimeError("bug")])
 
-    _supervise_until(virtual_loop, broken_once, seconds=95.0)
+    await _supervise_until(broken_once, seconds=95.0)
 
     assert broken_once.iterations == [
         10.0,
@@ -557,58 +566,57 @@ def test_after_an_iteration_that_worked_the_job_waits_its_own_wait_alone_again(
     [(), itertools.repeat(SearchFailedError("amuled refused the search"))],
     ids=["iterations that worked", "iterations that met an expected error"],
 )
-def test_iterations_without_a_bug_open_no_alert(
-    virtual_loop: VirtualLoop, *, errors: Iterable[Exception]
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_iterations_without_a_bug_open_no_alert(*, errors: Iterable[Exception]) -> None:
     open_alerts = InMemoryOpenAlertStore()
     search = _TimedJob("search 'keroro' amuled kad", wait_seconds=10.0, errors=errors)
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         search,
         seconds=35.0,
-        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+        node_health=_health_keeping(open_alerts),
     )
 
     assert search.iterations == [10.0, 20.0, 30.0]
     assert _opened(open_alerts) == []
 
 
-def test_iterations_cut_at_their_time_limit_count_as_bugs_three_in_a_row_opening_their_alert(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_iterations_cut_at_their_time_limit_are_bugs_three_in_a_row_opening_their_alert() -> (
+    None
+):
     open_alerts = InMemoryOpenAlertStore()
     hung = _HungJob()
     third_cut = 3 * 30.0 + 2 * _AFTER_A_BUG
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         hung,
         seconds=third_cut + 1.0,
         time_limit=timedelta(seconds=30),
-        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+        node_health=_health_keeping(open_alerts),
     )
 
     assert hung.cut_at == [30.0, 30.0 + _AFTER_A_BUG + 30.0, third_cut]
     assert _opened(open_alerts) == [(_bugs_alert("hung job"), third_cut)]
 
 
-def test_two_jobs_cut_at_each_iteration_between_two_others_healthy_ones_open_their_alerts(
-    virtual_loop: VirtualLoop,
-) -> None:
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_two_jobs_cut_at_each_iteration_between_two_healthy_ones_open_their_alerts() -> None:
     open_alerts = InMemoryOpenAlertStore()
     status = _TimedJob("status reading amuled", wait_seconds=60.0)
     kad = _TimedJob("search 'keroro' amuled kad", wait_seconds=300.0)
     ed2k = [_HungJob(f"search '{keyword}' amuled ed2k") for keyword in ("keroro", "titar")]
     third_cut = 3 * 2400.0 + 2 * _AFTER_A_BUG
 
-    _supervise_until(
-        virtual_loop,
+    await _supervise_until(
         status,
         kad,
         *_supervised(*ed2k, time_limit=timedelta(seconds=2400)),
         seconds=third_cut + 1.0,
-        node_health=_health_keeping(open_alerts, loop=virtual_loop),
+        node_health=_health_keeping(open_alerts),
     )
 
     # Each job judged on its own iterations: the healthy ones, every minute, hide none of the cuts.

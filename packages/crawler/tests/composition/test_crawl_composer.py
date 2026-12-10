@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+import pytest_asyncio
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
@@ -50,7 +51,7 @@ from tests.support.composition.crawl_composer import (
     loaded_config,
     supervise,
 )
-from tests.support.virtual_time import MONOTONIC_EPOCH, VirtualLoop
+from tests.support.virtual_time import MONOTONIC_EPOCH, VirtualLoop, running_virtual_loop
 
 _KEYWORDS = ["keroro", "titar"]
 _TRACKING = ["download tracking amuled", "source tracking amuled"]
@@ -162,24 +163,24 @@ class _Node:
             shutdown_request=self.shutdown_request,
         )
 
-    def supervise_for(self, duration: timedelta) -> None:
+    async def supervise_for(self, duration: timedelta) -> None:
         """Has the composer's supervisor take its jobs' iterations until the shutdown, ``duration``
         from now."""
         self.loop.call_later(duration.total_seconds(), self.shutdown_request.set_shutdown_requested)
-        self.loop.run_until_complete(supervise(self.composer, client=self.client))
+        await supervise(self.composer, client=self.client)
 
-    def alert_changes(self, *, looks: int, every: timedelta) -> list[tuple[timedelta, Event]]:
+    async def alert_changes(self, *, looks: int, every: timedelta) -> list[tuple[timedelta, Event]]:
         """Each alert opened or ended, by the time it did to ``every``, over ``looks`` of them
         ``every`` apart, each half of it past its time."""
         alert_looks = _AlertLooks(self.open_alerts)
         for index in range(looks):
             self.loop.call_later((index + 0.5) * every.total_seconds(), alert_looks.look)
-        self.supervise_for(looks * every)
+        await self.supervise_for(looks * every)
         return [(index * every, event) for index, event in alert_looks.changes]
 
-    def alerts_minute_by_minute(self, *, minutes: int) -> list[tuple[int, Event]]:
+    async def alerts_minute_by_minute(self, *, minutes: int) -> list[tuple[int, Event]]:
         """Each alert opened or ended, by the minute since the start it did, over ``minutes``."""
-        changes = self.alert_changes(looks=minutes, every=_A_MINUTE)
+        changes = await self.alert_changes(looks=minutes, every=_A_MINUTE)
         return [(elapsed // _A_MINUTE, event) for elapsed, event in changes]
 
     def answer_again_at(self, instant: timedelta) -> None:
@@ -239,16 +240,18 @@ class _NodeFactory:
         )
 
 
-@pytest.fixture
-def node_on(
+@pytest_asyncio.fixture
+async def node_on(
     *,
-    virtual_loop: VirtualLoop,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> _NodeFactory:
     return _NodeFactory(
-        virtual_loop, tmp_path=tmp_path, catalog=catalog_connection, local=local_connection
+        running_virtual_loop(),
+        tmp_path=tmp_path,
+        catalog=catalog_connection,
+        local=local_connection,
     )
 
 
@@ -257,7 +260,9 @@ def _seconds(instant: MonotonicInstant) -> float:
 
 
 @pytest.mark.parametrize("downloading", [True, False], ids=["downloading", "not-downloading"])
-def test_the_jobs_over_a_client_track_its_downloads_on_a_node_that_downloads_alone(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_jobs_over_a_client_track_its_downloads_on_a_node_that_downloads_alone(
     node_on: _NodeFactory, *, downloading: bool
 ) -> None:
     node = node_on(node_on.api(), downloading=downloading)
@@ -273,7 +278,9 @@ def test_the_jobs_over_a_client_track_its_downloads_on_a_node_that_downloads_alo
     ]
 
 
-def test_the_download_and_source_tracking_are_each_cut_at_the_tracking_s_time_limit(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_download_and_source_tracking_are_each_cut_at_the_tracking_s_time_limit(
     node_on: _NodeFactory,
 ) -> None:
     node = node_on(node_on.api(), downloading=True)
@@ -287,13 +294,15 @@ def test_the_download_and_source_tracking_are_each_cut_at_the_tracking_s_time_li
     ]
 
 
-def test_the_status_reading_the_tracking_and_each_search_send_their_requests_to_the_client(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_status_reading_the_tracking_and_each_search_send_their_requests_to_the_client(
     node_on: _NodeFactory,
 ) -> None:
     api = node_on.api()
     node = node_on(api, downloading=True)
 
-    node.supervise_for(timedelta(seconds=90))
+    await node.supervise_for(timedelta(seconds=90))
 
     paths = {request.url.path for request in api.requests}
     starts = [
@@ -307,20 +316,24 @@ def test_the_status_reading_the_tracking_and_each_search_send_their_requests_to_
     ]
 
 
-def test_the_status_reading_records_a_channel_on_the_dependency_its_searches_record_on(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_status_reading_records_a_channel_on_the_dependency_its_searches_record_on(
     node_on: _NodeFactory,
 ) -> None:
     # aMule's status by default: neither channel connected.
     api = node_on.api(refused_search_types=frozenset({"kad"}))
     node = node_on(api, downloading=False)
 
-    node.supervise_for(timedelta(minutes=10))
+    await node.supervise_for(timedelta(minutes=10))
 
     assert node.dependencies_changed_under(SEARCHES_FAILED) == ["channel amuled kad"]
     assert "channel amuled kad" in node.dependencies_changed_under(CHANNEL_NOT_CONNECTED)
 
 
-def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_stalling_not(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_stalling_not(
     node_on: _NodeFactory,
 ) -> None:
     # amuled accepts a Kad search while Kad has no contact, and ends it empty.
@@ -329,7 +342,7 @@ def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_
     )
     node = node_on(api, downloading=False)
 
-    assert node.alerts_minute_by_minute(minutes=20) == [
+    assert await node.alerts_minute_by_minute(minutes=20) == [
         (
             5,
             ChannelNotConnectedAlert(
@@ -339,7 +352,9 @@ def test_kad_without_contact_alerts_off_its_network_its_searches_answered_empty_
     ]
 
 
-def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_until_it_answers(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_until_it_answers(
     node_on: _NodeFactory,
 ) -> None:
     api = node_on.api(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
@@ -347,7 +362,7 @@ def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_until_
     node = node_on(api, downloading=False)
     node.answer_again_at(_ANSWERING_AGAIN_AT)
 
-    assert node.alerts_minute_by_minute(minutes=24) == [
+    assert await node.alerts_minute_by_minute(minutes=24) == [
         (2, _unreachable(for_seconds=120.0)),
         (15, _stalled(_ED2K_CRAWL, for_seconds=900.0)),
         (15, _stalled(_KAD_CRAWL, for_seconds=900.0)),
@@ -357,14 +372,16 @@ def test_amuled_unreachable_alerts_at_2_min_and_stalls_each_channel_at_15_until_
     ]
 
 
-def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stalling_at_2_min(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stalling_at_2_min(
     node_on: _NodeFactory,
 ) -> None:
     api = node_on.api(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
     api.overrides[_LOGIN] = _unreachable_login
     node = node_on(api, downloading=False, health=_SHORT_HEALTH)
 
-    alerts = node.alert_changes(looks=61, every=timedelta(seconds=2))
+    alerts = await node.alert_changes(looks=61, every=timedelta(seconds=2))
 
     assert alerts == [
         (timedelta(seconds=4), _unreachable(for_seconds=4.0)),
@@ -373,7 +390,9 @@ def test_amuled_read_every_2_s_alerts_unreachable_at_4_s_its_channels_stalling_a
     ]
 
 
-def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
     node_on: _NodeFactory,
 ) -> None:
     api = node_on.api(refused_search_types=frozenset({"global", "kad"}))  # no search progresses
@@ -383,7 +402,7 @@ def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
     )
     node = node_on(api, downloading=False, health=health)
 
-    alerts = node.alert_changes(looks=55, every=timedelta(seconds=2))
+    alerts = await node.alert_changes(looks=55, every=timedelta(seconds=2))
 
     reads = [_seconds(at) for at, request in api.calls if request.url.path == "/api/v1/status"]
     assert reads[:4] == [0.0, 2.0, 4.0, 6.0]
@@ -394,7 +413,9 @@ def test_the_status_reading_and_the_stall_watch_wait_the_node_s_status_interval(
     ]
 
 
-def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_too(
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_too(
     node_on: _NodeFactory,
 ) -> None:
     api = node_on.api(status={"ec_connected": True, "ed2k": _CONNECTED, "kad": _CONNECTED})
@@ -406,7 +427,7 @@ def test_on_a_node_that_downloads_amuled_unreachable_stalls_its_downloads_too(
     disk_low = DiskSpaceLowAlert(
         client_name=AMULED, min_free_bytes=_FLOOR_NO_DISK_REACHES, node_id=NODE_ID
     )
-    assert node.alerts_minute_by_minute(minutes=24) == [
+    assert await node.alerts_minute_by_minute(minutes=24) == [
         (2, _unreachable(for_seconds=120.0)),
         (15, _stalled(_ED2K_CRAWL, for_seconds=900.0)),
         (15, _stalled(_KAD_CRAWL, for_seconds=900.0)),
