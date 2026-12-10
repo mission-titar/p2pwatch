@@ -22,8 +22,6 @@ An agent adds an entry only after the operator has agreed to it.
 
 - **v5 release readiness**: the thematic lots below, merged in this order, then release candidates checked on the
   operator's node. Umbrella spec: `agents/specs/2026-11-04-v5-release-readiness.md`.
-  - **The driving ports' and the use cases' names**, which tell neither the interface from the implementation (`CatalogMerger`,
-    `MergeCatalogs`) nor a class from a function: a lot of its own, its convention settled in its Discuss. Section 6 of `agents/specs/2026-12-09-main-runs-the-chosen-subcommand.md`.
   - **Lot 5, the webui**: database reads off the event loop, abandon and retry from the Node page, the heavy file page
     out of v5. D14 to D16 of the umbrella spec.
   - **Lot 6, the release chain**: release candidates as GitHub prereleases with their own image tags, never `latest`.
