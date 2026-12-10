@@ -40,7 +40,7 @@ never called. A threshold, a text or a procedure is no meaning: the code and the
 | `Kad word` | Kad's key for a keyword search, `kad_word_of`: its first word of 3 UTF-8 bytes or more, lowercased; the searches on one Kad word are spaced apart, and Kad refuses a Kad word still on its search list | a `keyword`, the whole text searched; Kad's own `target`, which is an episode segment here |
 | `reevaluation` | evaluating every file of the catalog again under the current policy, a pass of `CatalogReevaluator` at each start, which `ReevaluationReported` reports | `backfill` |
 | `tracked` | a download with a row in `downloads`, whatever its state: `TrackedDownload` | `downloaded`, `active` |
-| `response model` | what a driving port returns, named from its use case's verb: `FileListing`, `NodeDescription` | `result`, `view` |
+| `response model` | what a use case returns, named from its verb: `FileListing`, `NodeDescription` | `result`, `view` |
 | `view model` | a `<Thing>ViewModel`, what a webui template renders, its values already text | `view` |
 | `wake` | `Waker` wakes the job waiting on a `WakeSubject` | `signal`, `nudge`, a string subject |
 | `fake` | a double that behaves as its port promises: a store reads back what it was written, a clock moves | a stub or a spy, which keep the `Fake` prefix for now |
@@ -70,12 +70,13 @@ never called. A threshold, a text or a procedure is no meaning: the code and the
 | `claim` | one of our OpenVEX `not_affected` statements: an advisory id and its justification; `read_claims` returns a VEX file's justifications by advisory id; a `ClaimProblem` is what a check finds wrong with an advisory's claims, its message worded once | `statement` past `OpenVexReader`; `violation` for a `ClaimProblem`, which may contradict no premise |
 | `premise` | the falsifiable fact a claim rests on: an image premise holds of an image's SBOM, its descriptor in `PREMISES`; a code premise holds of our code, a code rule checks it | the claim itself |
 | `code rule` | the ast-grep rule that checks one code premise, in `packages/vex_checks/ast-grep/rules/`, its id the advisory id of the claim it backs; `poe vex-code-claims` scans them | a gate rule of `ast-grep/rules/`, which checks a code pattern |
-| `circle` | one of a hexagon's four concentric parts, read from the path: `domain`, `application`, `adapters`, `composition`; `application`'s `ports`, `use_cases`, `steps` and lifecycle are tach's layers inside it | `layer`, tach's word |
+| `circle` | one of a hexagon's four concentric parts, read from the path: `domain`, `application`, `adapters`, `composition`; `application`'s `ports`, `services`, `steps` and lifecycle are tach's layers inside it | `layer`, tach's word |
 | `hexagon` | one application, its core and its adapters, which never imports another hexagon; `p2pwatch` is one | a package |
-| `driving` | the side that calls the core: a driving port is what a use case offers, a driving adapter calls it (the command line, the webui) | `primary`, `inbound` |
+| `driving` | the side that calls the core: a driving port is a use case, which a driving adapter calls (the command line, the webui) | `primary`, `inbound` |
 | `driven` | the side the core calls: a driven port is what the core needs, a driven adapter implements it (SQLite, amuleapi) | `secondary`, `outbound` |
-| `use case` | an operation called from outside through a driving port, in `application/use_cases/`: `ValidateConfig` | `service`, `interactor` |
-| `step` | a piece of the program the composition builds, behind no driving port: a class in `application/steps/`, one per module, `NodeIdResolver` | a use case |
+| `use case` | an operation the core offers to be called from outside, its driving port, an abstract class in `application/ports/driving/`: `ValidateConfigUseCase` | `interactor` |
+| `service` | a use case's implementation, a class in `application/services/`: `ValidateConfigService` | a step; a notification destination |
+| `step` | a piece of the program the composition builds, behind no driving port: a class in `application/steps/`, one per module, `NodeIdResolver` | a service |
 | `job`, `iteration` | `Job`, a task the node repeats: a wait, then an iteration, again, such as `StatusWatcher` reading aMule's status; each job computes its wait from its own state, the first iteration's included | a `loop`; an asyncio `Task`; a CI job; for an iteration, the event loop's turn |
 | `stall` | a watched activity without progress for `health.no_progress_alert_after_seconds`, whose alert its client's `StallWatch` opens through the node's health | a download making no progress |
 | `time limit` | the longest a job's iteration may last, the bounds on its path plus a margin (`AmuleJobTimeLimits` for the jobs over the client); a `SupervisedJob` is a job and its limit, an iteration past it cut as a bug (`IterationTimeoutError`) | a `timeout`, a request's; a `deadline`, the shutdown's |
