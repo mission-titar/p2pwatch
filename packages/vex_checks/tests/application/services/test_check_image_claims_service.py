@@ -31,7 +31,7 @@ VEX_LOCATION = "security/crawler.vex.openvex.json"
 NGHTTP2_PRESENT = ClaimProblem(advisory_id="CVE-IMAGE", message="dpkg package 'nghttp2' is present")
 
 
-def _checker(
+def _check_image_claims_service(
     *,
     premises: Mapping[str, ImagePremise],
     claims: dict[str, str],
@@ -50,44 +50,50 @@ def _checker(
 
 
 def test_a_claimed_image_premise_the_sbom_falsifies_is_a_problem_located_at_the_vex() -> None:
-    checker = _checker(
+    check_image_claims_service = _check_image_claims_service(
         premises={"CVE-IMAGE": DpkgPackageAbsent(package="nghttp2")},
         claims={"CVE-IMAGE": "vulnerable_code_not_present"},
         sbom_reader=FakeSbomReader(dpkg_packages=[DpkgPackage(name="nghttp2", version="1.64.0-1")]),
     )
 
-    report = checker.check_image_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    report = check_image_claims_service.check_image_claims(
+        SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
+    )
 
     assert report == ImageClaimsReport(problems=(NGHTTP2_PRESENT,), vex_location=VEX_LOCATION)
 
 
 def test_an_image_premise_the_vex_does_not_claim_is_not_evaluated() -> None:
-    checker = _checker(
+    check_image_claims_service = _check_image_claims_service(
         premises={"CVE-UNCLAIMED": DpkgMinVersion(package="curl", minimum="99.0")},
         claims={"CVE-SOURCE": "vulnerable_code_not_in_execute_path"},
         sbom_reader=FakeSbomReader(dpkg_packages=[DpkgPackage(name="curl", version="8.14.1-2")]),
     )
 
-    report = checker.check_image_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    report = check_image_claims_service.check_image_claims(
+        SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
+    )
 
     assert report.problems == ()
 
 
 def test_a_vex_outside_the_repository_is_located_at_its_path_as_given() -> None:
     vex_path = PurePath("/tmp/vex.openvex.json")
-    checker = _checker(
+    check_image_claims_service = _check_image_claims_service(
         premises={"CVE-IMAGE": DpkgPackageAbsent(package="nghttp2")},
         claims={"CVE-IMAGE": "vulnerable_code_not_present"},
         sbom_reader=FakeSbomReader(dpkg_packages=[DpkgPackage(name="nghttp2", version="1.64.0-1")]),
     )
 
-    report = checker.check_image_claims(SBOM_PATH, vex_path=vex_path, sarif_path=None)
+    report = check_image_claims_service.check_image_claims(
+        SBOM_PATH, vex_path=vex_path, sarif_path=None
+    )
 
     assert report.vex_location == "/tmp/vex.openvex.json"
 
 
 def test_the_registry_fails_the_amule_claims_on_an_amule_older_than_the_fix() -> None:
-    checker = _checker(
+    check_image_claims_service = _check_image_claims_service(
         premises=PREMISES,
         claims={
             "CVE-2006-2691": "vulnerable_code_not_present",
@@ -98,7 +104,9 @@ def test_the_registry_fails_the_amule_claims_on_an_amule_older_than_the_fix() ->
         ),
     )
 
-    report = checker.check_image_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    report = check_image_claims_service.check_image_claims(
+        SBOM_PATH, vex_path=VEX_PATH, sarif_path=None
+    )
 
     assert [problem.message for problem in report.problems] == [
         "declared amule 2.1.1 is below 2.1.2",
@@ -108,14 +116,14 @@ def test_the_registry_fails_the_amule_claims_on_an_amule_older_than_the_fix() ->
 
 def test_asked_for_sarif_the_problems_are_written_under_the_image_claims_rule() -> None:
     code_scanning_reporter = FakeCodeScanningReporter()
-    checker = _checker(
+    check_image_claims_service = _check_image_claims_service(
         premises={"CVE-IMAGE": DpkgPackageAbsent(package="nghttp2")},
         claims={"CVE-IMAGE": "vulnerable_code_not_present"},
         sbom_reader=FakeSbomReader(dpkg_packages=[DpkgPackage(name="nghttp2", version="1.64.0-1")]),
         code_scanning_reporter=code_scanning_reporter,
     )
 
-    report = checker.check_image_claims(
+    report = check_image_claims_service.check_image_claims(
         SBOM_PATH, vex_path=VEX_PATH, sarif_path=PurePath("/tmp/out.sarif")
     )
 
@@ -132,7 +140,7 @@ def test_asked_for_sarif_the_problems_are_written_under_the_image_claims_rule() 
 
 def test_not_asked_for_sarif_nothing_is_written() -> None:
     code_scanning_reporter = FakeCodeScanningReporter()
-    checker = _checker(
+    check_image_claims_service = _check_image_claims_service(
         premises={"CVE-2006-2691": DeclaredMinVersion(component="amule", minimum="2.1.2")},
         claims={"CVE-2006-2691": "vulnerable_code_not_present"},
         sbom_reader=FakeSbomReader(
@@ -141,6 +149,6 @@ def test_not_asked_for_sarif_nothing_is_written() -> None:
         code_scanning_reporter=code_scanning_reporter,
     )
 
-    checker.check_image_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
+    check_image_claims_service.check_image_claims(SBOM_PATH, vex_path=VEX_PATH, sarif_path=None)
 
     assert code_scanning_reporter.written_sarifs == []

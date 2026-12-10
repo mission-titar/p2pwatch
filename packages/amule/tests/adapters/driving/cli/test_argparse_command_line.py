@@ -44,7 +44,7 @@ def test_each_subcommand_is_parsed_alone(
     assert _command_line().parse_arguments(argv) == arguments
 
 
-def test_boot_hands_the_booter_the_settings_its_variables_give() -> None:
+def test_boot_hands_the_use_case_the_settings_its_variables_give() -> None:
     boot_container_use_case = FakeBootContainerUseCase()
 
     exit_code = _command_line().boot(

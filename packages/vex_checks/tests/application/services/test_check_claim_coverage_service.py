@@ -16,32 +16,32 @@ NOT_IN_EXECUTE_PATH = "vulnerable_code_not_in_execute_path"
 
 
 def test_claims_each_backed_by_its_image_premise_or_code_rule_are_no_problem() -> None:
-    checker = CheckClaimCoverageService(
+    check_claim_coverage_service = CheckClaimCoverageService(
         premises={"CVE-IMAGE": DpkgPackageAbsent(package="nghttp2")},
         vex_paths=(CRAWLER_VEX,),
         vex_reader=FakeVexReader({"CVE-IMAGE": NOT_PRESENT, "CVE-SOURCE": NOT_IN_EXECUTE_PATH}),
         code_rule_reader=FakeCodeRuleReader({"CVE-SOURCE"}),
     )
 
-    assert checker.check_claim_coverage().problems == ()
+    assert check_claim_coverage_service.check_claim_coverage().problems == ()
 
 
 def test_the_image_premises_and_the_code_rules_are_checked_against_the_claims() -> None:
-    checker = CheckClaimCoverageService(
+    check_claim_coverage_service = CheckClaimCoverageService(
         premises={"CVE-IMAGE": DpkgPackageAbsent(package="nghttp2")},
         vex_paths=(CRAWLER_VEX,),
         vex_reader=FakeVexReader({}),
         code_rule_reader=FakeCodeRuleReader({"CVE-SOURCE"}),
     )
 
-    assert checker.check_claim_coverage().problems == (
+    assert check_claim_coverage_service.check_claim_coverage().problems == (
         ClaimProblem(advisory_id="CVE-IMAGE", message="premise has no claim"),
         ClaimProblem(advisory_id="CVE-SOURCE", message="code rule has no claim"),
     )
 
 
 def test_the_claims_of_every_vex_are_checked() -> None:
-    checker = CheckClaimCoverageService(
+    check_claim_coverage_service = CheckClaimCoverageService(
         premises={"CVE-IMAGE": DpkgPackageAbsent(package="nghttp2")},
         vex_paths=(CRAWLER_VEX, AMULE_VEX),
         vex_reader=FakeVexReader(
@@ -54,6 +54,6 @@ def test_the_claims_of_every_vex_are_checked() -> None:
         code_rule_reader=FakeCodeRuleReader({"CVE-SOURCE"}),
     )
 
-    assert checker.check_claim_coverage().problems == (
+    assert check_claim_coverage_service.check_claim_coverage().problems == (
         ClaimProblem(advisory_id="CVE-UNBACKED", message="claim has no premise or code rule"),
     )

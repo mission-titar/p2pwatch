@@ -49,7 +49,7 @@ def test_bump_without_options_takes_the_domains_files_under_cwd_and_temp() -> No
     )
 
 
-def test_bump_hands_the_bumper_its_arguments() -> None:
+def test_bump_hands_the_use_case_its_arguments() -> None:
     bump_amule_use_case = FakeBumpAmuleUseCase(PinIsLatest(version="3.1.0"))
 
     assert (
