@@ -5,7 +5,7 @@ description = "Crawler eMule: surveillance, catalogue, auto-download (Keroro VF 
 requires-python = ">=3.13"
 dependencies = [
     "apprise>=2.0.0",
-    "rapidfuzz>=3.14.6",
+    "rapidfuzz>=3.14.7",
     "pyyaml>=6.0.3",
     "httpx>=0.28",
     "starlette>=1.3",
