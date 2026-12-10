@@ -803,11 +803,11 @@ Les autres étapes reçoivent sa méthode `dispatch` comme un rappel, `EventDisp
 branchent un espion qui garde chaque événement, les textes se vérifiant dans les tests de la
 politique, du rendu par apprise et du câblage.
 Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi
-(`NotificationOutbox`), une entrée par service de son audience, sauf celui que son plan saute
-(`skipped_service`, le service dont l'alerte dit les refus, §10.2). Chaque service a son
+(`NotificationOutbox`), une entrée par destination de son audience, sauf celle que son plan saute
+(`skipped_destination`, la destination dont l'alerte dit les refus, §10.2). Chaque destination a son
 job du notifieur (`NotificationSender`, `notification sending discord community` dans le journal),
-qui envoie la plus ancienne de ce service à chaque itération, dans `notification_timeout_seconds`,
-puis la retire ; un envoi annulé garde son entrée. Un service qui ne répond plus ne retient ainsi
+qui envoie la plus ancienne de celle-ci à chaque itération, dans `notification_timeout_seconds`,
+puis la retire ; un envoi annulé garde son entrée. Une destination qui ne répond plus ne retient
 que les siennes. Une notification à la communauté y est une valeur typée (`TierRise`, `SourceAlert`,
 `CompletedDownload`) : le domaine n'écrit que du texte brut, l'adaptateur `AppriseNotifier` en écrit
 le Markdown. Aux opérations, la notification relaie la ligne de log (`RelayedLogLine`). Celle d'une
@@ -821,12 +821,12 @@ téléchargements, après celle d'une complétion, le suivi des sources, après 
 observations, et `NodeHealth`, une fois l'état de sa règle changé, la laissent sans rien attendre
 entre les deux, si bien qu'aucune coupure de l'itération, par sa limite de temps ou par l'arrêt, ne
 tombe entre l'écriture et l'entrée. Leurs limites de temps ne comptent donc aucun envoi. À l'arrêt,
-le cycle de vie envoie ce que garde la boîte d'envoi, par un notifieur à lui, tous les services à la
-fois (`empty_the_outbox`), dans la borne de l'arrêt, avant de fermer les ressources. La boîte
-d'envoi ne vit qu'en mémoire : ce qu'elle garde quand le processus meurt, ou quand la borne de
-l'arrêt coupe ses derniers envois, est perdu. Les métriques du nœud sont un état à nous : le
-dispatcher les écrit par le `NodeMetricWriter` d'`InMemoryNodeMetricStore`, et la route `/metrics`
-de la webui les lit par le cas d'usage `ListNodeMetrics`, derrière son port pilotant
+le cycle de vie envoie ce que garde la boîte d'envoi, par un notifieur à lui, toutes les
+destinations à la fois (`empty_the_outbox`), dans la borne de l'arrêt, avant de fermer les
+ressources. La boîte d'envoi ne vit qu'en mémoire : ce qu'elle garde quand le processus meurt, ou
+quand la borne de l'arrêt coupe ses derniers envois, est perdu. Les métriques du nœud sont un état à
+nous : le dispatcher les écrit par le `NodeMetricWriter` d'`InMemoryNodeMetricStore`, et la route
+`/metrics` de la webui les lit par le cas d'usage `ListNodeMetrics`, derrière son port pilotant
 `NodeMetricLister`, puis écrit elle-même le format texte 0.0.4 de Prometheus. Le domaine porte le
 catalogue des métriques, compteurs `NodeCounter` et jauges `NodeGauge`, chacun avec sa description
 et sa classe de labels (`ChannelLabels`, `ClientLabels`, `DecisionLabels`, `SourceAlertLabels`, ou
@@ -874,7 +874,7 @@ Chaque alerte a sa fin, qui dit le retour (`amuled reachable again`).
 
 **Les règles.** Ce dont le nœud dépend sans le contrôler est une dépendance externe
 (`ExternalDependency`) : le client aMule, chacun de ses canaux,
-son disque des téléchargements, chaque service de notification. Chaque dépendance a ses règles
+son disque des téléchargements, chaque destination de notification. Chaque dépendance a ses règles
 (`HealthRule`), chacune avec son nombre d'affilée (`in_a_row`). À chaque vérification, le code
 enregistre dans `NodeHealth` si la règle a détecté son cas,
 `record(on=..., rule=..., detected=...)`. Détecté `in_a_row` fois d'affilée, la dépendance est en
@@ -929,21 +929,21 @@ qu'une panne d'aMule ne guérit pas le canal.
 mesure de l'espace libre, la décision de téléchargement enregistre s'il est sous son plancher, sous
 lequel aucun téléchargement ne démarre. Un nœud sans `download:` n'a pas cette dépendance.
 
-**Les services de notification.** Chaque URL configurée est un service (`NotificationService`),
-nommé par le schéma de son URL et son audience, jamais par l'URL, qui porte le jeton d'un webhook :
-`discord community`, `discord community 2` pour un second pareil, sa dépendance `notifier discord
-community`. Après chaque envoi sans bug, le job du notifieur du service enregistre s'il a
-échoué : refusé par le service (`NotificationRefusedError`, une URL qu'apprise ne sait pas charger
-comprise, écrite à chaque envoi) ou au-delà de `notification_timeout_seconds`. Son alerte part par
-chaque service des opérations sauf le sien, qui ne peut porter ses propres refus : le plan de
-l'alerte nomme le service que le dispatcher saute. Le seul service des opérations en échec n'alerte
-que le journal.
+**Les destinations de notification.** Chaque URL configurée est une destination
+(`NotificationDestination`), nommée par le schéma de son URL et son audience, jamais par l'URL, qui
+porte le jeton d'un webhook : `discord community`, `discord community 2` pour une seconde pareille,
+sa dépendance `notifier discord community`. Après chaque envoi sans bug, le job du notifieur de la
+destination enregistre s'il a échoué : refusé par la destination (`NotificationRefusedError`, une
+URL qu'apprise ne sait pas charger comprise, écrite à chaque envoi) ou au-delà de
+`notification_timeout_seconds`. Son alerte part par chaque destination des opérations sauf la
+sienne, qui ne peut porter ses propres refus : le plan de l'alerte nomme la destination que le
+dispatcher saute. La seule destination des opérations en échec n'alerte que le journal.
 
 ### 10.3 Les bugs d'un job, la webui relancée
 
 Une propriété du composeur du crawl, `CrawlComposer.jobs`, construit chaque job une fois, chacun
 par sa classe, dans l'ordre où le `Supervisor` les démarre : la surveillance de la webui d'abord,
-puis les jobs sur le client aMule, puis le job du notifieur de chaque service. Un bug
+puis les jobs sur le client aMule, puis le job du notifieur de chaque destination. Un bug
 n'est pas une panne : c'est notre code qui l'a, jamais une dépendance, et aucune ligne ne dit qu'un
 canal a des bugs. Le `Supervisor` juge chaque job sur ses propres itérations, comptées dans sa tâche
 sous `BUGS` : une itération qui lève autre chose qu'une erreur attendue, ou qui dépasse sa limite de
@@ -957,8 +957,8 @@ signale le bug.
 
 La composition connecte le client aMule une fois, au démarrage, et le déconnecte au déroulé de
 l'arrêt, une fois chaque job arrêté, avant d'arrêter la webui et de fermer les bases. Les
-dépendances des services de notification sont construites sur les services du notifieur des jobs ;
-sans service configuré, rien n'est laissé à envoyer, et le notifieur n'a pas de job.
+dépendances des destinations de notification sont construites sur les destinations du notifieur des
+jobs ; sans destination configurée, rien n'est laissé à envoyer, et le notifieur n'a pas de job.
 
 La webui n'est pas reconstruite : la composition la sert dès le démarrage sur un thread neuf
 (`composition/served_webui.py`), `ServedWebui` gardant le dernier, que l'arrêt du nœud arrête ; un
@@ -1025,7 +1025,7 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
 | Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
-| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque service de notification de `notification_service.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/activity_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque activité surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
+| Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque destination de notification de `notification_destination.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/activity_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque activité surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits) ; le one-shot : `main` construit le cas d'usage `application/use_cases/boot_container.py`, que la ligne de commande appelle sur les variables qu'elle a lues ; le port-sync : `main` lance la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui lit ses variables puis assemble `application/port_sync_lifecycle.py`, dans le bloc où la ligne de commande change un refus en ligne et en code de sortie) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |

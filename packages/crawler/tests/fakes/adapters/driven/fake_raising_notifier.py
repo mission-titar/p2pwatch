@@ -1,7 +1,7 @@
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_service import NotificationService
-from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE
+from p2pwatch.domain.observability.notification_destination import NotificationDestination
+from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE
 
 
 class FakeRaisingNotifier(Notifier):
@@ -11,15 +11,17 @@ class FakeRaisingNotifier(Notifier):
         self,
         error: Exception,
         *,
-        services: tuple[NotificationService, ...] = ONE_SERVICE_PER_AUDIENCE,
+        destinations: tuple[NotificationDestination, ...] = ONE_DESTINATION_PER_AUDIENCE,
     ) -> None:
         self._error = error
-        self._services = services
+        self._destinations = destinations
         self.sends = 0
 
-    def services(self) -> tuple[NotificationService, ...]:
-        return self._services
+    def destinations(self) -> tuple[NotificationDestination, ...]:
+        return self._destinations
 
-    async def notify(self, service: NotificationService, *, notification: Notification) -> None:
+    async def notify(
+        self, destination: NotificationDestination, *, notification: Notification
+    ) -> None:
         self.sends += 1
         raise self._error

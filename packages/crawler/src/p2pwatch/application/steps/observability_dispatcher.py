@@ -1,5 +1,5 @@
 """The dispatch step: plans an ``Event``, logs it, writes its node metrics, and leaves its
-notification for each service of its audience but the one its plan skips, awaiting nothing, for
+notification for each destination of its audience but the one its plan skips, awaiting nothing, for
 the notifier's job to send."""
 
 from collections.abc import Sequence
@@ -10,15 +10,15 @@ from p2pwatch.application.ports.driven.node_metric_writer import NodeMetricWrite
 from p2pwatch.domain.observability.events import Event
 from p2pwatch.domain.observability.node_metric import CounterIncrement
 from p2pwatch.domain.observability.notification import Notification
-from p2pwatch.domain.observability.notification_service import NotificationService
+from p2pwatch.domain.observability.notification_destination import NotificationDestination
 from p2pwatch.domain.observability.policy import audience_of, plan_observability
 from p2pwatch.domain.observability.severity import Severity
 
 
-# Leaves ``notification`` to send to each of ``services``, such as ``NotificationOutbox.leave``.
+# Leaves ``notification`` to send to each of ``destinations``, such as ``NotificationOutbox.leave``.
 class NotificationLeaver(Protocol):
     def __call__(
-        self, notification: Notification, *, services: Sequence[NotificationService]
+        self, notification: Notification, *, destinations: Sequence[NotificationDestination]
     ) -> None: ...
 
 
@@ -37,12 +37,12 @@ class ObservabilityDispatcher:
         logger: Logger,
         node_metric_writer: NodeMetricWriter,
         leave_notification: NotificationLeaver,
-        services: Sequence[NotificationService],
+        destinations: Sequence[NotificationDestination],
     ) -> None:
         self._logger = logger
         self._node_metric_writer = node_metric_writer
         self._leave_notification = leave_notification
-        self._services = services
+        self._destinations = destinations
 
     async def dispatch(self, event: Event) -> None:
         """Logs ``event``, writes its node metrics and leaves its notification, with no await: a
@@ -56,12 +56,12 @@ class ObservabilityDispatcher:
                 self._node_metric_writer.set_gauge(instruction)
         if plan.notification is not None:
             audience = audience_of(plan.notification)
-            services = [
-                service
-                for service in self._services
-                if service.audience is audience and service != plan.skipped_service
+            destinations = [
+                destination
+                for destination in self._destinations
+                if destination.audience is audience and destination != plan.skipped_destination
             ]
-            self._leave_notification(plan.notification, services=services)
+            self._leave_notification(plan.notification, destinations=destinations)
 
     def _log_at_severity(self, severity: Severity, *, message: str) -> None:
         """Writes ``message`` at the level ``severity`` maps to, a success being an info."""

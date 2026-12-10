@@ -36,8 +36,8 @@ from p2pwatch.domain.observability.notification import (
     CompletedDownload,
     RelayedLogLine,
 )
-from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
-from p2pwatch.domain.observability.notification_service import Audience
+from p2pwatch.domain.observability.notification_destination import Audience
+from p2pwatch.domain.observability.notification_sends import notification_destination_dependencies
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
@@ -46,7 +46,7 @@ from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlocki
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
-from tests.fakes.adapters.driven.fake_notifier import ONE_SERVICE_PER_AUDIENCE, FakeNotifier
+from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
@@ -103,7 +103,7 @@ class _JobLeavingACompletion(_JobWaitingForTheStop):
 
     async def run_once(self) -> None:
         self._on_start(self._name)
-        self._outbox.leave(_COMPLETED, services=[ONE_SERVICE_PER_AUDIENCE[0]])
+        self._outbox.leave(_COMPLETED, destinations=[ONE_DESTINATION_PER_AUDIENCE[0]])
         await asyncio.Event().wait()
 
 
@@ -203,17 +203,17 @@ class _Crawl:
             supervisor=supervisor,
             notification_senders=[
                 NotificationSender(
-                    service=service,
+                    destination=destination,
                     outbox=self.outbox,
                     notifier=self.notifier,
                     notification_timeout_seconds=5.0,
                     node_health=node_health,
-                    service_dependencies=notification_service_dependencies(
-                        self.notifier.services(), node_id=_NODE_ID
+                    destination_dependencies=notification_destination_dependencies(
+                        self.notifier.destinations(), node_id=_NODE_ID
                     ),
                     logger=FakeLogger(),
                 )
-                for service in self.notifier.services()
+                for destination in self.notifier.destinations()
             ],
             loop_watchdog=FakeLoopWatchdog(on_step=self._step),
             logger=self.logger,
@@ -380,16 +380,19 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
     )
 
     # No job sends them: the completion and the online one, both left for the shutdown.
-    crawl.outbox.leave(_ONLINE, services=[ONE_SERVICE_PER_AUDIENCE[1]])
+    crawl.outbox.leave(_ONLINE, destinations=[ONE_DESTINATION_PER_AUDIENCE[1]])
     await crawl.run_until_both_jobs_start_then_stop()
 
-    # Each service's sent at once, in no order between them.
+    # Each destination's sent at once, in no order between them.
     assert sorted(crawl.notifier.calls, key=lambda call: call[0].value) == [
         (Audience.COMMUNITY, _COMPLETED),
         (Audience.OPERATIONS, _ONLINE),
     ]
     outbox = crawl.outbox
-    assert [outbox.oldest(service) for service in crawl.notifier.services()] == [None, None]
+    assert [outbox.oldest(destination) for destination in crawl.notifier.destinations()] == [
+        None,
+        None,
+    ]
 
 
 @pytest.mark.asyncio

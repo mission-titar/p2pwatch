@@ -1,4 +1,4 @@
-"""Who a notification is for, and the services the notifier sends to, each for one audience."""
+"""Who a notification is for, and the destinations the notifier sends to, each for one audience."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -12,8 +12,8 @@ class Audience(Enum):
 
 
 @dataclass(kw_only=True, frozen=True)
-class NotificationService:
-    """One service the notifier sends to, such as a Discord webhook for the community: named by
+class NotificationDestination:
+    """One destination the notifier sends to, such as a Discord webhook for the community: named by
     its URL's scheme and its audience, never by its URL, which carries the webhook's token."""
 
     scheme: str

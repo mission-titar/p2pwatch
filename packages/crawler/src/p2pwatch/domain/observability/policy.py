@@ -70,7 +70,7 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
-from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.observability.severity import Severity
 from p2pwatch.domain.watched_activity import WatchedActivity, WatchedCrawl, WatchedDownloads
 
@@ -89,7 +89,7 @@ class ObservabilityPlan:
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = ()
     notification: Notification | None = None
     # "discord community", which cannot carry its own refusals.
-    skipped_service: NotificationService | None = None
+    skipped_destination: NotificationDestination | None = None
 
 
 def audience_of(notification: Notification) -> Audience:
@@ -168,7 +168,7 @@ def _relayed(
     detail: str | None = None,
     node_id: NodeId,
     node_metrics: tuple[CounterIncrement | GaugeSetting, ...] = (),
-    skipped_service: NotificationService | None = None,
+    skipped_destination: NotificationDestination | None = None,
 ) -> ObservabilityPlan:
     """An operations plan: its log line relayed under ``node_id``, its two lines joined."""
     return ObservabilityPlan(
@@ -178,7 +178,7 @@ def _relayed(
         notification=RelayedLogLine(
             message=message, detail=detail, severity=severity, node_id=node_id
         ),
-        skipped_service=skipped_service,
+        skipped_destination=skipped_destination,
     )
 
 
@@ -446,17 +446,17 @@ def plan_observability(event: Event) -> ObservabilityPlan:
         case SendsFailedAlert():
             return _relayed(
                 Severity.WARNING,
-                message=f"{event.notification_service} does not take our notifications",
+                message=f"{event.notification_destination} does not take our notifications",
                 detail="impact: the notifications sent to it are lost",
                 node_id=event.node_id,
-                skipped_service=event.notification_service,
+                skipped_destination=event.notification_destination,
             )
         case SendsFailedAlertEnded():
             return _relayed(
                 Severity.INFO,
-                message=f"{event.notification_service} takes our notifications again",
+                message=f"{event.notification_destination} takes our notifications again",
                 node_id=event.node_id,
-                skipped_service=event.notification_service,
+                skipped_destination=event.notification_destination,
             )
         case JobBugsAlert():
             return _relayed(

@@ -199,7 +199,7 @@ class ProcessComposer:
         return InMemoryOpenAlertStore()
 
     def notifier(self) -> AppriseNotifier:
-        """A notifier of its own, sending to each service crawler.yml lists, such as a Discord
+        """A notifier of its own, sending to each destination crawler.yml lists, such as a Discord
         webhook."""
         return AppriseNotifier(
             tuple(

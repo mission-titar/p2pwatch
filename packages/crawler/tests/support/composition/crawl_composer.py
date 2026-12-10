@@ -152,7 +152,7 @@ def build_crawl_composer(
     shutdown_request: FakeShutdownRequestStore | None = None,
 ) -> CrawlComposer:
     """The crawl over ``amule_client`` on ``loop``'s clocks, sending through ``notifier``, a
-    ``FakeNotifier`` of one service per audience by default, its last sends through another."""
+    ``FakeNotifier`` of one destination per audience by default, its last sends through another."""
     config = config or loaded_config()
     return CrawlComposer(
         config,

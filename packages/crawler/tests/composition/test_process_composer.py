@@ -21,7 +21,7 @@ from p2pwatch.composition.served_webui import serve_webui
 from p2pwatch.domain.crawler_config import LoadedConfig, NotificationTarget
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.models import FileCandidate
-from p2pwatch.domain.observability.notification_service import Audience, NotificationService
+from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.store_error import StoreError
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
@@ -46,7 +46,7 @@ _WAIT_SECONDS = 2.0
 
 
 def _config(tmp_path: Path) -> LoadedConfig:
-    """The node's config files: its databases in ``tmp_path``, one operations service."""
+    """The node's config files: its databases in ``tmp_path``, one operations destination."""
     loaded = loaded_config(keywords=["keroro"])
     crawler_config = loaded.crawler_config
     return replace(
@@ -163,15 +163,15 @@ async def test_the_engine_never_matches_a_filename_past_4096_characters(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_each_notifier_is_a_new_one_sending_to_each_service_the_config_lists(
+async def test_each_notifier_is_a_new_one_sending_to_each_destination_the_config_lists(
     tmp_path: Path,
 ) -> None:
     composer = _composer(tmp_path, loop=asyncio.get_running_loop())
 
     first, second = composer.notifier(), composer.notifier()
 
-    operations = NotificationService(scheme="json", audience=Audience.OPERATIONS)
-    assert (first is not second, first.services(), second.services()) == (
+    operations = NotificationDestination(scheme="json", audience=Audience.OPERATIONS)
+    assert (first is not second, first.destinations(), second.destinations()) == (
         True,
         (operations,),
         (operations,),
@@ -309,7 +309,7 @@ async def test_a_database_the_thread_cannot_open_fails_the_reading_app_s_entry(
 
 
 @pytest.mark.asyncio
-async def test_the_crawl_s_composer_builds_the_jobs_over_the_client_and_the_config_s_services(
+async def test_the_crawl_s_composer_builds_the_jobs_over_the_client_and_the_config_s_destinations(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,

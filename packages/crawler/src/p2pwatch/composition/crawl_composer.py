@@ -77,8 +77,8 @@ from p2pwatch.domain.download.disk_space import download_disk_dependency
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
-from p2pwatch.domain.observability.notification_sends import notification_service_dependencies
-from p2pwatch.domain.observability.notification_service import NotificationService
+from p2pwatch.domain.observability.notification_destination import NotificationDestination
+from p2pwatch.domain.observability.notification_sends import notification_destination_dependencies
 from p2pwatch.domain.status_reading import channel_dependency, client_dependency
 from p2pwatch.domain.watched_activity import WatchedCrawl, WatchedDownloads
 
@@ -203,7 +203,7 @@ class CrawlComposer:
             logger=self._logger_factory(ObservabilityDispatcher.__module__),
             node_metric_writer=self._node_metric_writer,
             leave_notification=self.outbox.leave,
-            services=tuple(self.service_dependencies),
+            destinations=tuple(self.destination_dependencies),
         ).dispatch
 
     @LockedCachedProperty
@@ -216,10 +216,12 @@ class CrawlComposer:
         )
 
     @LockedCachedProperty
-    def service_dependencies(self) -> Mapping[NotificationService, ExternalDependency]:
-        """The dependency of each service the jobs' notifier sends to, such as a Discord
+    def destination_dependencies(self) -> Mapping[NotificationDestination, ExternalDependency]:
+        """The dependency of each destination the jobs' notifier sends to, such as a Discord
         webhook."""
-        return notification_service_dependencies(self._notifier.services(), node_id=self._node_id)
+        return notification_destination_dependencies(
+            self._notifier.destinations(), node_id=self._node_id
+        )
 
     @LockedCachedProperty
     def channel_dependencies(self) -> Mapping[Channel, ExternalDependency]:
@@ -251,7 +253,7 @@ class CrawlComposer:
     @LockedCachedProperty
     def jobs(self) -> tuple[SupervisedJob, ...]:
         """The webui's thread watch, the status reading, the tracking on a node that downloads, the
-        searches, the stall watch, then one notifier's job per service: the supervisor's order."""
+        searches, the stall watch, then a notifier's job per destination: the supervisor's order."""
         download = self._crawler_config.download
         return (
             self._webui_thread_watch(),
@@ -484,7 +486,7 @@ class CrawlComposer:
         )
 
     def _notifier_jobs(self) -> list[SupervisedJob]:
-        """One per service, so that one never answering holds no other's sends: one send per
+        """One per destination, so that one never answering holds no other's sends: one send per
         iteration."""
         time_limit = timedelta(seconds=self._notification_timeout_seconds) + TIME_LIMIT_MARGIN
         return [
@@ -493,18 +495,18 @@ class CrawlComposer:
         ]
 
     def _notification_senders(self, notifier: Notifier) -> list[NotificationSender]:
-        """One per service, sending the outbox's notifications left for it through ``notifier``."""
+        """One per destination, sending what the outbox left for it through ``notifier``."""
         return [
             NotificationSender(
-                service=service,
+                destination=destination,
                 outbox=self.outbox,
                 notifier=notifier,
                 notification_timeout_seconds=self._notification_timeout_seconds,
                 node_health=self.node_health,
-                service_dependencies=self.service_dependencies,
+                destination_dependencies=self.destination_dependencies,
                 logger=self._logger_factory(NotificationSender.__module__),
             )
-            for service in self.service_dependencies
+            for destination in self.destination_dependencies
         ]
 
     @property

@@ -1,9 +1,9 @@
-"""Apprise notifier: each target URL a service, named by its scheme and its audience.
+"""Apprise notifier: each target URL a destination, named by its scheme and its audience.
 
-ADAPTER circle (implements ``Notifier``). A service is named by its URL's scheme and its audience,
+ADAPTER circle (implements ``Notifier``). A destination is named by its URL's scheme and audience,
 never by its URL, which carries a webhook's token. On a ``node_id``'s first notification to a
-service, one apprise object is built holding that service's URL alone, so each send has its own
-answer. A ``node_prefix`` service's title is PREFIXED with the ``node_id`` (distributed
+destination, one apprise object is built holding its URL alone, so each send has its own
+answer. A ``node_prefix`` destination's title is PREFIXED with the ``node_id`` (distributed
 network). A community kind's title, Markdown body and notify type are written here; a relayed log
 line is sent untitled, its second line under its first, its severity mapped. Every message is
 markdown (a Discord embed) with every ``@`` neutralised, and each apprise object's asset names the
@@ -38,8 +38,8 @@ from p2pwatch.domain.observability.notification import (
     SourceAlertKind,
     TierRise,
 )
+from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.observability.notification_sends import NotificationRefusedError
-from p2pwatch.domain.observability.notification_service import Audience, NotificationService
 from p2pwatch.domain.observability.policy import code_span
 from p2pwatch.domain.observability.severity import Severity
 
@@ -141,30 +141,32 @@ def _scheme(url: str) -> str:
 
 
 class AppriseNotifier(Notifier):
-    """``Notifier`` adapter: each target URL a service, sent to through an apprise object holding
+    """``Notifier`` adapter: each URL a destination, sent to through an apprise object holding
     that URL alone, one per node."""
 
     def __init__(self, targets: AppriseTargets, *, apprise_factory: AppriseFactory) -> None:
-        self._url_and_prefix_of: dict[NotificationService, tuple[str, bool]] = {}
+        self._url_and_prefix_of: dict[NotificationDestination, tuple[str, bool]] = {}
         for url, audience, node_prefix in targets:
             scheme = _scheme(url)
             alike = sum(
                 (s.scheme, s.audience) == (scheme, audience) for s in self._url_and_prefix_of
             )
-            service = NotificationService(scheme=scheme, audience=audience, ordinal=alike + 1)
-            self._url_and_prefix_of[service] = (url, node_prefix)
+            destination = NotificationDestination(
+                scheme=scheme, audience=audience, ordinal=alike + 1
+            )
+            self._url_and_prefix_of[destination] = (url, node_prefix)
         self._apprise_factory = apprise_factory
-        self._apprise_of: dict[tuple[NodeId, NotificationService], apprise.Apprise] = {}
+        self._apprise_of: dict[tuple[NodeId, NotificationDestination], apprise.Apprise] = {}
 
-    def services(self) -> tuple[NotificationService, ...]:
+    def destinations(self) -> tuple[NotificationDestination, ...]:
         return tuple(self._url_and_prefix_of)
 
-    def _apprise(self, service: NotificationService, *, node_id: NodeId) -> apprise.Apprise:
-        """The apprise object sending ``node_id``'s notifications to ``service``, built at the
+    def _apprise(self, destination: NotificationDestination, *, node_id: NodeId) -> apprise.Apprise:
+        """The apprise object sending ``node_id``'s notifications to ``destination``, built at the
         first one."""
         # Per node: apprise hands the asset, the name the message is sent under, to a URL it adds.
-        if (node_id, service) in self._apprise_of:
-            return self._apprise_of[node_id, service]
+        if (node_id, destination) in self._apprise_of:
+            return self._apprise_of[node_id, destination]
         # No image: a Discord webhook keeps its own avatar.
         asset = apprise.AppriseAsset(
             app_id=f"p2pwatch - {node_id}",
@@ -174,16 +176,18 @@ class AppriseNotifier(Notifier):
         )
         apprise_object = self._apprise_factory(asset=asset)
         # A URL apprise cannot load is left out: each send then answers that nothing matched.
-        apprise_object.add(self._url_and_prefix_of[service][0])
-        self._apprise_of[node_id, service] = apprise_object
+        apprise_object.add(self._url_and_prefix_of[destination][0])
+        self._apprise_of[node_id, destination] = apprise_object
         return apprise_object
 
-    async def notify(self, service: NotificationService, *, notification: Notification) -> None:
+    async def notify(
+        self, destination: NotificationDestination, *, notification: Notification
+    ) -> None:
         title, body, notify_type = _message(notification)
         node_id = notification.node_id
-        _, node_prefix = self._url_and_prefix_of[service]
+        _, node_prefix = self._url_and_prefix_of[destination]
         heading = f"[{node_id}] {title}".rstrip() if node_prefix else title
-        result = await self._apprise(service, node_id=node_id).async_notify(
+        result = await self._apprise(destination, node_id=node_id).async_notify(
             title=heading.replace("@", _NO_MENTION),
             body=body.replace("@", _NO_MENTION),
             body_format=apprise.NotifyFormat.MARKDOWN,
