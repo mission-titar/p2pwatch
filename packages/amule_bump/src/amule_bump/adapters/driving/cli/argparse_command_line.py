@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import assert_never
 
-from amule_bump.application.ports.driving.amule_bumper import (
+from amule_bump.application.ports.driving.bump_amule_use_case import (
     AmuleBump,
-    AmuleBumper,
+    BumpAmuleUseCase,
     PinAheadOfLatest,
     PinIsLatest,
 )
@@ -60,11 +60,11 @@ class ArgparseCommandLine:
             dockerfile_path=args.dockerfile, body_path=args.body_file, dry_run=args.dry_run
         )
 
-    def bump(self, arguments: BumpArguments, *, amule_bumper: AmuleBumper) -> int:
+    def bump(self, arguments: BumpArguments, *, bump_amule_use_case: BumpAmuleUseCase) -> int:
         """Prints the bump's outcome, exit 0; a refused bump or a failed I/O prints its line,
         exit 1."""
         try:
-            outcome = amule_bumper.bump_amule(
+            outcome = bump_amule_use_case.bump_amule(
                 arguments.dockerfile_path, body_path=arguments.body_path, dry_run=arguments.dry_run
             )
         except (BumpError, OSError) as error:  # OSError covers urllib errors and a missing file

@@ -28,19 +28,19 @@ from p2pwatch.adapters.driving.webui.app import (
 )
 from p2pwatch.adapters.driving.webui.view_models import DecisionCellViewModel, HiddenInputViewModel
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
-from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRun
-from p2pwatch.application.ports.driving.crawl_summarizer import ClientSummary, CrawlSummary
-from p2pwatch.application.ports.driving.file_describer import FileDescription
-from p2pwatch.application.ports.driving.file_lister import FileListing
-from p2pwatch.application.ports.driving.node_describer import NodeDescription
-from p2pwatch.application.ports.driving.node_metric_lister import (
-    NodeMetricLister,
+from p2pwatch.application.ports.driving.describe_file_use_case import FileDescription
+from p2pwatch.application.ports.driving.describe_node_use_case import NodeDescription
+from p2pwatch.application.ports.driving.describe_source_name_use_case import SourceNameDescription
+from p2pwatch.application.ports.driving.describe_source_use_case import SourceDescription
+from p2pwatch.application.ports.driving.list_files_use_case import FileListing
+from p2pwatch.application.ports.driving.list_node_metrics_use_case import (
+    ListNodeMetricsUseCase,
     NodeMetricListing,
 )
-from p2pwatch.application.ports.driving.source_describer import SourceDescription
-from p2pwatch.application.ports.driving.source_lister import SourceListing
-from p2pwatch.application.ports.driving.source_name_describer import SourceNameDescription
-from p2pwatch.application.use_cases.describe_health import DescribeHealth
+from p2pwatch.application.ports.driving.list_sources_use_case import SourceListing
+from p2pwatch.application.ports.driving.run_console_query_use_case import ConsoleQueryRun
+from p2pwatch.application.ports.driving.summarize_crawl_use_case import ClientSummary, CrawlSummary
+from p2pwatch.application.services.describe_health_service import DescribeHealthService
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.console_query import QueryFailure
 from p2pwatch.domain.coverage import TargetCoverage, TargetCoverageStatus
@@ -73,25 +73,37 @@ from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, Sou
 from p2pwatch.domain.status_reading import ChannelStatus, ClientStatus, StatusReading
 from p2pwatch.domain.watched_activity import WatchedCrawl
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.application.use_cases.fake_console_query_runner import FakeConsoleQueryRunner
-from tests.fakes.application.use_cases.fake_crawl_summarizer import FakeCrawlSummarizer
-from tests.fakes.application.use_cases.fake_file_describer import (
+from tests.fakes.application.services.fake_describe_file_use_case import (
     DescribeFileCall,
-    FakeFileDescriber,
+    FakeDescribeFileUseCase,
 )
-from tests.fakes.application.use_cases.fake_file_lister import FakeFileLister, ListFilesCall
-from tests.fakes.application.use_cases.fake_node_describer import FakeNodeDescriber
-from tests.fakes.application.use_cases.fake_node_metric_lister import FakeNodeMetricLister
-from tests.fakes.application.use_cases.fake_shutdown_requester import FakeShutdownRequester
-from tests.fakes.application.use_cases.fake_source_describer import (
-    DescribeSourceCall,
-    FakeSourceDescriber,
-)
-from tests.fakes.application.use_cases.fake_source_lister import FakeSourceLister, ListSourcesCall
-from tests.fakes.application.use_cases.fake_source_name_describer import (
+from tests.fakes.application.services.fake_describe_node_use_case import FakeDescribeNodeUseCase
+from tests.fakes.application.services.fake_describe_source_name_use_case import (
     DescribeSourceNameCall,
-    FakeSourceNameDescriber,
+    FakeDescribeSourceNameUseCase,
 )
+from tests.fakes.application.services.fake_describe_source_use_case import (
+    DescribeSourceCall,
+    FakeDescribeSourceUseCase,
+)
+from tests.fakes.application.services.fake_list_files_use_case import (
+    FakeListFilesUseCase,
+    ListFilesCall,
+)
+from tests.fakes.application.services.fake_list_node_metrics_use_case import (
+    FakeListNodeMetricsUseCase,
+)
+from tests.fakes.application.services.fake_list_sources_use_case import (
+    FakeListSourcesUseCase,
+    ListSourcesCall,
+)
+from tests.fakes.application.services.fake_request_shutdown_use_case import (
+    FakeRequestShutdownUseCase,
+)
+from tests.fakes.application.services.fake_run_console_query_use_case import (
+    FakeRunConsoleQueryUseCase,
+)
+from tests.fakes.application.services.fake_summarize_crawl_use_case import FakeSummarizeCrawlUseCase
 from tests.support.domain.health_alerts import UNREACHABLE, WORK_BUGS
 
 # ---------------------------------------------------------------------------
@@ -111,11 +123,13 @@ _WALL_CLOCK = _FAKE_TIME.wall
 class _Controls:
     """The restart use case's fake, ``calls`` the operations the routes called on it."""
 
-    shutdown_requester: FakeShutdownRequester = field(default_factory=FakeShutdownRequester)
+    request_shutdown_use_case: FakeRequestShutdownUseCase = field(
+        default_factory=FakeRequestShutdownUseCase
+    )
 
     @property
     def calls(self) -> list[str]:
-        return self.shutdown_requester.calls
+        return self.request_shutdown_use_case.calls
 
 
 # The read-path fixtures never call the controls.
@@ -138,9 +152,11 @@ _CRAWL_SUMMARY = CrawlSummary(
         ),
     ),
 )
-_SUMMARIZER = FakeCrawlSummarizer(_CRAWL_SUMMARY)
-_DESCRIBER = FakeNodeDescriber(NodeDescription(node_state=_NODE_STATE, open_alerts=()))
-_NO_FILE_LISTER = FakeFileLister(
+_SUMMARIZE_CRAWL_USE_CASE = FakeSummarizeCrawlUseCase(_CRAWL_SUMMARY)
+_DESCRIBE_NODE_USE_CASE = FakeDescribeNodeUseCase(
+    NodeDescription(node_state=_NODE_STATE, open_alerts=())
+)
+_NO_LIST_FILES_USE_CASE = FakeListFilesUseCase(
     FileListing(
         catalog_entries=(),
         has_next_page=False,
@@ -159,17 +175,19 @@ _DEFAULT_CALL = ListFilesCall(
     direction=SortDirection.DESC,
     page=1,
 )
-_NO_FILE_DESCRIBER = FakeFileDescriber(None)
-_NO_SOURCE_LISTER = FakeSourceLister(
+_NO_DESCRIBE_FILE_USE_CASE = FakeDescribeFileUseCase(None)
+_NO_LIST_SOURCES_USE_CASE = FakeListSourcesUseCase(
     SourceListing(known_sources=(), has_next_page=False, source_count=0)
 )
-_NO_SOURCE_DESCRIBER = FakeSourceDescriber(None)
-_NO_SOURCE_NAME_DESCRIBER = FakeSourceNameDescriber(None)
+_NO_DESCRIBE_SOURCE_USE_CASE = FakeDescribeSourceUseCase(None)
+_NO_DESCRIBE_SOURCE_NAME_USE_CASE = FakeDescribeSourceNameUseCase(None)
 # These tests run no console query: ``test_app_console.py`` does.
-_NO_CONSOLE_QUERY_RUNNER = FakeConsoleQueryRunner(
+_NO_RUN_CONSOLE_QUERY_USE_CASE = FakeRunConsoleQueryUseCase(
     ConsoleQueryRun(query_answer=QueryFailure(message=""), row_cap=1000)
 )
-_NO_NODE_METRIC_LISTER = FakeNodeMetricLister(NodeMetricListing(samples_by_node_metric={}))
+_NO_LIST_NODE_METRICS_USE_CASE = FakeListNodeMetricsUseCase(
+    NodeMetricListing(samples_by_node_metric={})
+)
 _FILE = FileKey(network=Network.ED2K, native_id=TEST_HASH)
 _OBSERVATION = FileObservation(
     reported_file=ReportedFile(
@@ -211,15 +229,17 @@ def _app_on_fakes(
     *,
     crawl_summary: CrawlSummary = _CRAWL_SUMMARY,
     node_state: NodeState = _NODE_STATE,
-    file_lister: FakeFileLister = _NO_FILE_LISTER,
-    file_describer: FakeFileDescriber = _NO_FILE_DESCRIBER,
-    source_lister: FakeSourceLister = _NO_SOURCE_LISTER,
-    source_describer: FakeSourceDescriber = _NO_SOURCE_DESCRIBER,
-    source_name_describer: FakeSourceNameDescriber = _NO_SOURCE_NAME_DESCRIBER,
+    list_files_use_case: FakeListFilesUseCase = _NO_LIST_FILES_USE_CASE,
+    describe_file_use_case: FakeDescribeFileUseCase = _NO_DESCRIBE_FILE_USE_CASE,
+    list_sources_use_case: FakeListSourcesUseCase = _NO_LIST_SOURCES_USE_CASE,
+    describe_source_use_case: FakeDescribeSourceUseCase = _NO_DESCRIBE_SOURCE_USE_CASE,
+    describe_source_name_use_case: FakeDescribeSourceNameUseCase = (
+        _NO_DESCRIBE_SOURCE_NAME_USE_CASE
+    ),
     target_segments: tuple[TargetSegment, ...] | None = None,
     controls: _Controls = _NO_CONTROLS,
     amule_url: str = _AMULE_URL,
-    node_metric_lister: NodeMetricLister = _NO_NODE_METRIC_LISTER,
+    list_node_metrics_use_case: ListNodeMetricsUseCase = _NO_LIST_NODE_METRICS_USE_CASE,
     open_alerts: tuple[OpenAlert, ...] = (),
 ) -> Starlette:
     import p2pwatch.adapters.driving.webui
@@ -231,22 +251,22 @@ def _app_on_fakes(
         target_segments=_targets() if target_segments is None else target_segments,
         templates_directory=webui_directory / "templates",
         static_directory=webui_directory / "static",
-        shutdown_requester=controls.shutdown_requester,
+        request_shutdown_use_case=controls.request_shutdown_use_case,
         reads=WebuiReads(
-            crawl_summarizer=FakeCrawlSummarizer(crawl_summary),
-            node_describer=FakeNodeDescriber(
+            summarize_crawl_use_case=FakeSummarizeCrawlUseCase(crawl_summary),
+            describe_node_use_case=FakeDescribeNodeUseCase(
                 NodeDescription(node_state=node_state, open_alerts=open_alerts)
             ),
-            file_lister=file_lister,
-            file_describer=file_describer,
-            source_lister=source_lister,
-            source_describer=source_describer,
-            source_name_describer=source_name_describer,
+            list_files_use_case=list_files_use_case,
+            describe_file_use_case=describe_file_use_case,
+            list_sources_use_case=list_sources_use_case,
+            describe_source_use_case=describe_source_use_case,
+            describe_source_name_use_case=describe_source_name_use_case,
         ),
         amule_url=amule_url,
-        console_query_runner=_NO_CONSOLE_QUERY_RUNNER,
-        node_metric_lister=node_metric_lister,
-        health_describer=DescribeHealth(open_alert_store),
+        run_console_query_use_case=_NO_RUN_CONSOLE_QUERY_USE_CASE,
+        list_node_metrics_use_case=list_node_metrics_use_case,
+        describe_health_use_case=DescribeHealthService(open_alert_store),
     )
 
 
@@ -280,10 +300,10 @@ async def _files_page(
     """The page rendered from ``file_listing`` (one catalog-tier file by default), and its call."""
     if file_listing is None:
         file_listing = _one_file(_decision(TargetId("062A"), tier="catalog"))
-    file_lister = FakeFileLister(file_listing)
-    app = _app_on_fakes(file_lister=file_lister, target_segments=target_segments)
+    list_files_use_case = FakeListFilesUseCase(file_listing)
+    app = _app_on_fakes(list_files_use_case=list_files_use_case, target_segments=target_segments)
     text = await _page(app, url=url)
-    (call,) = file_lister.calls
+    (call,) = list_files_use_case.calls
     return text, call
 
 
@@ -295,11 +315,11 @@ async def _file_response(
     url: str, *, file_description: FileDescription | None = _FILE_DESCRIPTION
 ) -> tuple[Response, list[DescribeFileCall]]:
     """The file page's response, rendered from ``file_description``, and its calls."""
-    file_describer = FakeFileDescriber(file_description)
-    app = _app_on_fakes(file_describer=file_describer)
+    describe_file_use_case = FakeDescribeFileUseCase(file_description)
+    app = _app_on_fakes(describe_file_use_case=describe_file_use_case)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(url)
-    return response, file_describer.calls
+    return response, describe_file_use_case.calls
 
 
 def _query(since: datetime, *, until: datetime, **kept: str) -> str:
@@ -339,9 +359,9 @@ episodes:
 def populated_app() -> tuple[Starlette, str]:
     """The app on fakes describing one file, one source and one name."""
     app = _app_on_fakes(
-        file_describer=FakeFileDescriber(_FILE_DESCRIPTION),
-        source_describer=FakeSourceDescriber(_SOURCE_DESCRIPTION),
-        source_name_describer=FakeSourceNameDescriber(_SOURCE_NAME_DESCRIPTION),
+        describe_file_use_case=FakeDescribeFileUseCase(_FILE_DESCRIPTION),
+        describe_source_use_case=FakeDescribeSourceUseCase(_SOURCE_DESCRIPTION),
+        describe_source_name_use_case=FakeDescribeSourceNameUseCase(_SOURCE_NAME_DESCRIPTION),
     )
     return app, TEST_HASH
 
@@ -419,7 +439,7 @@ async def test_metrics_serve_the_listing_as_prometheus_text_whatever_the_accept_
             )
         }
     )
-    app = _app_on_fakes(node_metric_lister=FakeNodeMetricLister(node_metric_listing))
+    app = _app_on_fakes(list_node_metrics_use_case=FakeListNodeMetricsUseCase(node_metric_listing))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get("/metrics", headers={"Accept": "application/openmetrics-text"})
     assert resp.status_code == 200
@@ -580,7 +600,7 @@ async def test_file_page_shows_each_decision_with_its_rule_tier_and_instant() ->
 async def test_file_page_asks_for_its_file_over_the_ends_its_query_names(
     *, query: str, requested_since: datetime | None, requested_until: datetime | None
 ) -> None:
-    # The use case resolves the interval: an inverted or a malformed end reaches it as read.
+    # The service resolves the interval: an inverted or a malformed end reaches it as read.
     response, calls = await _file_response(f"{_detail_url(TEST_HASH)}?{query}")
     assert response.status_code == 200
     assert calls == [
@@ -770,9 +790,9 @@ async def _source_listing_page(
     url: str, *, source_listing: SourceListing = _TWO_SOURCES
 ) -> tuple[str, ListSourcesCall]:
     """The sources page rendered from ``source_listing``, and its call."""
-    source_lister = FakeSourceLister(source_listing)
-    page = await _sources_page(_app_on_fakes(source_lister=source_lister), url=url)
-    (call,) = source_lister.calls
+    list_sources_use_case = FakeListSourcesUseCase(source_listing)
+    page = await _sources_page(_app_on_fakes(list_sources_use_case=list_sources_use_case), url=url)
+    (call,) = list_sources_use_case.calls
     return page, call
 
 
@@ -934,33 +954,35 @@ async def _source_response(
     url: str, *, source_description: SourceDescription | None = _SOURCE_DESCRIPTION
 ) -> tuple[Response, list[DescribeSourceCall]]:
     """The source page's response, rendered from ``source_description``, and its calls."""
-    source_describer = FakeSourceDescriber(source_description)
-    app = _app_on_fakes(source_describer=source_describer)
+    describe_source_use_case = FakeDescribeSourceUseCase(source_description)
+    app = _app_on_fakes(describe_source_use_case=describe_source_use_case)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(url)
-    return response, source_describer.calls
+    return response, describe_source_use_case.calls
 
 
 async def _source_name_response(
     url: str, *, source_name_description: SourceNameDescription | None = _SOURCE_NAME_DESCRIPTION
 ) -> tuple[Response, list[DescribeSourceNameCall]]:
     """The name page's response, rendered from ``source_name_description``, and its calls."""
-    source_name_describer = FakeSourceNameDescriber(source_name_description)
-    app = _app_on_fakes(source_name_describer=source_name_describer)
+    describe_source_name_use_case = FakeDescribeSourceNameUseCase(source_name_description)
+    app = _app_on_fakes(describe_source_name_use_case=describe_source_name_use_case)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(url)
-    return response, source_name_describer.calls
+    return response, describe_source_name_use_case.calls
 
 
 async def _source_page(source_description: SourceDescription = _SOURCE_DESCRIPTION) -> str:
-    app = _app_on_fakes(source_describer=FakeSourceDescriber(source_description))
+    app = _app_on_fakes(describe_source_use_case=FakeDescribeSourceUseCase(source_description))
     return await _sources_page(app, url=_USER_PAGE)
 
 
 async def _source_name_page(
     source_name_description: SourceNameDescription = _SOURCE_NAME_DESCRIPTION,
 ) -> str:
-    app = _app_on_fakes(source_name_describer=FakeSourceNameDescriber(source_name_description))
+    app = _app_on_fakes(
+        describe_source_name_use_case=FakeDescribeSourceNameUseCase(source_name_description)
+    )
     return await _sources_page(app, url=_NAME_PAGE)
 
 
@@ -1001,7 +1023,7 @@ _PAGE_AND_ENDS = pytest.mark.parametrize(
 async def test_source_page_asks_for_its_source_on_the_page_and_the_ends_its_query_names(
     *, query: str, page: int, requested_since: datetime | None, requested_until: datetime | None
 ) -> None:
-    # The use case resolves the interval: an inverted or a malformed end reaches it as read.
+    # The service resolves the interval: an inverted or a malformed end reaches it as read.
     response, calls = await _source_response(f"{_USER_PAGE}?{query}")
     assert response.status_code == 200
     assert calls == [
@@ -1371,20 +1393,20 @@ async def test_a_template_reading_what_its_context_lacks_raises(
         target_segments=_targets(),
         templates_directory=templates_directory,
         static_directory=Path(p2pwatch.adapters.driving.webui.__file__).parent / "static",
-        shutdown_requester=_NO_CONTROLS.shutdown_requester,
+        request_shutdown_use_case=_NO_CONTROLS.request_shutdown_use_case,
         reads=WebuiReads(
-            crawl_summarizer=_SUMMARIZER,
-            node_describer=_DESCRIBER,
-            file_lister=_NO_FILE_LISTER,
-            file_describer=_NO_FILE_DESCRIBER,
-            source_lister=_NO_SOURCE_LISTER,
-            source_describer=_NO_SOURCE_DESCRIBER,
-            source_name_describer=_NO_SOURCE_NAME_DESCRIBER,
+            summarize_crawl_use_case=_SUMMARIZE_CRAWL_USE_CASE,
+            describe_node_use_case=_DESCRIBE_NODE_USE_CASE,
+            list_files_use_case=_NO_LIST_FILES_USE_CASE,
+            describe_file_use_case=_NO_DESCRIBE_FILE_USE_CASE,
+            list_sources_use_case=_NO_LIST_SOURCES_USE_CASE,
+            describe_source_use_case=_NO_DESCRIBE_SOURCE_USE_CASE,
+            describe_source_name_use_case=_NO_DESCRIBE_SOURCE_NAME_USE_CASE,
         ),
         amule_url=_AMULE_URL,
-        console_query_runner=_NO_CONSOLE_QUERY_RUNNER,
-        node_metric_lister=_NO_NODE_METRIC_LISTER,
-        health_describer=DescribeHealth(InMemoryOpenAlertStore()),
+        run_console_query_use_case=_NO_RUN_CONSOLE_QUERY_USE_CASE,
+        list_node_metrics_use_case=_NO_LIST_NODE_METRICS_USE_CASE,
+        describe_health_use_case=DescribeHealthService(InMemoryOpenAlertStore()),
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         with pytest.raises(UndefinedError):
@@ -2329,8 +2351,10 @@ async def test_the_source_and_name_pages_keep_their_parameters_and_their_interva
         "interval": Interval(since=_OCT_8, until=_OCT_11),
     }
     app = _app_on_fakes(
-        source_describer=FakeSourceDescriber(replace(_SOURCE_DESCRIPTION, **shown)),
-        source_name_describer=FakeSourceNameDescriber(replace(_SOURCE_NAME_DESCRIPTION, **shown)),
+        describe_source_use_case=FakeDescribeSourceUseCase(replace(_SOURCE_DESCRIPTION, **shown)),
+        describe_source_name_use_case=FakeDescribeSourceNameUseCase(
+            replace(_SOURCE_NAME_DESCRIPTION, **shown)
+        ),
     )
     on_page_2 = {**kept, "page": "2"}
     page = await _sources_page(app, url=f"{path}?{_query(_OCT_8, until=_OCT_11, **on_page_2)}")

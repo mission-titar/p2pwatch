@@ -12,8 +12,11 @@ from p2pwatch.adapters.driving.cli.argparse_command_line import (
     MergeArguments,
     ValidateConfigArguments,
 )
-from p2pwatch.application.ports.driving.catalog_merger import ListedSourceCatalog, NewCatalog
-from p2pwatch.application.ports.driving.config_validator import ConfigReport
+from p2pwatch.application.ports.driving.merge_catalogs_use_case import (
+    ListedSourceCatalog,
+    NewCatalog,
+)
+from p2pwatch.application.ports.driving.validate_config_use_case import ConfigReport
 from p2pwatch.domain.config_problem import ConfigProblem
 from p2pwatch.domain.held_database_error import HeldDatabaseError
 from p2pwatch.domain.invalid_config import InvalidConfigError
@@ -21,9 +24,9 @@ from p2pwatch.domain.merge_error import MergeError, OutputIsSourceError, Partial
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
 from p2pwatch.domain.refused_database_error import RefusedDatabaseError
 from p2pwatch.domain.shutdown_deadline_error import ShutdownDeadlineError
-from tests.fakes.application.use_cases.fake_catalog_merger import FakeCatalogMerger
-from tests.fakes.application.use_cases.fake_config_validator import FakeConfigValidator
-from tests.fakes.application.use_cases.fake_health_checker import FakeHealthChecker
+from tests.fakes.application.services.fake_check_health_use_case import FakeCheckHealthUseCase
+from tests.fakes.application.services.fake_merge_catalogs_use_case import FakeMergeCatalogsUseCase
+from tests.fakes.application.services.fake_validate_config_use_case import FakeValidateConfigUseCase
 
 _CWD = PurePath("/srv/node")
 _DEFAULT_PATHS = (
@@ -164,24 +167,34 @@ def test_crawl_lets_a_timeout_error_of_the_startup_escape_as_a_crash() -> None:
 def test_validate_config_validates_the_paths_given_under_cwd(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    config_validator = FakeConfigValidator()
+    validate_config_use_case = FakeValidateConfigUseCase()
     arguments = _validate_config_arguments(_GIVEN_ARGV)
 
-    assert _command_line().validate_config(arguments, config_validator=config_validator) == 0
+    assert (
+        _command_line().validate_config(
+            arguments, validate_config_use_case=validate_config_use_case
+        )
+        == 0
+    )
 
-    assert config_validator.validated_paths == [_GIVEN_PATHS]
+    assert validate_config_use_case.validated_paths == [_GIVEN_PATHS]
     assert capsys.readouterr().out == "Config valid\n"
 
 
 def test_validate_config_defaults_to_the_deploy_directory_under_the_working_directory_given() -> (
     None
 ):
-    config_validator = FakeConfigValidator()
+    validate_config_use_case = FakeValidateConfigUseCase()
     arguments = _validate_config_arguments([])
 
-    assert _command_line().validate_config(arguments, config_validator=config_validator) == 0
+    assert (
+        _command_line().validate_config(
+            arguments, validate_config_use_case=validate_config_use_case
+        )
+        == 0
+    )
 
-    assert config_validator.validated_paths == [_DEFAULT_PATHS]
+    assert validate_config_use_case.validated_paths == [_DEFAULT_PATHS]
 
 
 @pytest.mark.parametrize(
@@ -200,10 +213,15 @@ def test_validate_config_words_the_problem_of_a_wrong_config(
             ConfigProblem(file_path=PurePath("/srv/c.yml"), key=key, message="list expected"),
         )
     )
-    config_validator = FakeConfigValidator(config_report)
+    validate_config_use_case = FakeValidateConfigUseCase(config_report)
     arguments = _validate_config_arguments([])
 
-    assert _command_line().validate_config(arguments, config_validator=config_validator) == 1
+    assert (
+        _command_line().validate_config(
+            arguments, validate_config_use_case=validate_config_use_case
+        )
+        == 1
+    )
 
     assert capsys.readouterr() == ("", line)
 
@@ -218,10 +236,15 @@ def test_validate_config_prints_one_line_per_problem_of_every_file(
             ConfigProblem(file_path=PurePath("/srv/t.yml"), key=None, message="not UTF-8"),
         )
     )
-    config_validator = FakeConfigValidator(config_report)
+    validate_config_use_case = FakeValidateConfigUseCase(config_report)
     arguments = _validate_config_arguments([])
 
-    assert _command_line().validate_config(arguments, config_validator=config_validator) == 1
+    assert (
+        _command_line().validate_config(
+            arguments, validate_config_use_case=validate_config_use_case
+        )
+        == 1
+    )
 
     assert capsys.readouterr() == (
         "",
@@ -239,11 +262,11 @@ def test_health_takes_no_argument() -> None:
 def test_health_checks_the_node_and_exits_zero_when_healthy(
     *, is_healthy: bool, exit_code: int
 ) -> None:
-    health_checker = FakeHealthChecker(is_healthy=is_healthy)
+    check_health_use_case = FakeCheckHealthUseCase(is_healthy=is_healthy)
 
-    assert _command_line().health(health_checker) == exit_code
+    assert _command_line().health(check_health_use_case) == exit_code
 
-    assert health_checker.checks == 1
+    assert check_health_use_case.checks == 1
 
 
 def test_the_bare_invocation_is_refused_with_a_usage_line(
@@ -285,37 +308,41 @@ def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> No
 
 def test_validate_config_logs_at_info_with_its_logger_name_before_validating() -> None:
     root_logger = logging.Logger("root")
-    config_validator = FakeConfigValidator()
-    config_validator.on_validation = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
-
-    _command_line(root_logger).validate_config(
-        _validate_config_arguments([]), config_validator=config_validator
+    validate_config_use_case = FakeValidateConfigUseCase()
+    validate_config_use_case.on_validation = lambda: _assert_logs_at_info_with_its_logger_name(
+        root_logger
     )
 
-    assert len(config_validator.validated_paths) == 1
+    _command_line(root_logger).validate_config(
+        _validate_config_arguments([]), validate_config_use_case=validate_config_use_case
+    )
+
+    assert len(validate_config_use_case.validated_paths) == 1
 
 
 def test_merge_logs_at_info_with_its_logger_name_before_merging() -> None:
     root_logger = logging.Logger("root")
-    catalog_merger = FakeCatalogMerger()
-    catalog_merger.on_merge = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
+    merge_catalogs_use_case = FakeMergeCatalogsUseCase()
+    merge_catalogs_use_case.on_merge = lambda: _assert_logs_at_info_with_its_logger_name(
+        root_logger
+    )
     arguments = MergeArguments(
         source_catalogs=(_CWD / "a.db",), destination=_CWD / "out.db", into=False, force=False
     )
 
-    _command_line(root_logger).merge(arguments, catalog_merger=catalog_merger)
+    _command_line(root_logger).merge(arguments, merge_catalogs_use_case=merge_catalogs_use_case)
 
-    assert len(catalog_merger.merges) == 1
+    assert len(merge_catalogs_use_case.merges) == 1
 
 
 def test_health_logs_at_info_with_its_logger_name_before_checking() -> None:
     root_logger = logging.Logger("root")
-    health_checker = FakeHealthChecker()
-    health_checker.on_check = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
+    check_health_use_case = FakeCheckHealthUseCase()
+    check_health_use_case.on_check = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
 
-    _command_line(root_logger).health(health_checker)
+    _command_line(root_logger).health(check_health_use_case)
 
-    assert health_checker.checks == 1
+    assert check_health_use_case.checks == 1
 
 
 def test_the_crawl_s_block_logs_at_info_with_its_logger_name_from_its_entry() -> None:
@@ -353,22 +380,22 @@ _OUT = _CWD / "out.db"
 def test_merge_merges_the_catalogs_given_into_the_destination_given_relative_ones_under_cwd(
     *, options: list[str], destination: NewCatalog | ListedSourceCatalog
 ) -> None:
-    catalog_merger = FakeCatalogMerger()
+    merge_catalogs_use_case = FakeMergeCatalogsUseCase()
     arguments = _merge_arguments([*options, "a.db", "/data/b.db"])
 
-    assert _command_line().merge(arguments, catalog_merger=catalog_merger) == 0
+    assert _command_line().merge(arguments, merge_catalogs_use_case=merge_catalogs_use_case) == 0
 
-    assert catalog_merger.merges == [([_A, _B], destination)]
+    assert merge_catalogs_use_case.merges == [([_A, _B], destination)]
 
 
 def test_merge_refuses_force_with_into(capsys: pytest.CaptureFixture[str]) -> None:
-    catalog_merger = FakeCatalogMerger()
+    merge_catalogs_use_case = FakeMergeCatalogsUseCase()
     arguments = _merge_arguments(["--into", "a.db", "--force", "a.db", "b.db"])
 
-    assert _command_line().merge(arguments, catalog_merger=catalog_merger) == 2
+    assert _command_line().merge(arguments, merge_catalogs_use_case=merge_catalogs_use_case) == 2
 
     assert capsys.readouterr().err == "Merge failed: --force makes no sense with --into\n"
-    assert catalog_merger.merges == []
+    assert merge_catalogs_use_case.merges == []
 
 
 @pytest.mark.parametrize(
@@ -382,10 +409,10 @@ def test_merge_takes_exactly_one_destination(options: list[str]) -> None:
 
 
 def test_merge_reports_a_refused_merge(capsys: pytest.CaptureFixture[str]) -> None:
-    catalog_merger = FakeCatalogMerger(MergeError("source catalog not found: b.db"))
+    merge_catalogs_use_case = FakeMergeCatalogsUseCase(MergeError("source catalog not found: b.db"))
     arguments = _merge_arguments(["--output", "out.db", "a.db", "b.db"])
 
-    assert _command_line().merge(arguments, catalog_merger=catalog_merger) == 2
+    assert _command_line().merge(arguments, merge_catalogs_use_case=merge_catalogs_use_case) == 2
 
     assert capsys.readouterr().err == "Merge failed: source catalog not found: b.db\n"
 
@@ -401,10 +428,12 @@ def test_merge_reports_a_refused_merge(capsys: pytest.CaptureFixture[str]) -> No
 def test_merge_points_an_output_a_merge_failed_after_earlier_sources_at_into(
     *, capsys: pytest.CaptureFixture[str], destination: list[str], hint: str
 ) -> None:
-    catalog_merger = FakeCatalogMerger(PartialMergeError("copy of b.db failed at files: refused"))
+    merge_catalogs_use_case = FakeMergeCatalogsUseCase(
+        PartialMergeError("copy of b.db failed at files: refused")
+    )
     arguments = _merge_arguments([*destination, "a.db", "b.db"])
 
-    assert _command_line().merge(arguments, catalog_merger=catalog_merger) == 2
+    assert _command_line().merge(arguments, merge_catalogs_use_case=merge_catalogs_use_case) == 2
 
     assert capsys.readouterr().err == (
         f"Merge failed: copy of b.db failed at files: refused{hint}\n"
@@ -414,10 +443,10 @@ def test_merge_points_an_output_a_merge_failed_after_earlier_sources_at_into(
 def test_merge_points_an_output_that_is_a_source_at_into(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    catalog_merger = FakeCatalogMerger(OutputIsSourceError(_A))
+    merge_catalogs_use_case = FakeMergeCatalogsUseCase(OutputIsSourceError(_A))
     arguments = _merge_arguments(["--output", "a.db", "a.db", "b.db"])
 
-    assert _command_line().merge(arguments, catalog_merger=catalog_merger) == 2
+    assert _command_line().merge(arguments, merge_catalogs_use_case=merge_catalogs_use_case) == 2
 
     assert capsys.readouterr().err == (
         f"Merge failed: output is one of the source catalogs: {_A} (merge into it with --into)\n"

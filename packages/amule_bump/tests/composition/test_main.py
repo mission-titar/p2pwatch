@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from amule_bump.composition.main import build_amule_bumper, main
+from amule_bump.composition.main import build_bump_amule_service, main
 from tests.fakes.fake_github_server import FakeGithubServer
 
 NEW_COMMIT = "909d304d993ee07df6c6f6acf501a6d791d53666"
@@ -35,11 +35,11 @@ def test_bump_reads_upstream_with_gh_token_and_announces_to_github_output(
     dockerfile = write_dockerfile(tmp_path)
     output = tmp_path / "output"
     env = {"GH_TOKEN": "secret", "GITHUB_OUTPUT": str(output)}
-    amule_bumper = build_amule_bumper(
+    bump_amule_service = build_bump_amule_service(
         env=env, github_api_url=github.api_url, url_opener=github.url_opener
     )
 
-    amule_bumper.bump_amule(dockerfile, body_path=tmp_path / "body.md", dry_run=False)
+    bump_amule_service.bump_amule(dockerfile, body_path=tmp_path / "body.md", dry_run=False)
 
     assert {headers["Authorization"] for _, headers in github.requests} == {"Bearer secret"}
     assert f"ARG AMULE_COMMIT={NEW_COMMIT}" in dockerfile.read_text()
@@ -51,11 +51,11 @@ def test_bump_outside_actions_prints_its_step_outputs(
     *, tmp_path: Path, github: FakeGithubServer, capsys: pytest.CaptureFixture[str]
 ) -> None:
     dockerfile = write_dockerfile(tmp_path)
-    amule_bumper = build_amule_bumper(
+    bump_amule_service = build_bump_amule_service(
         env={}, github_api_url=github.api_url, url_opener=github.url_opener
     )
 
-    amule_bumper.bump_amule(dockerfile, body_path=tmp_path / "body.md", dry_run=False)
+    bump_amule_service.bump_amule(dockerfile, body_path=tmp_path / "body.md", dry_run=False)
 
     assert all("Authorization" not in headers for _, headers in github.requests)
     assert capsys.readouterr().out == f"version=3.1.0\nbody-path={tmp_path / 'body.md'}\n"

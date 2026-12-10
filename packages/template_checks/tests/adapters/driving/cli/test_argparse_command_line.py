@@ -11,9 +11,11 @@ from template_checks.adapters.driving.cli.argparse_command_line import (
 )
 from template_checks.domain.broken_input_error import BrokenInputError
 from template_checks.domain.logic_constructs import FilteredLoop, RefusedNode
-from tests.fakes.application.use_cases.fake_logic_free_checker import FakeLogicFreeChecker
-from tests.fakes.application.use_cases.fake_template_attribute_lister import (
-    FakeTemplateAttributeLister,
+from tests.fakes.application.services.fake_check_logic_free_use_case import (
+    FakeCheckLogicFreeUseCase,
+)
+from tests.fakes.application.services.fake_list_template_attributes_use_case import (
+    FakeListTemplateAttributesUseCase,
 )
 
 _CWD = PurePath("/work")
@@ -40,19 +42,22 @@ def test_template_attributes_takes_its_templates_directory_under_the_cwd() -> No
 def test_logic_free_prints_each_problem_and_exits_1(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    logic_free_checker = FakeLogicFreeChecker(
+    check_logic_free_use_case = FakeCheckLogicFreeUseCase(
         RefusedNode(template_path=PurePath("base.html"), line_number=1, node_type="Or"),
         FilteredLoop(template_path=PurePath("pages/node.html"), line_number=4),
     )
     arguments = LogicFreeArguments(templates_directory=_TEMPLATES_DIRECTORY)
 
-    assert _command_line().logic_free(arguments, logic_free_checker=logic_free_checker) == 1
+    assert (
+        _command_line().logic_free(arguments, check_logic_free_use_case=check_logic_free_use_case)
+        == 1
+    )
 
     assert capsys.readouterr().out == (
         "base.html:1: Or is not logic-free\n"
         "pages/node.html:4: For with an if filter is not logic-free\n"
     )
-    assert logic_free_checker.templates_directories == [_TEMPLATES_DIRECTORY]
+    assert check_logic_free_use_case.templates_directories == [_TEMPLATES_DIRECTORY]
 
 
 def test_logic_free_on_logic_free_templates_prints_nothing_and_exits_0(
@@ -60,7 +65,10 @@ def test_logic_free_on_logic_free_templates_prints_nothing_and_exits_0(
 ) -> None:
     arguments = LogicFreeArguments(templates_directory=_TEMPLATES_DIRECTORY)
 
-    assert _command_line().logic_free(arguments, logic_free_checker=FakeLogicFreeChecker()) == 0
+    assert (
+        _command_line().logic_free(arguments, check_logic_free_use_case=FakeCheckLogicFreeUseCase())
+        == 0
+    )
 
     assert capsys.readouterr().out == ""
 
@@ -68,25 +76,28 @@ def test_logic_free_on_logic_free_templates_prints_nothing_and_exits_0(
 def test_template_attributes_prints_the_attributes_sorted_and_comma_joined_and_exits_0(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    template_attribute_lister = FakeTemplateAttributeLister("size_mib", "filename")
+    list_template_attributes_use_case = FakeListTemplateAttributesUseCase("size_mib", "filename")
     arguments = TemplateAttributesArguments(templates_directory=_TEMPLATES_DIRECTORY)
 
     exit_code = _command_line().template_attributes(
-        arguments, template_attribute_lister=template_attribute_lister
+        arguments, list_template_attributes_use_case=list_template_attributes_use_case
     )
 
     assert exit_code == 0
     assert capsys.readouterr().out == "filename,size_mib\n"
-    assert template_attribute_lister.templates_directories == [_TEMPLATES_DIRECTORY]
+    assert list_template_attributes_use_case.templates_directories == [_TEMPLATES_DIRECTORY]
 
 
 def test_logic_free_on_a_broken_input_prints_its_error_on_one_line_and_exits_1(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     arguments = LogicFreeArguments(templates_directory=_TEMPLATES_DIRECTORY)
-    logic_free_checker = FakeLogicFreeChecker(broken_input=_BROKEN_INPUT)
+    check_logic_free_use_case = FakeCheckLogicFreeUseCase(broken_input=_BROKEN_INPUT)
 
-    assert _command_line().logic_free(arguments, logic_free_checker=logic_free_checker) == 1
+    assert (
+        _command_line().logic_free(arguments, check_logic_free_use_case=check_logic_free_use_case)
+        == 1
+    )
 
     assert capsys.readouterr() == ("", "error: page.html:2: Encountered unknown tag 'elif'.\n")
 
@@ -95,10 +106,12 @@ def test_template_attributes_on_a_broken_input_prints_its_error_on_one_line_and_
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     arguments = TemplateAttributesArguments(templates_directory=_TEMPLATES_DIRECTORY)
-    template_attribute_lister = FakeTemplateAttributeLister(broken_input=_BROKEN_INPUT)
+    list_template_attributes_use_case = FakeListTemplateAttributesUseCase(
+        broken_input=_BROKEN_INPUT
+    )
 
     exit_code = _command_line().template_attributes(
-        arguments, template_attribute_lister=template_attribute_lister
+        arguments, list_template_attributes_use_case=list_template_attributes_use_case
     )
 
     assert exit_code == 1

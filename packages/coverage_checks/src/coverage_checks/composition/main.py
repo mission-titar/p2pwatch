@@ -16,7 +16,9 @@ from coverage_checks.adapters.driving.cli.argparse_command_line import (
     ArgparseCommandLine,
     UnitCoverageArguments,
 )
-from coverage_checks.application.use_cases.check_unit_coverage import CheckUnitCoverage
+from coverage_checks.application.services.check_unit_coverage_service import (
+    CheckUnitCoverageService,
+)
 
 
 def main(argv: Sequence[str], *, cwd: Path, temporary_directory: Path) -> int:
@@ -29,7 +31,7 @@ def main(argv: Sequence[str], *, cwd: Path, temporary_directory: Path) -> int:
             # The report directory lives for the one check, removed even when it fails.
             with TemporaryDirectory(dir=temporary_directory) as report_directory:
                 return command_line.unit_coverage(
-                    CheckUnitCoverage(
+                    CheckUnitCoverageService(
                         package_tree_reader=FilesystemPackageTreeReader(package_directory=cwd),
                         test_coverage_reader=CoveragePyTestCoverageReader(
                             package_directory=cwd,

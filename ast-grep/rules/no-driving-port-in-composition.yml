@@ -2,7 +2,7 @@ id: no-driving-port-in-composition
 language: python
 severity: error
 message: A composition or a `__main__.py` imports what it builds by its class, never a driving port.
-note: "A driving port is what a use case offers a driving adapter: type the parameter by the use case's class, which the composition builds."
+note: "A driving port is the use case a driving adapter calls: type the parameter by its service's class, which the composition builds."
 files: ["packages/*/src/*/composition/**/*.py", "packages/*/src/*/__main__.py"]
 rule:
   matches: imported-module

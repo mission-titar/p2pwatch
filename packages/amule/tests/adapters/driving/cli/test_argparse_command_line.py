@@ -13,8 +13,10 @@ from p2pwatch_amule.adapters.driving.cli.argparse_command_line import (
 from p2pwatch_amule.domain.identifiers import Gid, Uid
 from p2pwatch_amule.domain.settings import BootSettings
 from p2pwatch_amule.domain.settings_error import SettingsError
-from tests.fakes.application.use_cases.fake_api_health_checker import FakeApiHealthChecker
-from tests.fakes.application.use_cases.fake_container_booter import FakeContainerBooter
+from tests.fakes.application.services.fake_boot_container_use_case import FakeBootContainerUseCase
+from tests.fakes.application.services.fake_check_api_health_use_case import (
+    FakeCheckApiHealthUseCase,
+)
 
 _ENV = {
     "PUID": "1000",
@@ -43,12 +45,14 @@ def test_each_subcommand_is_parsed_alone(
 
 
 def test_boot_hands_the_booter_the_settings_its_variables_give() -> None:
-    container_booter = FakeContainerBooter()
+    boot_container_use_case = FakeBootContainerUseCase()
 
-    exit_code = _command_line().boot({**_ENV, "PORT_SYNC": "on"}, container_booter=container_booter)
+    exit_code = _command_line().boot(
+        {**_ENV, "PORT_SYNC": "on"}, boot_container_use_case=boot_container_use_case
+    )
 
     assert exit_code == 0
-    assert container_booter.boot_settings == [
+    assert boot_container_use_case.boot_settings == [
         BootSettings(
             uid=Uid(1000),
             gid=Gid(1001),
@@ -76,13 +80,15 @@ def test_boot_hands_the_booter_the_settings_its_variables_give() -> None:
 def test_a_refused_boot_variable_is_printed_alone_returns_one_and_boots_nothing(
     *, variables: dict[str, str], line: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    container_booter = FakeContainerBooter()
+    boot_container_use_case = FakeBootContainerUseCase()
 
-    exit_code = _command_line().boot({**_ENV, **variables}, container_booter=container_booter)
+    exit_code = _command_line().boot(
+        {**_ENV, **variables}, boot_container_use_case=boot_container_use_case
+    )
 
     assert exit_code == 1
     assert capsys.readouterr().err == f"{line}\n"
-    assert container_booter.boot_settings == []
+    assert boot_container_use_case.boot_settings == []
 
 
 def test_port_sync_exits_zero_once_its_block_ends() -> None:
@@ -114,12 +120,12 @@ def test_port_sync_lets_a_bug_escape_as_a_crash() -> None:
 def test_health_checks_amuleapi_and_exits_zero_when_healthy(
     *, is_healthy: bool, exit_code: int
 ) -> None:
-    api_health_checker = FakeApiHealthChecker()
-    api_health_checker.is_healthy = is_healthy
+    check_api_health_use_case = FakeCheckApiHealthUseCase()
+    check_api_health_use_case.is_healthy = is_healthy
 
-    assert _command_line().health(api_health_checker) == exit_code
+    assert _command_line().health(check_api_health_use_case) == exit_code
 
-    assert api_health_checker.checks == 1
+    assert check_api_health_use_case.checks == 1
 
 
 def test_the_bare_invocation_is_refused_with_a_usage_line(
@@ -151,22 +157,24 @@ def _assert_logs_at_info_with_its_logger_name(root_logger: logging.Logger) -> No
 
 def test_boot_logs_at_info_with_its_logger_name_before_booting() -> None:
     root_logger = logging.Logger("root")
-    container_booter = FakeContainerBooter()
-    container_booter.on_boot = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
+    boot_container_use_case = FakeBootContainerUseCase()
+    boot_container_use_case.on_boot = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
 
-    _command_line(root_logger).boot(_ENV, container_booter=container_booter)
+    _command_line(root_logger).boot(_ENV, boot_container_use_case=boot_container_use_case)
 
-    assert len(container_booter.boot_settings) == 1
+    assert len(boot_container_use_case.boot_settings) == 1
 
 
 def test_health_logs_at_info_with_its_logger_name_before_checking() -> None:
     root_logger = logging.Logger("root")
-    api_health_checker = FakeApiHealthChecker()
-    api_health_checker.on_check = lambda: _assert_logs_at_info_with_its_logger_name(root_logger)
+    check_api_health_use_case = FakeCheckApiHealthUseCase()
+    check_api_health_use_case.on_check = lambda: _assert_logs_at_info_with_its_logger_name(
+        root_logger
+    )
 
-    _command_line(root_logger).health(api_health_checker)
+    _command_line(root_logger).health(check_api_health_use_case)
 
-    assert api_health_checker.checks == 1
+    assert check_api_health_use_case.checks == 1
 
 
 def test_port_sync_s_block_logs_at_info_with_its_logger_name_from_its_entry() -> None:
@@ -182,7 +190,7 @@ def test_a_root_logger_with_a_handler_is_left_as_it_is() -> None:
     handler = logging.NullHandler()
     root_logger.addHandler(handler)
 
-    _command_line(root_logger).boot(_ENV, container_booter=FakeContainerBooter())
+    _command_line(root_logger).boot(_ENV, boot_container_use_case=FakeBootContainerUseCase())
 
     assert root_logger.handlers == [handler]
     assert root_logger.level == logging.WARNING

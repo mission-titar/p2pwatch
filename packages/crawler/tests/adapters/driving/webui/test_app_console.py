@@ -1,5 +1,5 @@
 """The read-only SQL console's routes, ``/console`` and ``/console.csv`` (spec §11), on a fake of
-``ConsoleQueryRunner``: what the form asks it, and how its run renders."""
+``RunConsoleQueryUseCase``: what the form asks it, and how its run renders."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -14,29 +14,35 @@ from p2pwatch.adapters.driven.config.targets_schema import targets_from_document
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driving.webui.app import build_app
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
-from p2pwatch.application.ports.driving.console_query_runner import ConsoleQueryRun
-from p2pwatch.application.ports.driving.crawl_summarizer import CrawlSummary
-from p2pwatch.application.ports.driving.file_lister import FileListing
-from p2pwatch.application.ports.driving.node_describer import NodeDescription
-from p2pwatch.application.ports.driving.node_metric_lister import NodeMetricListing
-from p2pwatch.application.ports.driving.source_lister import SourceListing
-from p2pwatch.application.use_cases.describe_health import DescribeHealth
+from p2pwatch.application.ports.driving.describe_node_use_case import NodeDescription
+from p2pwatch.application.ports.driving.list_files_use_case import FileListing
+from p2pwatch.application.ports.driving.list_node_metrics_use_case import NodeMetricListing
+from p2pwatch.application.ports.driving.list_sources_use_case import SourceListing
+from p2pwatch.application.ports.driving.run_console_query_use_case import ConsoleQueryRun
+from p2pwatch.application.ports.driving.summarize_crawl_use_case import CrawlSummary
+from p2pwatch.application.services.describe_health_service import DescribeHealthService
 from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFailure
 from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.node_state import NodeState
-from tests.fakes.application.use_cases.fake_console_query_runner import (
-    FakeConsoleQueryRunner,
+from tests.fakes.application.services.fake_describe_file_use_case import FakeDescribeFileUseCase
+from tests.fakes.application.services.fake_describe_node_use_case import FakeDescribeNodeUseCase
+from tests.fakes.application.services.fake_describe_source_name_use_case import (
+    FakeDescribeSourceNameUseCase,
+)
+from tests.fakes.application.services.fake_describe_source_use_case import FakeDescribeSourceUseCase
+from tests.fakes.application.services.fake_list_files_use_case import FakeListFilesUseCase
+from tests.fakes.application.services.fake_list_node_metrics_use_case import (
+    FakeListNodeMetricsUseCase,
+)
+from tests.fakes.application.services.fake_list_sources_use_case import FakeListSourcesUseCase
+from tests.fakes.application.services.fake_request_shutdown_use_case import (
+    FakeRequestShutdownUseCase,
+)
+from tests.fakes.application.services.fake_run_console_query_use_case import (
+    FakeRunConsoleQueryUseCase,
     RunConsoleQueryCall,
 )
-from tests.fakes.application.use_cases.fake_crawl_summarizer import FakeCrawlSummarizer
-from tests.fakes.application.use_cases.fake_file_describer import FakeFileDescriber
-from tests.fakes.application.use_cases.fake_file_lister import FakeFileLister
-from tests.fakes.application.use_cases.fake_node_describer import FakeNodeDescriber
-from tests.fakes.application.use_cases.fake_node_metric_lister import FakeNodeMetricLister
-from tests.fakes.application.use_cases.fake_shutdown_requester import FakeShutdownRequester
-from tests.fakes.application.use_cases.fake_source_describer import FakeSourceDescriber
-from tests.fakes.application.use_cases.fake_source_lister import FakeSourceLister
-from tests.fakes.application.use_cases.fake_source_name_describer import FakeSourceNameDescriber
+from tests.fakes.application.services.fake_summarize_crawl_use_case import FakeSummarizeCrawlUseCase
 
 _HASH_A = "a" * 32
 _SQL = "SELECT native_id FROM files"
@@ -68,7 +74,7 @@ episodes:
     )
 
 
-def _build(console_query_runner: FakeConsoleQueryRunner) -> Starlette:
+def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
     import p2pwatch.adapters.driving.webui
 
     templates_directory = Path(p2pwatch.adapters.driving.webui.__file__).parent / "templates"
@@ -78,15 +84,15 @@ def _build(console_query_runner: FakeConsoleQueryRunner) -> Starlette:
         target_segments=_targets(),
         templates_directory=templates_directory,
         static_directory=static_directory,
-        shutdown_requester=FakeShutdownRequester(),  # the console routes never restart
+        request_shutdown_use_case=FakeRequestShutdownUseCase(),  # the console routes never restart
         reads=WebuiReads(
-            crawl_summarizer=FakeCrawlSummarizer(
+            summarize_crawl_use_case=FakeSummarizeCrawlUseCase(
                 CrawlSummary(client_summaries=(), node_state=node_state, target_coverages=())
             ),
-            node_describer=FakeNodeDescriber(
+            describe_node_use_case=FakeDescribeNodeUseCase(
                 NodeDescription(node_state=node_state, open_alerts=())
             ),
-            file_lister=FakeFileLister(
+            list_files_use_case=FakeListFilesUseCase(
                 FileListing(
                     catalog_entries=(),
                     has_next_page=False,
@@ -95,22 +101,24 @@ def _build(console_query_runner: FakeConsoleQueryRunner) -> Starlette:
                     file_count_by_tier={},
                 )
             ),
-            file_describer=FakeFileDescriber(None),
-            source_lister=FakeSourceLister(
+            describe_file_use_case=FakeDescribeFileUseCase(None),
+            list_sources_use_case=FakeListSourcesUseCase(
                 SourceListing(known_sources=(), has_next_page=False, source_count=0)
             ),
-            source_describer=FakeSourceDescriber(None),
-            source_name_describer=FakeSourceNameDescriber(None),
+            describe_source_use_case=FakeDescribeSourceUseCase(None),
+            describe_source_name_use_case=FakeDescribeSourceNameUseCase(None),
         ),
-        console_query_runner=console_query_runner,
-        node_metric_lister=FakeNodeMetricLister(NodeMetricListing(samples_by_node_metric={})),
-        health_describer=DescribeHealth(InMemoryOpenAlertStore()),
+        run_console_query_use_case=run_console_query_use_case,
+        list_node_metrics_use_case=FakeListNodeMetricsUseCase(
+            NodeMetricListing(samples_by_node_metric={})
+        ),
+        describe_health_use_case=DescribeHealthService(InMemoryOpenAlertStore()),
         amule_url="http://localhost:4711",
     )
 
 
 async def _get(path: str) -> Response:
-    app = _build(FakeConsoleQueryRunner(_CONSOLE_QUERY_RUN))
+    app = _build(FakeRunConsoleQueryUseCase(_CONSOLE_QUERY_RUN))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.get(path)
 
@@ -118,13 +126,13 @@ async def _get(path: str) -> Response:
 async def _post(
     path: str, *, form: dict[str, str], console_query_run: ConsoleQueryRun = _CONSOLE_QUERY_RUN
 ) -> tuple[Response, list[RunConsoleQueryCall]]:
-    """The response to ``form`` posted to ``path``, the runner answering ``console_query_run``,
-    and the runner's calls."""
-    console_query_runner = FakeConsoleQueryRunner(console_query_run)
-    app = _build(console_query_runner)
+    """The response to ``form`` posted to ``path``, the use case answering ``console_query_run``,
+    and its calls."""
+    run_console_query_use_case = FakeRunConsoleQueryUseCase(console_query_run)
+    app = _build(run_console_query_use_case)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(path, data=form)
-    return response, console_query_runner.calls
+    return response, run_console_query_use_case.calls
 
 
 # ---------------------------------------------------------------------------

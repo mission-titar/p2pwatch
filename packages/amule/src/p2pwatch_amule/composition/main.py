@@ -28,8 +28,8 @@ from p2pwatch_amule.adapters.driving.cli.argparse_command_line import (
     HealthArguments,
     PortSyncArguments,
 )
-from p2pwatch_amule.application.use_cases.boot_container import BootContainer
-from p2pwatch_amule.application.use_cases.check_api_health import CheckApiHealth
+from p2pwatch_amule.application.services.boot_container_service import BootContainerService
+from p2pwatch_amule.application.services.check_api_health_service import CheckApiHealthService
 from p2pwatch_amule.composition.port_sync_composition import PortSyncComposition
 from p2pwatch_amule.domain.conf import INCOMING_DIRECTORY, TEMP_DIRECTORY
 
@@ -53,7 +53,7 @@ def main(
             amule_conf_store = PosixAmuleConfStore(
                 amule_conf_path=_AMULE_CONF_PATH, change_owner=os.chown
             )
-            container_booter = BootContainer(
+            boot_container_service = BootContainerService(
                 account_provisioner=PosixAccountProvisioner(
                     home_directory=_HOME_DIRECTORY,
                     run_command=subprocess.run,
@@ -82,7 +82,7 @@ def main(
                     port_sync_service_directory=_PORT_SYNC_SERVICE_DIRECTORY
                 ),
             )
-            return command_line.boot(env, container_booter=container_booter)
+            return command_line.boot(env, boot_container_use_case=boot_container_service)
         case PortSyncArguments():
             port_sync = PortSyncComposition(
                 env=env,
@@ -97,7 +97,7 @@ def main(
             return exit_status.code
         case HealthArguments():
             return command_line.health(
-                CheckApiHealth(
+                CheckApiHealthService(
                     api_health_client=AmuleApiHealthClient(
                         api_url=amule_api_url,
                         timeout_seconds=_AMULE_API_HEALTH_TIMEOUT_SECONDS,

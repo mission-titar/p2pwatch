@@ -1,7 +1,7 @@
 # Imports point inward, adapters never import each other (2026-10-18-hexagonal-architecture.md).
 # A deprecated edge is a temporary exception; the comment above names why and the lot removing it.
 # tach check never sees an import across distributions: check-external holds them to each pyproject.
-# No sibling layers in tach: use_cases' visibility keeps the steps from importing a use case.
+# No sibling layers in tach: services' visibility keeps the steps from importing a service.
 source_roots = [
   "packages/amule/src",
   "packages/amule_bump/src",
@@ -17,7 +17,7 @@ forbid_circular_dependencies = true
 ignore_type_checking_imports = false
 layers_explicit_depends_on = true
 root_module = "forbid"
-layers = ["composition", "adapters", "lifecycle", "steps", "use_cases", "ports", "domain"]
+layers = ["composition", "adapters", "lifecycle", "steps", "services", "ports", "domain"]
 
 [[modules]]
 path = "amule_bump.__main__"
@@ -55,11 +55,11 @@ depends_on = ["amule_bump.application.ports.driven.bump_announcer"]
 [[modules]]
 path = "amule_bump.adapters.driving.cli"
 layer = "adapters"
-depends_on = ["amule_bump.domain", "amule_bump.application.ports.driving.amule_bumper"]
+depends_on = ["amule_bump.domain", "amule_bump.application.ports.driving.bump_amule_use_case"]
 
 [[modules]]
-path = "amule_bump.application.use_cases"
-layer = "use_cases"
+path = "amule_bump.application.services"
+layer = "services"
 visibility = ["*.composition"]
 depends_on = [
   "amule_bump.application.ports.driven.dockerfile_reader",
@@ -67,7 +67,7 @@ depends_on = [
   "amule_bump.application.ports.driven.pull_request_drafter",
   "amule_bump.application.ports.driven.upstream_client",
   "amule_bump.application.ports.driven.bump_announcer",
-  "amule_bump.application.ports.driving.amule_bumper",
+  "amule_bump.application.ports.driving.bump_amule_use_case",
   "amule_bump.domain",
 ]
 
@@ -81,7 +81,7 @@ depends_on = [
   "amule_bump.adapters.driven.github_actions_bump_announcer",
   "amule_bump.adapters.driven.terminal_bump_announcer",
   "amule_bump.adapters.driving.cli",
-  "amule_bump.application.use_cases",
+  "amule_bump.application.services",
   "amule_bump.domain",
 ]
 
@@ -116,7 +116,7 @@ layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "amule_bump.application.ports.driving.amule_bumper"
+path = "amule_bump.application.ports.driving.bump_amule_use_case"
 layer = "ports"
 depends_on = ["amule_bump.domain"]
 
@@ -138,16 +138,16 @@ depends_on = ["coverage_checks.domain", "coverage_checks.application.ports.drive
 [[modules]]
 path = "coverage_checks.adapters.driving.cli"
 layer = "adapters"
-depends_on = ["coverage_checks.domain", "coverage_checks.application.ports.driving.unit_coverage_checker"]
+depends_on = ["coverage_checks.domain", "coverage_checks.application.ports.driving.check_unit_coverage_use_case"]
 
 [[modules]]
-path = "coverage_checks.application.use_cases"
-layer = "use_cases"
+path = "coverage_checks.application.services"
+layer = "services"
 visibility = ["*.composition"]
 depends_on = [
   "coverage_checks.application.ports.driven.package_tree_reader",
   "coverage_checks.application.ports.driven.test_coverage_reader",
-  "coverage_checks.application.ports.driving.unit_coverage_checker",
+  "coverage_checks.application.ports.driving.check_unit_coverage_use_case",
   "coverage_checks.domain",
 ]
 
@@ -158,7 +158,7 @@ depends_on = [
   "coverage_checks.adapters.driven.coverage_py_test_coverage_reader",
   "coverage_checks.adapters.driven.filesystem_package_tree_reader",
   "coverage_checks.adapters.driving.cli",
-  "coverage_checks.application.use_cases",
+  "coverage_checks.application.services",
 ]
 
 [[modules]]
@@ -177,7 +177,7 @@ layer = "ports"
 depends_on = ["coverage_checks.domain"]
 
 [[modules]]
-path = "coverage_checks.application.ports.driving.unit_coverage_checker"
+path = "coverage_checks.application.ports.driving.check_unit_coverage_use_case"
 layer = "ports"
 depends_on = ["coverage_checks.domain"]
 
@@ -360,32 +360,32 @@ path = "p2pwatch.adapters.driving.cli"
 layer = "adapters"
 depends_on = [
   "p2pwatch.domain",
-  "p2pwatch.application.ports.driving.catalog_merger",
-  "p2pwatch.application.ports.driving.config_validator",
-  "p2pwatch.application.ports.driving.health_checker",
+  "p2pwatch.application.ports.driving.merge_catalogs_use_case",
+  "p2pwatch.application.ports.driving.validate_config_use_case",
+  "p2pwatch.application.ports.driving.check_health_use_case",
 ]
 
 [[modules]]
 path = "p2pwatch.adapters.driving.process"
 layer = "adapters"
-depends_on = ["p2pwatch.application.ports.driving.shutdown_requester"]
+depends_on = ["p2pwatch.application.ports.driving.request_shutdown_use_case"]
 
 [[modules]]
 path = "p2pwatch.adapters.driving.webui"
 layer = "adapters"
 depends_on = [
   "p2pwatch.domain",
-  "p2pwatch.application.ports.driving.console_query_runner",
-  "p2pwatch.application.ports.driving.crawl_summarizer",
-  "p2pwatch.application.ports.driving.file_describer",
-  "p2pwatch.application.ports.driving.file_lister",
-  "p2pwatch.application.ports.driving.health_describer",
-  "p2pwatch.application.ports.driving.node_describer",
-  "p2pwatch.application.ports.driving.node_metric_lister",
-  "p2pwatch.application.ports.driving.shutdown_requester",
-  "p2pwatch.application.ports.driving.source_describer",
-  "p2pwatch.application.ports.driving.source_lister",
-  "p2pwatch.application.ports.driving.source_name_describer",
+  "p2pwatch.application.ports.driving.run_console_query_use_case",
+  "p2pwatch.application.ports.driving.summarize_crawl_use_case",
+  "p2pwatch.application.ports.driving.describe_file_use_case",
+  "p2pwatch.application.ports.driving.list_files_use_case",
+  "p2pwatch.application.ports.driving.describe_health_use_case",
+  "p2pwatch.application.ports.driving.describe_node_use_case",
+  "p2pwatch.application.ports.driving.list_node_metrics_use_case",
+  "p2pwatch.application.ports.driving.request_shutdown_use_case",
+  "p2pwatch.application.ports.driving.describe_source_use_case",
+  "p2pwatch.application.ports.driving.list_sources_use_case",
+  "p2pwatch.application.ports.driving.describe_source_name_use_case",
 ]
 
 [[modules]]
@@ -436,8 +436,8 @@ depends_on = [
 ]
 
 [[modules]]
-path = "p2pwatch.application.use_cases"
-layer = "use_cases"
+path = "p2pwatch.application.services"
+layer = "services"
 visibility = ["*.composition"]
 depends_on = [
   "p2pwatch.application.ports.driven.catalog_copier",
@@ -457,20 +457,20 @@ depends_on = [
   "p2pwatch.application.ports.driven.source_reader",
   "p2pwatch.application.ports.driven.sql_executor",
   "p2pwatch.application.ports.driven.wall_clock",
-  "p2pwatch.application.ports.driving.catalog_merger",
-  "p2pwatch.application.ports.driving.config_validator",
-  "p2pwatch.application.ports.driving.console_query_runner",
-  "p2pwatch.application.ports.driving.crawl_summarizer",
-  "p2pwatch.application.ports.driving.file_describer",
-  "p2pwatch.application.ports.driving.file_lister",
-  "p2pwatch.application.ports.driving.health_checker",
-  "p2pwatch.application.ports.driving.health_describer",
-  "p2pwatch.application.ports.driving.node_describer",
-  "p2pwatch.application.ports.driving.node_metric_lister",
-  "p2pwatch.application.ports.driving.shutdown_requester",
-  "p2pwatch.application.ports.driving.source_describer",
-  "p2pwatch.application.ports.driving.source_lister",
-  "p2pwatch.application.ports.driving.source_name_describer",
+  "p2pwatch.application.ports.driving.merge_catalogs_use_case",
+  "p2pwatch.application.ports.driving.validate_config_use_case",
+  "p2pwatch.application.ports.driving.run_console_query_use_case",
+  "p2pwatch.application.ports.driving.summarize_crawl_use_case",
+  "p2pwatch.application.ports.driving.describe_file_use_case",
+  "p2pwatch.application.ports.driving.list_files_use_case",
+  "p2pwatch.application.ports.driving.check_health_use_case",
+  "p2pwatch.application.ports.driving.describe_health_use_case",
+  "p2pwatch.application.ports.driving.describe_node_use_case",
+  "p2pwatch.application.ports.driving.list_node_metrics_use_case",
+  "p2pwatch.application.ports.driving.request_shutdown_use_case",
+  "p2pwatch.application.ports.driving.describe_source_use_case",
+  "p2pwatch.application.ports.driving.list_sources_use_case",
+  "p2pwatch.application.ports.driving.describe_source_name_use_case",
   "p2pwatch.domain",
 ]
 
@@ -518,7 +518,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.waker",
   "p2pwatch.application.ports.driven.wall_clock",
   "p2pwatch.application.steps",
-  "p2pwatch.application.use_cases",
+  "p2pwatch.application.services",
   "p2pwatch.domain",
 ]
 
@@ -768,72 +768,72 @@ layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.catalog_merger"
+path = "p2pwatch.application.ports.driving.merge_catalogs_use_case"
 layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.config_validator"
+path = "p2pwatch.application.ports.driving.validate_config_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.console_query_runner"
+path = "p2pwatch.application.ports.driving.run_console_query_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.crawl_summarizer"
+path = "p2pwatch.application.ports.driving.summarize_crawl_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.file_describer"
+path = "p2pwatch.application.ports.driving.describe_file_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.file_lister"
+path = "p2pwatch.application.ports.driving.list_files_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.health_checker"
+path = "p2pwatch.application.ports.driving.check_health_use_case"
 layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.health_describer"
+path = "p2pwatch.application.ports.driving.describe_health_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.node_describer"
+path = "p2pwatch.application.ports.driving.describe_node_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.node_metric_lister"
+path = "p2pwatch.application.ports.driving.list_node_metrics_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.shutdown_requester"
+path = "p2pwatch.application.ports.driving.request_shutdown_use_case"
 layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.source_describer"
+path = "p2pwatch.application.ports.driving.describe_source_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.source_lister"
+path = "p2pwatch.application.ports.driving.list_sources_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driving.source_name_describer"
+path = "p2pwatch.application.ports.driving.describe_source_name_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
@@ -917,8 +917,8 @@ path = "p2pwatch_amule.adapters.driving.cli"
 layer = "adapters"
 depends_on = [
   "p2pwatch_amule.domain",
-  "p2pwatch_amule.application.ports.driving.api_health_checker",
-  "p2pwatch_amule.application.ports.driving.container_booter",
+  "p2pwatch_amule.application.ports.driving.check_api_health_use_case",
+  "p2pwatch_amule.application.ports.driving.boot_container_use_case",
 ]
 
 [[modules]]
@@ -933,8 +933,8 @@ depends_on = [
 ]
 
 [[modules]]
-path = "p2pwatch_amule.application.use_cases"
-layer = "use_cases"
+path = "p2pwatch_amule.application.services"
+layer = "services"
 visibility = ["*.composition"]
 depends_on = [
   "p2pwatch_amule.application.ports.driven.account_provisioner",
@@ -944,8 +944,8 @@ depends_on = [
   "p2pwatch_amule.application.ports.driven.amuled_directory_preparer",
   "p2pwatch_amule.application.ports.driven.api_health_client",
   "p2pwatch_amule.application.ports.driven.service_supervisor",
-  "p2pwatch_amule.application.ports.driving.api_health_checker",
-  "p2pwatch_amule.application.ports.driving.container_booter",
+  "p2pwatch_amule.application.ports.driving.check_api_health_use_case",
+  "p2pwatch_amule.application.ports.driving.boot_container_use_case",
   "p2pwatch_amule.domain",
 ]
 
@@ -966,7 +966,7 @@ depends_on = [
   "p2pwatch_amule.adapters.driving.cli",
   "p2pwatch_amule.application.port_sync_lifecycle",
   "p2pwatch_amule.application.ports.driven.monotonic_clock",
-  "p2pwatch_amule.application.use_cases",
+  "p2pwatch_amule.application.services",
   "p2pwatch_amule.domain",
 ]
 
@@ -1031,12 +1031,12 @@ layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "p2pwatch_amule.application.ports.driving.api_health_checker"
+path = "p2pwatch_amule.application.ports.driving.check_api_health_use_case"
 layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "p2pwatch_amule.application.ports.driving.container_booter"
+path = "p2pwatch_amule.application.ports.driving.boot_container_use_case"
 layer = "ports"
 depends_on = ["p2pwatch_amule.domain"]
 
@@ -1060,18 +1060,18 @@ path = "template_checks.adapters.driving.cli"
 layer = "adapters"
 depends_on = [
   "template_checks.domain",
-  "template_checks.application.ports.driving.logic_free_checker",
-  "template_checks.application.ports.driving.template_attribute_lister",
+  "template_checks.application.ports.driving.check_logic_free_use_case",
+  "template_checks.application.ports.driving.list_template_attributes_use_case",
 ]
 
 [[modules]]
-path = "template_checks.application.use_cases"
-layer = "use_cases"
+path = "template_checks.application.services"
+layer = "services"
 visibility = ["*.composition"]
 depends_on = [
   "template_checks.application.ports.driven.template_reader",
-  "template_checks.application.ports.driving.logic_free_checker",
-  "template_checks.application.ports.driving.template_attribute_lister",
+  "template_checks.application.ports.driving.check_logic_free_use_case",
+  "template_checks.application.ports.driving.list_template_attributes_use_case",
   "template_checks.domain",
 ]
 
@@ -1081,7 +1081,7 @@ layer = "composition"
 depends_on = [
   "template_checks.adapters.driven.filesystem_template_reader",
   "template_checks.adapters.driving.cli",
-  "template_checks.application.use_cases",
+  "template_checks.application.services",
 ]
 
 [[modules]]
@@ -1095,12 +1095,12 @@ layer = "ports"
 depends_on = []
 
 [[modules]]
-path = "template_checks.application.ports.driving.logic_free_checker"
+path = "template_checks.application.ports.driving.check_logic_free_use_case"
 layer = "ports"
 depends_on = ["template_checks.domain"]
 
 [[modules]]
-path = "template_checks.application.ports.driving.template_attribute_lister"
+path = "template_checks.application.ports.driving.list_template_attributes_use_case"
 layer = "ports"
 depends_on = []
 
@@ -1139,14 +1139,14 @@ path = "vex_checks.adapters.driving.cli"
 layer = "adapters"
 depends_on = [
   "vex_checks.domain",
-  "vex_checks.application.ports.driving.applied_claims_checker",
-  "vex_checks.application.ports.driving.claim_coverage_checker",
-  "vex_checks.application.ports.driving.image_claims_checker",
+  "vex_checks.application.ports.driving.check_applied_claims_use_case",
+  "vex_checks.application.ports.driving.check_claim_coverage_use_case",
+  "vex_checks.application.ports.driving.check_image_claims_use_case",
 ]
 
 [[modules]]
-path = "vex_checks.application.use_cases"
-layer = "use_cases"
+path = "vex_checks.application.services"
+layer = "services"
 visibility = ["*.composition"]
 depends_on = [
   "vex_checks.application.ports.driven.code_scanning_reporter",
@@ -1154,9 +1154,9 @@ depends_on = [
   "vex_checks.application.ports.driven.code_rule_reader",
   "vex_checks.application.ports.driven.vex_reader",
   "vex_checks.application.ports.driven.vulnerability_scanner",
-  "vex_checks.application.ports.driving.applied_claims_checker",
-  "vex_checks.application.ports.driving.claim_coverage_checker",
-  "vex_checks.application.ports.driving.image_claims_checker",
+  "vex_checks.application.ports.driving.check_applied_claims_use_case",
+  "vex_checks.application.ports.driving.check_claim_coverage_use_case",
+  "vex_checks.application.ports.driving.check_image_claims_use_case",
   "vex_checks.domain",
 ]
 
@@ -1170,7 +1170,7 @@ depends_on = [
   "vex_checks.adapters.driven.open_vex_reader",
   "vex_checks.adapters.driven.syft_sbom_reader",
   "vex_checks.adapters.driving.cli",
-  "vex_checks.application.use_cases",
+  "vex_checks.application.services",
   "vex_checks.domain",
 ]
 
@@ -1205,16 +1205,16 @@ layer = "ports"
 depends_on = ["vex_checks.domain"]
 
 [[modules]]
-path = "vex_checks.application.ports.driving.claim_coverage_checker"
+path = "vex_checks.application.ports.driving.check_claim_coverage_use_case"
 layer = "ports"
 depends_on = ["vex_checks.domain"]
 
 [[modules]]
-path = "vex_checks.application.ports.driving.image_claims_checker"
+path = "vex_checks.application.ports.driving.check_image_claims_use_case"
 layer = "ports"
 depends_on = ["vex_checks.domain"]
 
 [[modules]]
-path = "vex_checks.application.ports.driving.applied_claims_checker"
+path = "vex_checks.application.ports.driving.check_applied_claims_use_case"
 layer = "ports"
 depends_on = ["vex_checks.domain"]

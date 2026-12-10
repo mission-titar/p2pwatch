@@ -12,7 +12,9 @@ from dataclasses import dataclass
 import pytest
 
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
-from tests.fakes.application.use_cases.fake_shutdown_requester import FakeShutdownRequester
+from tests.fakes.application.services.fake_request_shutdown_use_case import (
+    FakeRequestShutdownUseCase,
+)
 
 _TEN_THOUSAND_STEPS = (
     "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r WHERE x < 10000)"
@@ -34,25 +36,25 @@ async def _let_the_loop_run() -> None:
 async def test_a_first_signal_requests_the_shutdown_and_says_how_to_force(
     *, signal_number: signal.Signals, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    shutdown_requester = FakeShutdownRequester()
+    request_shutdown_use_case = FakeRequestShutdownUseCase()
 
-    async with PosixProcess(shutdown_requester):
+    async with PosixProcess(request_shutdown_use_case):
         signal.raise_signal(signal_number)
-        await asyncio.wait_for(shutdown_requester.requested.wait(), 1.0)
+        await asyncio.wait_for(request_shutdown_use_case.requested.wait(), 1.0)
 
     assert capfd.readouterr().err == f"{_REQUESTED}\n"
 
 
 @pytest.mark.asyncio
 async def test_a_signal_is_handled_at_once_while_the_main_thread_holds_the_loop() -> None:
-    shutdown_requester = FakeShutdownRequester()
+    request_shutdown_use_case = FakeRequestShutdownUseCase()
 
-    async with PosixProcess(shutdown_requester) as process:
+    async with PosixProcess(request_shutdown_use_case) as process:
         await _let_the_loop_run()  # past the loop's first turn
         assert not process.is_signalled()
         signal.raise_signal(signal.SIGTERM)
         # Read before any await, the main thread still holding the loop.
-        requested_at_once = (process.is_signalled(), list(shutdown_requester.calls))
+        requested_at_once = (process.is_signalled(), list(request_shutdown_use_case.calls))
 
     assert requested_at_once == (True, ["request_shutdown"])
 
@@ -74,21 +76,21 @@ def _stderr_without_reader() -> Iterator[None]:
 
 @pytest.mark.asyncio
 async def test_a_signal_raises_nothing_once_stderr_has_no_reader() -> None:
-    shutdown_requester = FakeShutdownRequester()
+    request_shutdown_use_case = FakeRequestShutdownUseCase()
     raised: list[OSError] = []
 
     with _stderr_without_reader():
-        async with PosixProcess(shutdown_requester):
+        async with PosixProcess(request_shutdown_use_case):
             try:
                 signal.raise_signal(signal.SIGTERM)
             except OSError as error:
                 raised.append(error)
 
-    assert (raised, shutdown_requester.calls) == ([], ["request_shutdown"])
+    assert (raised, request_shutdown_use_case.calls) == ([], ["request_shutdown"])
 
 
 async def _signal_twice(steps: list[str]) -> None:
-    async with PosixProcess(FakeShutdownRequester()):
+    async with PosixProcess(FakeRequestShutdownUseCase()):
         await _let_the_loop_run()
         signal.raise_signal(signal.SIGTERM)
         signal.raise_signal(signal.SIGINT)
@@ -130,7 +132,7 @@ class _SignalTwiceTheSecondInsideAStatement:
     count: int | None = None
 
     async def __call__(self) -> None:
-        async with PosixProcess(FakeShutdownRequester()):
+        async with PosixProcess(FakeRequestShutdownUseCase()):
             signal.raise_signal(signal.SIGTERM)
             with closing(sqlite3.connect(":memory:")) as connection:
                 # sqlite3 would swallow an exit raised there as the statement's interruption.
@@ -154,7 +156,7 @@ def test_a_second_signal_inside_a_progress_handler_raises_nothing_there_then_for
 
 @pytest.mark.asyncio
 async def test_on_exit_the_signals_get_their_default_handlers_back() -> None:
-    async with PosixProcess(FakeShutdownRequester()):
+    async with PosixProcess(FakeRequestShutdownUseCase()):
         assert signal.getsignal(signal.SIGINT) is not signal.default_int_handler
         assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL
 

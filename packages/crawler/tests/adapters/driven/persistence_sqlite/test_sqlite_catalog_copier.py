@@ -433,7 +433,7 @@ def test_guard_checks_every_source_not_just_the_first(tmp_path: Path) -> None:
 
 
 def test_an_output_the_catalog_opening_refuses_raises_a_merge_error(tmp_path: Path) -> None:
-    # The use case maps only CatalogCopyError: a refused database would be a bare traceback.
+    # The service maps only CatalogCopyError: a refused database would be a bare traceback.
     src = make_catalog(tmp_path / "a.db", content=_full_catalog("a", node_id="node-a"))
     destination = make_catalog(tmp_path / "out.db", content={})
     stamp_user_version(destination, version=_CURRENT_SCHEMA_VERSION + 1)

@@ -7,8 +7,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from p2pwatch_amule.application.ports.driving.api_health_checker import ApiHealthChecker
-from p2pwatch_amule.application.ports.driving.container_booter import ContainerBooter
+from p2pwatch_amule.application.ports.driving.boot_container_use_case import BootContainerUseCase
+from p2pwatch_amule.application.ports.driving.check_api_health_use_case import CheckApiHealthUseCase
 from p2pwatch_amule.domain.settings import parse_boot_settings
 from p2pwatch_amule.domain.settings_error import SettingsError
 
@@ -66,7 +66,7 @@ class ArgparseCommandLine:
             return PortSyncArguments()
         return HealthArguments()
 
-    def boot(self, env: Mapping[str, str], *, container_booter: ContainerBooter) -> int:
+    def boot(self, env: Mapping[str, str], *, boot_container_use_case: BootContainerUseCase) -> int:
         """Boots the container on the settings ``env`` gives; a refused variable prints its line,
         exit 1, before any change."""
         _configure_logging(self._root_logger)
@@ -75,7 +75,7 @@ class ArgparseCommandLine:
         except SettingsError as error:
             print(error, file=sys.stderr)
             return 1
-        container_booter.boot_container(boot_settings)
+        boot_container_use_case.boot_container(boot_settings)
         return 0
 
     @contextmanager
@@ -90,10 +90,10 @@ class ArgparseCommandLine:
             print(error, file=sys.stderr)
             exit_status.code = 1
 
-    def health(self, api_health_checker: ApiHealthChecker) -> int:
+    def health(self, check_api_health_use_case: CheckApiHealthUseCase) -> int:
         """Exit 0 when amuleapi answers, linked to amuled, else 1."""
         _configure_logging(self._root_logger)
-        return 0 if api_health_checker.check_api_health() else 1
+        return 0 if check_api_health_use_case.check_api_health() else 1
 
 
 def _configure_logging(root_logger: logging.Logger) -> None:

@@ -90,8 +90,8 @@ def local_connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 def _request_the_shutdown(composer: ProcessComposer) -> None:
-    """As a signal's handler or the webui's thread does, reading the requester first."""
-    composer.shutdown_requester.request_shutdown()
+    """As a signal's handler or the webui's thread does, reading the service first."""
+    composer.request_shutdown_service.request_shutdown()
 
 
 @pytest.mark.asyncio

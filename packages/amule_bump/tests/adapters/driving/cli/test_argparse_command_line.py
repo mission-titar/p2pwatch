@@ -10,7 +10,7 @@ from amule_bump.adapters.driving.cli.argparse_command_line import (
     ArgparseCommandLine,
     BumpArguments,
 )
-from amule_bump.application.ports.driving.amule_bumper import (
+from amule_bump.application.ports.driving.bump_amule_use_case import (
     AmuleBump,
     PinAheadOfLatest,
     PinIsLatest,
@@ -18,7 +18,7 @@ from amule_bump.application.ports.driving.amule_bumper import (
 from amule_bump.domain.bump_error import BumpError
 from amule_bump.domain.dockerfile import DOCKERFILE_PATH, Pin
 from amule_bump.domain.pull_request_body import PULL_REQUEST_BODY_FILENAME
-from tests.fakes.application.use_cases.fake_amule_bumper import FakeAmuleBumper
+from tests.fakes.application.services.fake_bump_amule_use_case import FakeBumpAmuleUseCase
 
 CWD = PurePath("/repo")
 TEMPORARY_DIRECTORY = PurePath("/scratch")
@@ -50,22 +50,28 @@ def test_bump_without_options_takes_the_domains_files_under_cwd_and_temp() -> No
 
 
 def test_bump_hands_the_bumper_its_arguments() -> None:
-    amule_bumper = FakeAmuleBumper(PinIsLatest(version="3.1.0"))
+    bump_amule_use_case = FakeBumpAmuleUseCase(PinIsLatest(version="3.1.0"))
 
-    assert command_line().bump(bump_arguments(dry_run=True), amule_bumper=amule_bumper) == 0
+    assert (
+        command_line().bump(bump_arguments(dry_run=True), bump_amule_use_case=bump_amule_use_case)
+        == 0
+    )
 
-    assert amule_bumper.calls == [(CWD / "Dockerfile", PurePath("/abs/body.md"), True)]
+    assert bump_amule_use_case.calls == [(CWD / "Dockerfile", PurePath("/abs/body.md"), True)]
 
 
 def test_the_pin_is_latest_is_nothing_to_do(capsys: pytest.CaptureFixture[str]) -> None:
-    amule_bumper = FakeAmuleBumper(PinIsLatest(version="3.1.0"))
-    assert command_line().bump(bump_arguments(), amule_bumper=amule_bumper) == 0
+    bump_amule_use_case = FakeBumpAmuleUseCase(PinIsLatest(version="3.1.0"))
+    assert command_line().bump(bump_arguments(), bump_amule_use_case=bump_amule_use_case) == 0
     assert capsys.readouterr().out == "aMule 3.1.0 is the latest release: nothing to do\n"
 
 
 def test_the_pin_ahead_of_latest_is_nothing_to_do(capsys: pytest.CaptureFixture[str]) -> None:
     pin_ahead = PinAheadOfLatest(pinned_version="3.0.1", latest_version="3.0.0")
-    assert command_line().bump(bump_arguments(), amule_bumper=FakeAmuleBumper(pin_ahead)) == 0
+    assert (
+        command_line().bump(bump_arguments(), bump_amule_use_case=FakeBumpAmuleUseCase(pin_ahead))
+        == 0
+    )
     assert capsys.readouterr().out == (
         "latest upstream release 3.0.0 is older than the pinned 3.0.1: nothing to do\n"
     )
@@ -73,8 +79,11 @@ def test_the_pin_ahead_of_latest_is_nothing_to_do(capsys: pytest.CaptureFixture[
 
 def test_a_dry_run_prints_the_new_pin_and_the_body(capsys: pytest.CaptureFixture[str]) -> None:
     amule_bump = AmuleBump(new_pin=NEW_PIN, body="Bumps aMule\n")
-    amule_bumper = FakeAmuleBumper(amule_bump)
-    assert command_line().bump(bump_arguments(dry_run=True), amule_bumper=amule_bumper) == 0
+    bump_amule_use_case = FakeBumpAmuleUseCase(amule_bump)
+    assert (
+        command_line().bump(bump_arguments(dry_run=True), bump_amule_use_case=bump_amule_use_case)
+        == 0
+    )
     assert capsys.readouterr().out == (
         "ARG AMULE_VERSION=3.1.0\n"
         f"ARG AMULE_COMMIT={NEW_PIN.commit}\n"
@@ -85,19 +94,28 @@ def test_a_dry_run_prints_the_new_pin_and_the_body(capsys: pytest.CaptureFixture
 
 def test_a_bump_prints_nothing_of_what_it_wrote(capsys: pytest.CaptureFixture[str]) -> None:
     amule_bump = AmuleBump(new_pin=NEW_PIN, body="Bumps aMule\n")
-    assert command_line().bump(bump_arguments(), amule_bumper=FakeAmuleBumper(amule_bump)) == 0
+    assert (
+        command_line().bump(bump_arguments(), bump_amule_use_case=FakeBumpAmuleUseCase(amule_bump))
+        == 0
+    )
     assert capsys.readouterr().out == ""
 
 
 def test_a_bump_error_is_printed_and_fails(capsys: pytest.CaptureFixture[str]) -> None:
     bump_error = BumpError("expected one 'ARG AMULE_VERSION=' line, found 0")
-    assert command_line().bump(bump_arguments(), amule_bumper=FakeAmuleBumper(bump_error)) == 1
+    assert (
+        command_line().bump(bump_arguments(), bump_amule_use_case=FakeBumpAmuleUseCase(bump_error))
+        == 1
+    )
     assert capsys.readouterr().err == "error: expected one 'ARG AMULE_VERSION=' line, found 0\n"
 
 
 def test_an_http_failure_is_printed_and_fails(capsys: pytest.CaptureFixture[str]) -> None:
     http_error = HTTPError("releases/latest", 503, "Service Unavailable", Message(), None)
-    assert command_line().bump(bump_arguments(), amule_bumper=FakeAmuleBumper(http_error)) == 1
+    assert (
+        command_line().bump(bump_arguments(), bump_amule_use_case=FakeBumpAmuleUseCase(http_error))
+        == 1
+    )
     assert capsys.readouterr().err == "error: HTTP Error 503: Service Unavailable\n"
 
 

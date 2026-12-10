@@ -11,8 +11,10 @@ from template_checks.adapters.driving.cli.argparse_command_line import (
     LogicFreeArguments,
     TemplateAttributesArguments,
 )
-from template_checks.application.use_cases.check_logic_free import CheckLogicFree
-from template_checks.application.use_cases.list_template_attributes import ListTemplateAttributes
+from template_checks.application.services.check_logic_free_service import CheckLogicFreeService
+from template_checks.application.services.list_template_attributes_service import (
+    ListTemplateAttributesService,
+)
 
 
 def main(argv: Sequence[str], *, cwd: PurePath) -> int:
@@ -23,12 +25,14 @@ def main(argv: Sequence[str], *, cwd: PurePath) -> int:
         case LogicFreeArguments():
             return command_line.logic_free(
                 arguments,
-                logic_free_checker=CheckLogicFree(template_reader=FilesystemTemplateReader()),
+                check_logic_free_use_case=CheckLogicFreeService(
+                    template_reader=FilesystemTemplateReader()
+                ),
             )
         case TemplateAttributesArguments():
             return command_line.template_attributes(
                 arguments,
-                template_attribute_lister=ListTemplateAttributes(
+                list_template_attributes_use_case=ListTemplateAttributesService(
                     template_reader=FilesystemTemplateReader()
                 ),
             )

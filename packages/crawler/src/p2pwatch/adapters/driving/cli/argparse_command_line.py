@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Protocol
 
-from p2pwatch.application.ports.driving.catalog_merger import (
-    CatalogMerger,
+from p2pwatch.application.ports.driving.check_health_use_case import CheckHealthUseCase
+from p2pwatch.application.ports.driving.merge_catalogs_use_case import (
     ListedSourceCatalog,
+    MergeCatalogsUseCase,
     NewCatalog,
 )
-from p2pwatch.application.ports.driving.config_validator import ConfigValidator
-from p2pwatch.application.ports.driving.health_checker import HealthChecker
+from p2pwatch.application.ports.driving.validate_config_use_case import ValidateConfigUseCase
 from p2pwatch.domain.config_defaults import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_MATCHER_PATH,
@@ -215,11 +215,11 @@ class ArgparseCommandLine:
             )
 
     def validate_config(
-        self, arguments: ValidateConfigArguments, *, config_validator: ConfigValidator
+        self, arguments: ValidateConfigArguments, *, validate_config_use_case: ValidateConfigUseCase
     ) -> int:
         """Prints the config's problems, one line each, or its validity; exit 1 on a problem."""
         _configure_logging(self._root_logger)
-        config_report = config_validator.validate_config(
+        config_report = validate_config_use_case.validate_config(
             config_path=arguments.config_path,
             targets_path=arguments.targets_path,
             matcher_path=arguments.matcher_path,
@@ -231,7 +231,9 @@ class ArgparseCommandLine:
         print("Config valid", flush=True)
         return 0
 
-    def merge(self, arguments: MergeArguments, *, catalog_merger: CatalogMerger) -> int:
+    def merge(
+        self, arguments: MergeArguments, *, merge_catalogs_use_case: MergeCatalogsUseCase
+    ) -> int:
         """Merges the catalogs into the destination; a refused merge prints its line, exit 2."""
         _configure_logging(self._root_logger)
         destination: NewCatalog | ListedSourceCatalog
@@ -243,7 +245,9 @@ class ArgparseCommandLine:
         else:
             destination = ListedSourceCatalog(path=arguments.destination)
         try:
-            catalog_merger.merge_catalogs(arguments.source_catalogs, destination=destination)
+            merge_catalogs_use_case.merge_catalogs(
+                arguments.source_catalogs, destination=destination
+            )
         except OutputIsSourceError as error:
             print(
                 f"Merge failed: output is one of the source catalogs: {error.output}"
@@ -264,7 +268,7 @@ class ArgparseCommandLine:
             return 2
         return 0
 
-    def health(self, health_checker: HealthChecker) -> int:
+    def health(self, check_health_use_case: CheckHealthUseCase) -> int:
         """Exit 0 when the node's webui answers healthy, else 1."""
         _configure_logging(self._root_logger)
-        return 0 if health_checker.check_health() else 1
+        return 0 if check_health_use_case.check_health() else 1
