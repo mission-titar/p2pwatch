@@ -787,7 +787,7 @@ flowchart LR
   log["logs"]
   store[("InMemoryNodeMetricStore")]
   prom["webui /metrics"]
-  outbox["NotificationOutbox"]
+  outbox[("AsyncioPendingNotificationStore")]
   sender["NotificationSender"]
   notif["Notifications<br/>apprise URL"]
 
@@ -795,8 +795,8 @@ flowchart LR
   disp --> log
   disp -->|NodeMetricWriter| store
   prom -->|"ListNodeMetricsService · NodeMetricReader"| store
-  disp -->|leave| outbox
-  outbox --> sender
+  disp -->|PendingNotificationWriter| outbox
+  sender -->|"PendingNotificationReader · PendingNotificationWriter"| outbox
   sender -->|best-effort| notif
 ```
 
@@ -807,13 +807,15 @@ l'**étape** `ObservabilityDispatcher` (`application/steps/observability_dispatc
 Les autres étapes reçoivent sa méthode `dispatch` comme un rappel, `EventDispatch` : leurs tests y
 branchent un espion qui garde chaque événement, les textes se vérifiant dans les tests de la
 politique, du rendu par apprise et du câblage.
-Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi
-(`NotificationOutbox`), une entrée par destination de son audience, sauf celle que son plan saute
-(`skipped_destination`, la destination dont l'alerte dit les refus, §10.2). Chaque destination a son
-job du notifieur (`NotificationSender`, `notification sending discord community` dans le journal),
-qui envoie la plus ancienne de celle-ci à chaque itération, dans `notification_timeout_seconds`,
-puis la retire ; un envoi annulé garde son entrée. Une destination qui ne répond plus ne retient
-que les siennes. Une notification à la communauté y est une valeur typée (`TierRise`, `SourceAlert`,
+Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi, le store
+en mémoire `AsyncioPendingNotificationStore`, par son `PendingNotificationWriter`, une entrée par
+destination de son audience, sauf celle que son plan saute (`skipped_destination`, la destination
+dont l'alerte dit les refus, §10.2). Chaque destination a son job du notifieur (`NotificationSender`,
+`notification sending discord community` dans le journal), qui envoie la plus ancienne de celle-ci
+à chaque itération, dans `notification_timeout_seconds`, puis la retire, par le
+`PendingNotificationReader` et le `PendingNotificationWriter` du même store ; un envoi annulé garde
+son entrée. Une destination qui ne répond plus ne retient que les siennes. Une notification à la
+communauté y est une valeur typée (`TierRise`, `SourceAlert`,
 `CompletedDownload`) : le domaine n'écrit que du texte brut, l'adaptateur `AppriseNotifier` en écrit
 le Markdown. Aux opérations, la notification relaie la ligne de log (`RelayedLogLine`). Celle d'une
 alerte a deux lignes : ce qui échoue, puis un texte fixe, ce que la panne coûte (`impact: ...`) ou
@@ -1029,7 +1031,7 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 | Matching | `domain/matching/` (moteur + politique `deploy/matcher.yml`) |
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
-| Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_outbox.py`, `application/steps/notification_sender.py`, `adapters/driven/observability/` |
+| Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_sender.py`, `adapters/driven/asyncio_pending_notification_store.py` (la boîte d'envoi), `adapters/driven/observability/` |
 | Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque destination de notification de `notification_destination.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/activity_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque activité surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits) ; le one-shot : `main` construit le service `application/services/boot_container_service.py`, que la ligne de commande appelle sur les variables qu'elle a lues ; le port-sync : `main` lance la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui lit ses variables puis assemble `application/port_sync_lifecycle.py`, dans le bloc où la ligne de commande change un refus en ligne et en code de sortie) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |

@@ -6,6 +6,9 @@ from typing import Protocol
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
+    AsyncioPendingNotificationStore,
+)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_scan_reader import (
     SqliteCatalogScanReader,
 )
@@ -18,7 +21,6 @@ from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRe
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.job import Job, SupervisedJob
-from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.application.steps.supervisor import Supervisor
 from p2pwatch.domain.file_key import FileKey, Network
@@ -97,13 +99,15 @@ class _JobLeavingACompletion(_JobWaitingForTheStop):
     """Calls ``on_start`` at its first iteration, leaves a completion's notification as the dispatch
     step does for download tracking, then waits to be cancelled."""
 
-    def __init__(self, name: str, *, on_start: _JobStarted, outbox: NotificationOutbox) -> None:
+    def __init__(
+        self, name: str, *, on_start: _JobStarted, outbox: AsyncioPendingNotificationStore
+    ) -> None:
         super().__init__(name, on_start=on_start)
         self._outbox = outbox
 
     async def run_once(self) -> None:
         self._on_start(self._name)
-        self._outbox.leave(_COMPLETED, destinations=[ONE_DESTINATION_PER_AUDIENCE[0]])
+        self._outbox.record_pending(_COMPLETED, destinations=[ONE_DESTINATION_PER_AUDIENCE[0]])
         await asyncio.Event().wait()
 
 
@@ -139,7 +143,7 @@ class _Crawl:
         self.steps: list[str] = []
         self.backoff_states_seen_by_jobs: list[dict[BackoffKey, BackoffState]] = []
         self.dispatch = FakeEventDispatch()
-        self.outbox = NotificationOutbox(waker=FakeWaker())
+        self.outbox = AsyncioPendingNotificationStore()
         self.notifier = FakeNotifier()
         self.logger = FakeLogger()
         self.reports = FakeEventDispatch()
@@ -204,7 +208,8 @@ class _Crawl:
             notification_senders=[
                 NotificationSender(
                     destination=destination,
-                    outbox=self.outbox,
+                    pending_notification_reader=self.outbox,
+                    pending_notification_writer=self.outbox,
                     notifier=self.notifier,
                     notification_timeout_seconds=5.0,
                     node_health=node_health,
@@ -380,7 +385,7 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
     )
 
     # No job sends them: the completion and the online one, both left for the shutdown.
-    crawl.outbox.leave(_ONLINE, destinations=[ONE_DESTINATION_PER_AUDIENCE[1]])
+    crawl.outbox.record_pending(_ONLINE, destinations=[ONE_DESTINATION_PER_AUDIENCE[1]])
     await crawl.run_until_both_jobs_start_then_stop()
 
     # Each destination's sent at once, in no order between them.
@@ -389,7 +394,7 @@ async def test_the_notifications_left_at_the_shutdown_are_sent_before_the_run_re
         (Audience.OPERATIONS, _ONLINE),
     ]
     outbox = crawl.outbox
-    assert [outbox.oldest(destination) for destination in crawl.notifier.destinations()] == [
+    assert [outbox.read_oldest(destination) for destination in crawl.notifier.destinations()] == [
         None,
         None,
     ]

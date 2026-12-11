@@ -7,6 +7,9 @@ from datetime import timedelta
 from typing import Protocol
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
+from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
+    AsyncioPendingNotificationStore,
+)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_backoff_state_store import (
     SqliteBackoffStateStore,
 )
@@ -50,7 +53,6 @@ from p2pwatch.application.steps.file_evaluator import FileEvaluator
 from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender
 from p2pwatch.application.steps.observability_dispatcher import (
     EventDispatch,
@@ -194,15 +196,15 @@ class CrawlComposer:
         )
 
     @LockedCachedProperty
-    def outbox(self) -> NotificationOutbox:
-        return NotificationOutbox(waker=self._waker)
+    def pending_notification_store(self) -> AsyncioPendingNotificationStore:
+        return AsyncioPendingNotificationStore()
 
     @LockedCachedProperty
     def dispatch(self) -> EventDispatch:
         return ObservabilityDispatcher(
             logger=self._logger_factory(ObservabilityDispatcher.__module__),
             node_metric_writer=self._node_metric_writer,
-            leave_notification=self.outbox.leave,
+            pending_notification_writer=self.pending_notification_store,
             destinations=tuple(self.destination_dependencies),
         ).dispatch
 
@@ -499,7 +501,8 @@ class CrawlComposer:
         return [
             NotificationSender(
                 destination=destination,
-                outbox=self.outbox,
+                pending_notification_reader=self.pending_notification_store,
+                pending_notification_writer=self.pending_notification_store,
                 notifier=notifier,
                 notification_timeout_seconds=self._notification_timeout_seconds,
                 node_health=self.node_health,
