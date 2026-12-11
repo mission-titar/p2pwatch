@@ -7,6 +7,9 @@ from typing import Literal
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
+    AsyncioPendingNotificationStore,
+)
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.domain.file_key import FileKey, Network
@@ -22,11 +25,11 @@ from p2pwatch.domain.observability.node_metric import (
 )
 from p2pwatch.domain.observability.notification import (
     CompletedDownload,
-    Notification,
     RelayedLogLine,
     TierRise,
 )
 from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
+from p2pwatch.domain.observability.notification_sends import PendingNotification
 from p2pwatch.domain.observability.severity import Severity
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE
@@ -49,37 +52,39 @@ _NTFY = NotificationDestination(scheme="ntfy", audience=Audience.OPERATIONS)
 _SECOND_DISCORD = NotificationDestination(scheme="discord", audience=Audience.COMMUNITY, ordinal=2)
 
 
-class _Left:
-    """Keeps each notification the dispatcher leaves, with the destinations it is left for."""
-
-    def __init__(self) -> None:
-        self.notifications: list[tuple[Notification, tuple[NotificationDestination, ...]]] = []
-
-    def __call__(
-        self, notification: Notification, *, destinations: Sequence[NotificationDestination]
-    ) -> None:
-        self.notifications.append((notification, tuple(destinations)))
-
-
 def _dispatcher(
     node_metric_store: InMemoryNodeMetricStore,
     *,
-    left: _Left | None = None,
+    outbox: AsyncioPendingNotificationStore | None = None,
     logger: FakeLogger | None = None,
     destinations: Sequence[NotificationDestination] = ONE_DESTINATION_PER_AUDIENCE,
 ) -> ObservabilityDispatcher:
     return ObservabilityDispatcher(
         logger=logger or FakeLogger(),
         node_metric_writer=node_metric_store,
-        leave_notification=left or _Left(),
+        pending_notification_writer=outbox or AsyncioPendingNotificationStore(),
         destinations=destinations,
     )
 
 
+def _oldest(
+    outbox: AsyncioPendingNotificationStore, *destinations: NotificationDestination
+) -> list[PendingNotification | None]:
+    """The oldest notification pending for each of ``destinations``."""
+    return [outbox.read_oldest(destination) for destination in destinations]
+
+
+def _pending_for(
+    outbox: AsyncioPendingNotificationStore, *destinations: NotificationDestination
+) -> tuple[NotificationDestination, ...]:
+    """Those of ``destinations`` a notification is pending for."""
+    return tuple(entry.destination for entry in _oldest(outbox, *destinations) if entry)
+
+
 @pytest.mark.asyncio
 async def test_logs_and_writes_node_metrics_no_audience() -> None:
-    node_metric_store, left = InMemoryNodeMetricStore(), _Left()
-    await _dispatcher(node_metric_store, left=left).dispatch(
+    node_metric_store, outbox = InMemoryNodeMetricStore(), AsyncioPendingNotificationStore()
+    await _dispatcher(node_metric_store, outbox=outbox).dispatch(
         ev.ObservationRecorded(client_name=ClientName("amuled"), channel=Channel("ed2k"))
     )
     assert node_metric_store.read_samples() == (
@@ -89,7 +94,8 @@ async def test_logs_and_writes_node_metrics_no_audience() -> None:
             value=1.0,
         ),
     )
-    assert left.notifications == []  # ObservationRecorded has no audience
+    # ObservationRecorded has no audience
+    assert _oldest(outbox, *ONE_DESTINATION_PER_AUDIENCE) == [None, None]
 
 
 @pytest.mark.asyncio
@@ -126,26 +132,27 @@ async def test_writes_each_counter_increment_and_gauge_setting_to_the_node_metri
 
 @pytest.mark.asyncio
 async def test_relays_the_log_line_under_the_events_node() -> None:
-    left = _Left()
-    await _dispatcher(InMemoryNodeMetricStore(), left=left).dispatch(
+    outbox = AsyncioPendingNotificationStore()
+    await _dispatcher(InMemoryNodeMetricStore(), outbox=outbox).dispatch(
         ev.CrawlerStarted(download_enabled=True, node_id=_NODE_ID)
     )
-    assert left.notifications == [
-        (
-            RelayedLogLine(
+    assert _oldest(outbox, *ONE_DESTINATION_PER_AUDIENCE) == [
+        None,
+        PendingNotification(
+            notification=RelayedLogLine(
                 message="🟢 node online (download on)",
                 detail="alerts reset",
                 severity=Severity.INFO,
                 node_id=_NODE_ID,
             ),
-            (ONE_DESTINATION_PER_AUDIENCE[1],),
-        )
+            destination=ONE_DESTINATION_PER_AUDIENCE[1],
+        ),
     ]
 
 
 @pytest.mark.asyncio
 async def test_logs_the_message_but_notifies_the_plans_notification() -> None:
-    logger, left = FakeLogger(), _Left()
+    logger, outbox = FakeLogger(), AsyncioPendingNotificationStore()
     download = DecisionRecord(
         target_id=TargetId("062A"), rule_name="rule", tier=DecisionTier.DOWNLOAD
     )
@@ -155,7 +162,7 @@ async def test_logs_the_message_but_notifies_the_plans_notification() -> None:
         previous_decision=None,
         new_decision=download,
     )
-    await _dispatcher(InMemoryNodeMetricStore(), left=left, logger=logger).dispatch(
+    await _dispatcher(InMemoryNodeMetricStore(), outbox=outbox, logger=logger).dispatch(
         ev.DecisionsRecorded(
             file=FileKey(network=Network.ED2K, native_id="a" * 32),
             filename="Keroro 062.avi",
@@ -165,9 +172,9 @@ async def test_logs_the_message_but_notifies_the_plans_notification() -> None:
         )
     )
     assert logger.lines[-1].message.startswith("decisions for Keroro 062.avi")
-    assert left.notifications == [
-        (
-            TierRise(
+    assert _oldest(outbox, *ONE_DESTINATION_PER_AUDIENCE) == [
+        PendingNotification(
+            notification=TierRise(
                 tier=DecisionTier.DOWNLOAD,
                 target_titles=(
                     ev.TargetTitle(
@@ -179,8 +186,9 @@ async def test_logs_the_message_but_notifies_the_plans_notification() -> None:
                 size_bytes=1024,
                 node_id=_NODE_ID,
             ),
-            (ONE_DESTINATION_PER_AUDIENCE[0],),
-        )
+            destination=ONE_DESTINATION_PER_AUDIENCE[0],
+        ),
+        None,
     ]
 
 
@@ -207,78 +215,84 @@ async def test_each_severity_logs_at_its_level(
 
 @pytest.mark.asyncio
 async def test_a_notification_is_left_for_each_destination_of_its_audience() -> None:
-    left = _Left()
+    outbox = AsyncioPendingNotificationStore()
     dispatcher = _dispatcher(
-        InMemoryNodeMetricStore(), left=left, destinations=(_DISCORD, _NTFY, _SECOND_DISCORD)
+        InMemoryNodeMetricStore(), outbox=outbox, destinations=(_DISCORD, _NTFY, _SECOND_DISCORD)
     )
 
     await dispatcher.dispatch(_COMPLETED)
 
-    assert left.notifications == [(_COMPLETED_NOTIFICATION, (_DISCORD, _SECOND_DISCORD))]
+    assert _oldest(outbox, _DISCORD, _NTFY, _SECOND_DISCORD) == [
+        PendingNotification(notification=_COMPLETED_NOTIFICATION, destination=_DISCORD),
+        None,
+        PendingNotification(notification=_COMPLETED_NOTIFICATION, destination=_SECOND_DISCORD),
+    ]
 
 
 @pytest.mark.asyncio
 async def test_a_notification_is_left_for_every_destination_of_its_audience_but_one_skipped() -> (
     None
 ):
-    left, slack = _Left(), NotificationDestination(scheme="slack", audience=Audience.OPERATIONS)
+    outbox = AsyncioPendingNotificationStore()
+    slack = NotificationDestination(scheme="slack", audience=Audience.OPERATIONS)
     dispatcher = _dispatcher(
-        InMemoryNodeMetricStore(), left=left, destinations=(_DISCORD, _NTFY, slack)
+        InMemoryNodeMetricStore(), outbox=outbox, destinations=(_DISCORD, _NTFY, slack)
     )
 
     await dispatcher.dispatch(ev.SendsFailedAlert(notification_destination=_NTFY, node_id=_NODE_ID))
 
-    assert [destinations for _, destinations in left.notifications] == [(slack,)]
+    assert _pending_for(outbox, _DISCORD, _NTFY, slack) == (slack,)
 
 
 @pytest.mark.asyncio
 async def test_two_alike_operations_destinations_the_second_refusing_alert_the_first_alone() -> (
     None
 ):
-    left = _Left()
+    outbox = AsyncioPendingNotificationStore()
     second_ntfy = NotificationDestination(scheme="ntfy", audience=Audience.OPERATIONS, ordinal=2)
     dispatcher = _dispatcher(
-        InMemoryNodeMetricStore(), left=left, destinations=(_NTFY, second_ntfy)
+        InMemoryNodeMetricStore(), outbox=outbox, destinations=(_NTFY, second_ntfy)
     )
 
     await dispatcher.dispatch(
         ev.SendsFailedAlert(notification_destination=second_ntfy, node_id=_NODE_ID)
     )
 
-    assert [destinations for _, destinations in left.notifications] == [(_NTFY,)]
+    assert _pending_for(outbox, _NTFY, second_ntfy) == (_NTFY,)
 
 
 @pytest.mark.asyncio
 async def test_the_one_operations_destination_refusing_is_alerted_in_the_log_alone() -> None:
-    logger, left = FakeLogger(), _Left()
+    logger, outbox = FakeLogger(), AsyncioPendingNotificationStore()
     dispatcher = _dispatcher(
-        InMemoryNodeMetricStore(), left=left, logger=logger, destinations=(_NTFY,)
+        InMemoryNodeMetricStore(), outbox=outbox, logger=logger, destinations=(_NTFY,)
     )
 
     await dispatcher.dispatch(ev.SendsFailedAlert(notification_destination=_NTFY, node_id=_NODE_ID))
 
-    assert ([line.level for line in logger.lines], left.notifications[0][1]) == (["warning"], ())
+    assert ([line.level for line in logger.lines], _pending_for(outbox, _NTFY)) == (["warning"], ())
 
 
 @pytest.mark.asyncio
 async def test_a_dispatch_suspends_nothing_so_an_iteration_cut_after_it_left_its_notification() -> (
     None
 ):
-    left, callbacks_run = _Left(), list[str]()
+    outbox, callbacks_run = AsyncioPendingNotificationStore(), list[str]()
     asyncio.get_running_loop().call_soon(callbacks_run.append, "a callback the dispatch let run")
 
-    await _dispatcher(InMemoryNodeMetricStore(), left=left).dispatch(_COMPLETED)
+    await _dispatcher(InMemoryNodeMetricStore(), outbox=outbox).dispatch(_COMPLETED)
 
     community = ONE_DESTINATION_PER_AUDIENCE[0]
-    assert (left.notifications, callbacks_run) == ([(_COMPLETED_NOTIFICATION, (community,))], [])
+    left = PendingNotification(notification=_COMPLETED_NOTIFICATION, destination=community)
+    assert (outbox.read_oldest(community), callbacks_run) == (left, [])
 
 
 @pytest.mark.asyncio
 async def test_a_notification_whose_audience_has_no_destination_is_left_for_none() -> None:
-    left = _Left()
+    outbox = AsyncioPendingNotificationStore()
 
-    await _dispatcher(InMemoryNodeMetricStore(), left=left, destinations=(_NTFY,)).dispatch(
+    await _dispatcher(InMemoryNodeMetricStore(), outbox=outbox, destinations=(_NTFY,)).dispatch(
         _COMPLETED
     )
 
-    assert left.notifications == [(_COMPLETED_NOTIFICATION, ())]
+    assert _pending_for(outbox, _DISCORD, _NTFY) == ()

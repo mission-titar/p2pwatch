@@ -7,19 +7,14 @@ from typing import Protocol, assert_never
 
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.node_metric_writer import NodeMetricWriter
+from p2pwatch.application.ports.driven.pending_notification_writer import (
+    PendingNotificationWriter,
+)
 from p2pwatch.domain.observability.events import Event
 from p2pwatch.domain.observability.node_metric import CounterIncrement
-from p2pwatch.domain.observability.notification import Notification
 from p2pwatch.domain.observability.notification_destination import NotificationDestination
 from p2pwatch.domain.observability.policy import audience_of, plan_observability
 from p2pwatch.domain.observability.severity import Severity
-
-
-# Leaves ``notification`` to send to each of ``destinations``, such as ``NotificationOutbox.leave``.
-class NotificationLeaver(Protocol):
-    def __call__(
-        self, notification: Notification, *, destinations: Sequence[NotificationDestination]
-    ) -> None: ...
 
 
 # Dispatches a step's ``event``, such as ``ObservabilityDispatcher.dispatch``.
@@ -36,12 +31,12 @@ class ObservabilityDispatcher:
         *,
         logger: Logger,
         node_metric_writer: NodeMetricWriter,
-        leave_notification: NotificationLeaver,
+        pending_notification_writer: PendingNotificationWriter,
         destinations: Sequence[NotificationDestination],
     ) -> None:
         self._logger = logger
         self._node_metric_writer = node_metric_writer
-        self._leave_notification = leave_notification
+        self._pending_notification_writer = pending_notification_writer
         self._destinations = destinations
 
     async def dispatch(self, event: Event) -> None:
@@ -61,7 +56,9 @@ class ObservabilityDispatcher:
                 for destination in self._destinations
                 if destination.audience is audience and destination != plan.skipped_destination
             ]
-            self._leave_notification(plan.notification, destinations=destinations)
+            self._pending_notification_writer.record_pending(
+                plan.notification, destinations=destinations
+            )
 
     def _log_at_severity(self, severity: Severity, *, message: str) -> None:
         """Writes ``message`` at the level ``severity`` maps to, a success being an info."""
