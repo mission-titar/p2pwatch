@@ -8,10 +8,12 @@ from collections.abc import Mapping
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
+    AsyncioPendingNotificationStore,
+)
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.application.steps.notification_sender import NotificationSender, empty_the_outbox
 from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.domain.health.external_dependency import ExternalDependency
@@ -35,7 +37,6 @@ from tests.fakes.adapters.driven.fake_held_notifier import FakeHeldNotifier
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
-from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 
@@ -59,7 +60,7 @@ _FAILED_SENDS = LoggedLine(
 def _sender(
     notifier: Notifier,
     *,
-    outbox: NotificationOutbox,
+    outbox: AsyncioPendingNotificationStore,
     destination: NotificationDestination = _COMMUNITY,
     logger: FakeLogger | None = None,
     timeout: float = 5.0,
@@ -67,7 +68,8 @@ def _sender(
 ) -> NotificationSender:
     return NotificationSender(
         destination=destination,
-        outbox=outbox,
+        pending_notification_reader=outbox,
+        pending_notification_writer=outbox,
         notifier=notifier,
         notification_timeout_seconds=timeout,
         node_health=build_node_health(logger=health_logger),
@@ -79,7 +81,7 @@ def _sender(
 
 
 def _sender_over(
-    outbox: NotificationOutbox,
+    outbox: AsyncioPendingNotificationStore,
     *,
     notifier: Notifier,
     destination: NotificationDestination,
@@ -89,7 +91,8 @@ def _sender_over(
     """A sender over ``outbox``, whose alerts ``node_health`` dispatches."""
     return NotificationSender(
         destination=destination,
-        outbox=outbox,
+        pending_notification_reader=outbox,
+        pending_notification_writer=outbox,
         notifier=notifier,
         notification_timeout_seconds=5.0,
         node_health=node_health,
@@ -98,14 +101,14 @@ def _sender_over(
     )
 
 
-def _empty_outbox() -> NotificationOutbox:
-    return NotificationOutbox(waker=FakeWaker())
+def _empty_outbox() -> AsyncioPendingNotificationStore:
+    return AsyncioPendingNotificationStore()
 
 
-def _completed_left(*, times: int = 1) -> NotificationOutbox:
+def _completed_left(*, times: int = 1) -> AsyncioPendingNotificationStore:
     outbox = _empty_outbox()
     for _ in range(times):
-        outbox.leave(_COMPLETED, destinations=[_COMMUNITY])
+        outbox.record_pending(_COMPLETED, destinations=[_COMMUNITY])
     return outbox
 
 
@@ -122,7 +125,7 @@ async def test_its_wait_returns_once_a_notification_is_left() -> None:
         await asyncio.sleep(0)  # noqa: TID251
     waited_while_empty = not waiting.done()
 
-    outbox.leave(_COMPLETED, destinations=[_COMMUNITY])
+    outbox.record_pending(_COMPLETED, destinations=[_COMMUNITY])
     await asyncio.wait_for(waiting, 1.0)
 
     assert waited_while_empty
@@ -130,13 +133,13 @@ async def test_its_wait_returns_once_a_notification_is_left() -> None:
 
 async def test_an_iteration_sends_its_destination_s_oldest_then_removes_it_another_s_kept() -> None:
     notifier, outbox = FakeNotifier(), _empty_outbox()
-    outbox.leave(_ONLINE, destinations=[_OPERATIONS])
-    outbox.leave(_COMPLETED, destinations=[_COMMUNITY])
+    outbox.record_pending(_ONLINE, destinations=[_OPERATIONS])
+    outbox.record_pending(_COMPLETED, destinations=[_COMMUNITY])
 
     await _sender(notifier, outbox=outbox).run_once()
 
     assert notifier.calls == [(Audience.COMMUNITY, _COMPLETED)]
-    assert (outbox.oldest(_COMMUNITY), outbox.oldest(_OPERATIONS)) == (
+    assert (outbox.read_oldest(_COMMUNITY), outbox.read_oldest(_OPERATIONS)) == (
         None,
         PendingNotification(notification=_ONLINE, destination=_OPERATIONS),
     )
@@ -170,7 +173,7 @@ async def test_a_refused_send_is_a_failed_send_logged_in_one_line_and_removed() 
     refused = "notifier fake community: notification not sent: the service refused it (FAILURE)"
     assert logger.lines == [LoggedLine(level="warning", message=refused)] * 3
     assert health_logger.lines == [_FAILED_SENDS]
-    assert outbox.oldest(_COMMUNITY) is None
+    assert outbox.read_oldest(_COMMUNITY) is None
 
 
 async def test_a_send_past_its_timeout_is_a_failed_send_logged_in_one_line_and_removed() -> None:
@@ -188,7 +191,7 @@ async def test_a_send_past_its_timeout_is_a_failed_send_logged_in_one_line_and_r
     past = "notifier fake community: notification not sent: past its timeout of 0.01 s"
     assert logger.lines == [LoggedLine(level="warning", message=past)] * 3
     assert health_logger.lines == [_FAILED_SENDS]
-    assert outbox.oldest(_COMMUNITY) is None
+    assert outbox.read_oldest(_COMMUNITY) is None
 
 
 async def test_any_other_exception_of_the_notifier_is_an_iteration_s_bug_its_entry_removed() -> (
@@ -203,7 +206,7 @@ async def test_any_other_exception_of_the_notifier_is_an_iteration_s_bug_its_ent
             await sender.run_once()
 
     # A bug tells nothing of whether the destination takes the sends.
-    assert (raised.value, health_logger.lines, outbox.oldest(_COMMUNITY)) == (bug, [], None)
+    assert (raised.value, health_logger.lines, outbox.read_oldest(_COMMUNITY)) == (bug, [], None)
 
 
 async def test_a_timeout_error_the_notifier_raises_itself_is_a_bug_not_a_timeout() -> None:
@@ -222,7 +225,7 @@ async def test_a_send_cancelled_mid_send_keeps_its_entry() -> None:
     with pytest.raises(asyncio.CancelledError):
         await iteration
 
-    assert outbox.oldest(_COMMUNITY) == PendingNotification(
+    assert outbox.read_oldest(_COMMUNITY) == PendingNotification(
         notification=_COMPLETED, destination=_COMMUNITY
     )
 
@@ -241,7 +244,7 @@ async def test_what_is_left_for_each_destination_is_sent_a_bug_logged_with_its_t
     logger, bug = FakeLogger(), RuntimeError("an embed apprise cannot build")
     notifier = FakeRaisingNotifier(bug)
     outbox = _completed_left()
-    outbox.leave(_ONLINE, destinations=[_OPERATIONS])
+    outbox.record_pending(_ONLINE, destinations=[_OPERATIONS])
 
     await empty_the_outbox(
         [
@@ -255,14 +258,14 @@ async def test_what_is_left_for_each_destination_is_sent_a_bug_logged_with_its_t
         LoggedLine(level="error", message=f"bug in notification sending fake {audience}", error=bug)
         for audience in ("community", "operations")
     ]
-    assert (outbox.oldest(_COMMUNITY), outbox.oldest(_OPERATIONS)) == (None, None)
+    assert (outbox.read_oldest(_COMMUNITY), outbox.read_oldest(_OPERATIONS)) == (None, None)
 
 
 async def test_emptying_the_outbox_sends_each_destination_s_at_once_one_held_holding_no_other() -> (
     None
 ):
     held, notifier, outbox = FakeHeldNotifier(), FakeNotifier(), _completed_left()
-    outbox.leave(_ONLINE, destinations=[_OPERATIONS])
+    outbox.record_pending(_ONLINE, destinations=[_OPERATIONS])
     emptying = asyncio.create_task(
         empty_the_outbox(
             [
@@ -288,7 +291,7 @@ async def test_emptying_the_outbox_sends_what_a_send_left_for_a_destination_alre
     dispatcher = ObservabilityDispatcher(
         logger=FakeLogger(),
         node_metric_writer=InMemoryNodeMetricStore(),
-        leave_notification=outbox.leave,
+        pending_notification_writer=outbox,
         destinations=ONE_DESTINATION_PER_AUDIENCE,
     )
     node_health = build_node_health(dispatch=dispatcher.dispatch)
@@ -306,7 +309,7 @@ async def test_emptying_the_outbox_sends_what_a_send_left_for_a_destination_alre
         for destination in (_OPERATIONS, _COMMUNITY)
     ]
     for _ in range(3):
-        outbox.leave(_COMPLETED, destinations=[_COMMUNITY])
+        outbox.record_pending(_COMPLETED, destinations=[_COMMUNITY])
 
     await empty_the_outbox(senders)
 
@@ -320,7 +323,7 @@ async def test_two_destinations_one_refusing_the_other_sent_once_the_refused_tri
     taking = NotificationDestination(scheme="ntfy", audience=Audience.OPERATIONS)
     notifier, logger = FakeNotifier((refused, taking), refusing=[refused]), FakeLogger()
     outbox = _empty_outbox()
-    outbox.leave(_ONLINE, destinations=[refused, taking])
+    outbox.record_pending(_ONLINE, destinations=[refused, taking])
 
     await empty_the_outbox(
         [
@@ -333,7 +336,7 @@ async def test_two_destinations_one_refusing_the_other_sent_once_the_refused_tri
     assert [line.message for line in logger.lines] == [
         "notifier discord operations: notification not sent: the service refused it (FAILURE)"
     ]
-    assert (outbox.oldest(refused), outbox.oldest(taking)) == (None, None)
+    assert (outbox.read_oldest(refused), outbox.read_oldest(taking)) == (None, None)
 
 
 async def test_a_community_destination_refusing_is_alerted_then_ended() -> None:
@@ -354,7 +357,7 @@ async def test_a_community_destination_refusing_is_alerted_then_ended() -> None:
     )
     for sender, sends in ((refusing, 3), (taking, 9)):
         for _ in range(sends):
-            outbox.leave(_COMPLETED, destinations=[_COMMUNITY])
+            outbox.record_pending(_COMPLETED, destinations=[_COMMUNITY])
         await sender.send_what_is_left()
 
     assert dispatch.events == [
@@ -377,7 +380,7 @@ async def test_two_operations_destinations_one_refusing_its_alert_names_it() -> 
         ),
     )
     for _ in range(3):
-        outbox.leave(_ONLINE, destinations=[refused])
+        outbox.record_pending(_ONLINE, destinations=[refused])
 
     for _ in range(3):
         await sender.run_once()
@@ -399,7 +402,7 @@ async def test_the_one_operations_destination_refusing_every_send_makes_its_depe
         ),
     )
     for _ in range(3):
-        outbox.leave(_ONLINE, destinations=[_OPERATIONS])
+        outbox.record_pending(_ONLINE, destinations=[_OPERATIONS])
 
     await sender.send_what_is_left()
 
@@ -411,4 +414,4 @@ async def test_the_one_operations_destination_refusing_every_send_makes_its_depe
     assert dispatch.events == [
         SendsFailedAlert(notification_destination=_OPERATIONS, node_id=_NODE_ID)
     ]
-    assert outbox.oldest(_OPERATIONS) is None
+    assert outbox.read_oldest(_OPERATIONS) is None

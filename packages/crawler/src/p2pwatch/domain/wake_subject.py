@@ -7,4 +7,3 @@ class WakeSubject(Enum):
     """The job a ``wake`` resumes."""
 
     DOWNLOAD = auto()
-    NOTIFICATION = auto()  # the notifier's job, once a notification is left in the outbox

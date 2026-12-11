@@ -7,9 +7,14 @@ from typing import Literal
 
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.notifier import Notifier
+from p2pwatch.application.ports.driven.pending_notification_reader import (
+    PendingNotificationReader,
+)
+from p2pwatch.application.ports.driven.pending_notification_writer import (
+    PendingNotificationWriter,
+)
 from p2pwatch.application.steps.job import Job
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.notification_outbox import NotificationOutbox
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.observability.notification_destination import NotificationDestination
 from p2pwatch.domain.observability.notification_sends import (
@@ -31,7 +36,8 @@ class NotificationSender(Job):
         self,
         *,
         destination: NotificationDestination,
-        outbox: NotificationOutbox,
+        pending_notification_reader: PendingNotificationReader,
+        pending_notification_writer: PendingNotificationWriter,
         notifier: Notifier,
         notification_timeout_seconds: float,
         node_health: NodeHealth,
@@ -39,7 +45,8 @@ class NotificationSender(Job):
         logger: Logger,
     ) -> None:
         self._destination = destination
-        self._outbox = outbox
+        self._pending_notification_reader = pending_notification_reader
+        self._pending_notification_writer = pending_notification_writer
         self._notifier = notifier
         self._notification_timeout_seconds = notification_timeout_seconds
         self._node_health = node_health
@@ -51,18 +58,18 @@ class NotificationSender(Job):
 
     async def wait_for_next_iteration(self) -> None:
         """Returns once the outbox holds a notification for its destination."""
-        await self._outbox.wait_for_an_entry(self._destination)
+        await self._pending_notification_reader.wait_until_pending(self._destination)
 
     async def run_once(self) -> None:
         """Sends its destination's oldest notification within the notification timeout, then removes
         it: a refusal recorded on its destination, a bug raised."""
-        entry = self._outbox.oldest(self._destination)
+        entry = self._pending_notification_reader.read_oldest(self._destination)
         if entry is None:
             return
         end = await self._end_of_send(
             entry
         )  # a cancellation keeps the entry for the next iteration
-        self._outbox.remove(entry)
+        self._pending_notification_writer.set_send_ended(entry)
         if isinstance(end, Exception):
             raise end
         detected = end == "failed"
@@ -73,8 +80,10 @@ class NotificationSender(Job):
     async def send_what_is_left(self) -> bool:
         """Sends every notification left for its destination, oldest first, as its iterations do, a
         bug logged with its trace; whether it took an iteration, which may have left another."""
-        took_an_iteration = self._outbox.oldest(self._destination) is not None
-        while self._outbox.oldest(self._destination) is not None:
+        took_an_iteration = (
+            self._pending_notification_reader.read_oldest(self._destination) is not None
+        )
+        while self._pending_notification_reader.read_oldest(self._destination) is not None:
             try:
                 await self.run_once()
             except Exception as error:  # the boundary of an iteration, the supervisor gone by now
