@@ -5,8 +5,9 @@ import copy
 import logging
 import socket
 import threading
+from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager
-from typing import Any, Protocol
+from typing import Any
 
 import uvicorn
 from starlette.applications import Starlette
@@ -43,9 +44,13 @@ class _StartReportingServer(uvicorn.Server):
         self._settled.set()
 
 
-# Gives the context manager that yields the app the thread serves, entered and left on that thread.
-class AppScope(Protocol):
-    def __call__(self) -> AbstractContextManager[Starlette]: ...
+class AppScope(ABC):
+    """Opens the app a thread serves, such as the webui's pages on that thread's read
+    connections."""
+
+    @abstractmethod
+    def open_app(self) -> AbstractContextManager[Starlette]:
+        """The app, entered and left on the thread that serves it."""
 
 
 class UvicornServerThread:
@@ -113,7 +118,7 @@ class UvicornServerThread:
         # uvicorn ends a failed bind with ``sys.exit``, whose traceback chains the ``OSError``.
         try:
             # Entered and left on this thread, which alone may use its connections.
-            with self._app_scope() as app:
+            with self._app_scope.open_app() as app:
                 self._app = app
                 asyncio.run(self._server.serve())
         except (Exception, SystemExit) as error:

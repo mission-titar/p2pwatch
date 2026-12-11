@@ -237,9 +237,9 @@ async def _get_each(app: Starlette, *, paths: tuple[str, ...]) -> list[str]:
     return [(await _get(app, path=path)).text for path in paths]
 
 
-def _served_in_scope(reading_app: AbstractContextManager[Starlette]) -> list[str]:
-    """``/node`` and ``/files``, served by the app of ``reading_app`` on the thread entering it."""
-    with reading_app as app:
+def _served_in_scope(opening: AbstractContextManager[Starlette]) -> list[str]:
+    """``/node`` and ``/files``, served by the app ``opening`` yields on the thread entering it."""
+    with opening as app:
         return asyncio.run(_get_each(app, paths=("/node", "/files")))
 
 
@@ -258,7 +258,7 @@ async def test_the_reading_app_reads_both_databases_on_connections_the_entering_
     insert_observation(catalog_connection, native_id=_HASH, filename="Keroro N°062A.avi")
     insert_decision(catalog_connection, native_id=_HASH, target_id="062A", tier="catalog")
 
-    node, files = await asyncio.to_thread(_served_in_scope, composer.reading_app())
+    node, files = await asyncio.to_thread(_served_in_scope, composer.open_app())
 
     assert ("reading-node" in node, 'title="Keroro N°062A.avi"' in files) == (True, True)
 
@@ -272,7 +272,7 @@ async def test_both_read_connections_close_at_the_reading_app_s_exit(
 ) -> None:
     composer = _composer(tmp_path, loop=asyncio.get_running_loop())
 
-    with composer.reading_app() as app:
+    with composer.open_app() as app:
         pass
 
     for path in ("/node", "/files"):  # local.db's, then catalog.db's
@@ -289,7 +289,7 @@ async def test_both_read_connections_close_at_the_reading_app_s_exit_on_an_error
 ) -> None:
     composer = _composer(tmp_path, loop=asyncio.get_running_loop())
 
-    with pytest.raises(RuntimeError), composer.reading_app() as app:
+    with pytest.raises(RuntimeError), composer.open_app() as app:
         raise RuntimeError("a page failed")
 
     for path in ("/node", "/files"):  # local.db's, then catalog.db's
@@ -304,7 +304,7 @@ async def test_a_database_the_thread_cannot_open_fails_the_reading_app_s_entry(
     composer = _composer(tmp_path, loop=asyncio.get_running_loop())
 
     # local.db is missing.
-    with pytest.raises(StoreError, match="unable to open database file"), composer.reading_app():
+    with pytest.raises(StoreError, match="unable to open database file"), composer.open_app():
         pass
 
 

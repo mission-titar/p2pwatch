@@ -13,11 +13,14 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import (
+    AppScope,
+    UvicornServerThread,
+)
 from p2pwatch.domain.store_error import StoreError
 from tests.fakes.adapters.driven.fake_app_scope import FakeAppScope
 
-_LOGGER = "p2pwatch.adapters.driving.webui.uvicorn_server_thread"
+_LOGGER = "p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread"
 
 
 async def _ok(request: Request) -> PlainTextResponse:
@@ -28,10 +31,11 @@ def _webui_threads() -> list[threading.Thread]:
     return [thread for thread in threading.enumerate() if thread.name == "webui"]
 
 
-@contextmanager
-def _scope_failing_at_its_entry() -> Iterator[Starlette]:
-    raise StoreError("unable to open database file")
-    yield Starlette()
+class _AppScopeFailingAtItsEntry(AppScope):
+    @contextmanager
+    def open_app(self) -> Iterator[Starlette]:
+        raise StoreError("unable to open database file")
+        yield Starlette()
 
 
 @pytest.mark.asyncio
@@ -261,7 +265,7 @@ async def test_an_app_scope_failing_at_its_entry_ends_its_thread_and_its_start_a
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     server_thread = UvicornServerThread(
-        _scope_failing_at_its_entry,
+        _AppScopeFailingAtItsEntry(),
         address=("127.0.0.1", 0),
         start_timeout_seconds=5.0,
         join_timeout_seconds=5.0,

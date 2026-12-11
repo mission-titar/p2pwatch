@@ -40,8 +40,11 @@ from p2pwatch.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
 from p2pwatch.adapters.driven.threading_ticker import ThreadingTicker
 from p2pwatch.adapters.driven.uuid4_node_id_generator import Uuid4NodeIdGenerator
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import (
+    AppScope,
+    UvicornServerThread,
+)
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
-from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
 from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
@@ -86,7 +89,7 @@ def _dump_traceback_to_stderr_later(timeout: float, *, exit: bool) -> None:
     faulthandler.dump_traceback_later(timeout, exit=exit, file=_STDERR_FILENO)
 
 
-class ProcessComposer:
+class ProcessComposer(AppScope):
     """Builds what the node keeps from its start to its exit, from its config files and the
     crawler's loop: its clocks, its databases' connector, its webui's threads, its client."""
 
@@ -245,7 +248,7 @@ class ProcessComposer:
         ).resolve()
 
     @contextmanager
-    def reading_app(self) -> Iterator[Starlette]:
+    def open_app(self) -> Iterator[Starlette]:
         """The webui's app on two read connections the entering thread opens, which alone may use
         them, both closed at the exit."""
         crawler_config = self._crawler_config
@@ -271,7 +274,7 @@ class ProcessComposer:
         """The read-only webui on its own thread and loop, not started, serving the app of a
         reading composer on the connections that thread opens."""
         return UvicornServerThread(
-            self.reading_app,
+            self,
             address=self._webui_address,
             start_timeout_seconds=WEBUI_START_TIMEOUT_SECONDS,
             join_timeout_seconds=WEBUI_JOIN_TIMEOUT_SECONDS,

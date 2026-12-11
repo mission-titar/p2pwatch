@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Protocol
 
-from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import UvicornServerThread
 
 WEBUI_START_TIMEOUT_SECONDS = 5.0
 # uvicorn polls ``should_exit`` every 0.1 s, so the join normally returns well within its bound.
