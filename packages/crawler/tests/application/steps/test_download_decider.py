@@ -13,11 +13,11 @@ from p2pwatch.domain.observability.events import (
 )
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationReader
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,
@@ -92,7 +92,7 @@ async def test_two_segment_candidates_same_hash_dedup_to_one_download() -> None:
             season=2, seasonal_number=12, absolute_number=62, letter="B", title="t", status="lost"
         ),
     )
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     client = FakeDownloadClient()
     tracked_download_store = FakeTrackedDownloadStore()
     decision_reader = FakeDecisionReader(
@@ -109,7 +109,7 @@ async def test_two_segment_candidates_same_hash_dedup_to_one_download() -> None:
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         targets=targets,
     )
     await cycle.run_once()
@@ -279,7 +279,7 @@ async def test_candidate_for_unknown_target_is_treated_as_complete() -> None:
 
 @pytest.mark.asyncio
 async def test_dispatches_download_queued() -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     client = FakeDownloadClient()
     tracked_download_store = FakeTrackedDownloadStore()
     decision_reader = FakeDecisionReader(
@@ -293,7 +293,7 @@ async def test_dispatches_download_queued() -> None:
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
     )
     await cycle.run_once()
     assert DownloadQueued(target_id=TargetId("062A")) in dispatch.events
@@ -301,12 +301,12 @@ async def test_dispatches_download_queued() -> None:
 
 @pytest.mark.asyncio
 async def test_each_cycle_reports_the_measured_free_space() -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     cycle = build_cycle(
         client=FakeDownloadClient(),
         tracked_download_store=FakeTrackedDownloadStore(),
         free=4_242,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
     )
     await cycle.run_once()
     assert dispatch.events == [FreeSpaceSampled(free_bytes=4_242)]
@@ -317,7 +317,7 @@ _GIB = 2**30
 
 @pytest.mark.asyncio
 async def test_the_disk_alerts_once_per_dip_under_its_floor_and_ends_back_at_it() -> None:
-    alerts, health_logger = FakeEventDispatch(), FakeLogger()
+    alerts, health_logger = FakeEventDispatcher(), FakeLogger()
     free_space_meter = FakeFreeSpaceMeter(5 * _GIB)
     cycle = build_cycle(
         client=FakeDownloadClient(),
@@ -325,7 +325,7 @@ async def test_the_disk_alerts_once_per_dip_under_its_floor_and_ends_back_at_it(
         free_space_meter=free_space_meter,
         min_free=10 * _GIB,
         health_logger=health_logger,
-        health_dispatch=alerts,
+        health_event_dispatcher=alerts,
     )
     alerts_per_cycle: list[int] = []
     # Two dips of two low readings, one reading exactly at the floor between them.

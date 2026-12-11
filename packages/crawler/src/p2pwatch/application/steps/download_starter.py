@@ -1,11 +1,11 @@
 """Starts every download the client does not list."""
 
 from p2pwatch.application.ports.driven.download_client import DownloadClient
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.observation_reader import ObservationReader
 from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDownloadReader
 from p2pwatch.application.ports.driven.tracked_download_writer import TrackedDownloadWriter
-from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.client_errors import DownloadRejectedError
 from p2pwatch.domain.download.request import DownloadRequest
 from p2pwatch.domain.download.states import DownloadState, FailureReason
@@ -25,7 +25,7 @@ class DownloadStarter:
         tracked_download_writer: TrackedDownloadWriter,
         tracked_download_reader: TrackedDownloadReader,
         observation_reader: ObservationReader,
-        dispatch: EventDispatch,
+        event_dispatcher: EventDispatcher,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
@@ -34,7 +34,7 @@ class DownloadStarter:
         self._tracked_download_writer = tracked_download_writer
         self._tracked_download_reader = tracked_download_reader
         self._observation_reader = observation_reader
-        self._dispatch = dispatch
+        self._event_dispatcher = event_dispatcher
         self._node_id = node_id
         self._logger = logger
 
@@ -75,7 +75,7 @@ class DownloadStarter:
                     error,
                 )
                 # After the mark: a download left queued is started again, its rejection notified.
-                await self._dispatch(
+                self._event_dispatcher.dispatch(
                     DownloadRejected(
                         client_name=self._client_name,
                         file=file,

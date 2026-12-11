@@ -1,9 +1,10 @@
 import asyncio
 
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.domain.observability.events import Event
 
 
-class FakeEventDispatch:
+class FakeEventDispatcher(EventDispatcher):
     """Keeps each event a step dispatches, oldest first, and whether the loop had run the callback
     of ``watch_for_a_suspension`` before each."""
 
@@ -24,6 +25,6 @@ class FakeEventDispatch:
     def _suspend(self) -> None:
         self._suspended = True
 
-    async def __call__(self, event: Event) -> None:
+    def dispatch(self, event: Event) -> None:
         self.suspended_before_each_event.append(self._suspended)
         self.events.append(event)

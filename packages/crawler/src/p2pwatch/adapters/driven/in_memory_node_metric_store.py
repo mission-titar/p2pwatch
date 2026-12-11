@@ -17,7 +17,7 @@ type _Series = tuple[NodeCounter | NodeGauge, tuple[tuple[str, str], ...]]
 
 
 class InMemoryNodeMetricStore(NodeMetricWriter, NodeMetricReader):
-    """Its one writer is the crawler's loop, where every dispatch is awaited: a write reads the
+    """Its one writer is the crawler's loop, where every dispatch runs: a write reads the
     current map and swaps a new one, never a mutation, so a read takes a whole snapshot unlocked."""
 
     def __init__(self) -> None:

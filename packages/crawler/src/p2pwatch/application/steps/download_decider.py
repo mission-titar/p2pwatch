@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 from p2pwatch.application.ports.driven.decision_reader import DecisionReader
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.observation_reader import ObservationReader
@@ -11,7 +12,6 @@ from p2pwatch.application.ports.driven.tracked_download_writer import TrackedDow
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.node_health import NodeHealth
-from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.download.disk_space import DISK_SPACE_LOW
 from p2pwatch.domain.download.policy import DownloadVerdict, decide_download
 from p2pwatch.domain.health.external_dependency import ExternalDependency
@@ -46,7 +46,7 @@ class DownloadDecider:
         targets: Sequence[TargetSegment],
         download_tracker: DownloadTracker,
         wall_clock: WallClock,
-        dispatch: EventDispatch,
+        event_dispatcher: EventDispatcher,
         node_health: NodeHealth,
         download_disk_dependency: ExternalDependency,
         logger: Logger,
@@ -60,7 +60,7 @@ class DownloadDecider:
         self._targets = targets
         self._download_tracker = download_tracker
         self._wall_clock = wall_clock
-        self._dispatch = dispatch
+        self._event_dispatcher = event_dispatcher
         self._node_health = node_health
         self._download_disk_dependency = download_disk_dependency
         self._logger = logger
@@ -72,7 +72,7 @@ class DownloadDecider:
         snapshot; ``free_bytes`` is read once here. Both are MEASURED, never declared.
         """
         free_bytes = self._free_space_meter.free_bytes()
-        await self._dispatch(FreeSpaceSampled(free_bytes=free_bytes))
+        self._event_dispatcher.dispatch(FreeSpaceSampled(free_bytes=free_bytes))
         await self._node_health.record(
             on=self._download_disk_dependency,
             rule=DISK_SPACE_LOW,
@@ -115,4 +115,4 @@ class DownloadDecider:
             self._download_tracker.reset_loss_deadline(candidate.file)
             outstanding_bytes += size_bytes  # the client does not list it yet
             self._logger.info("candidate file=%s queued for download", candidate.file.native_id)
-            await self._dispatch(DownloadQueued(target_id=candidate.target_id))
+            self._event_dispatcher.dispatch(DownloadQueued(target_id=candidate.target_id))

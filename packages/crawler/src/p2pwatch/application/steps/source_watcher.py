@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from p2pwatch.application.ports.driven.download_client import DownloadClient
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.source_client import SourceClient
@@ -19,7 +20,6 @@ from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDow
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
 from p2pwatch.application.steps.job import Job
-from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.client_errors import ClientUnreachableError, ReadRejectedError
 from p2pwatch.domain.download.status import DownloadStatus
 from p2pwatch.domain.file_key import FileKey
@@ -72,7 +72,7 @@ class SourceWatcher(Job):
         time_between_source_reads: timedelta,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
-        dispatch: EventDispatch,
+        event_dispatcher: EventDispatcher,
         node_id: NodeId,
         logger: Logger,
     ) -> None:
@@ -88,7 +88,7 @@ class SourceWatcher(Job):
         self._time_between_source_reads = time_between_source_reads
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
-        self._dispatch = dispatch
+        self._event_dispatcher = event_dispatcher
         self._node_id = node_id
         self._logger = logger
         self._latest_iteration_started_at: MonotonicInstant | None = None
@@ -240,4 +240,4 @@ class SourceWatcher(Job):
                     node_id=self._node_id,
                 )
             )
-            await self._dispatch(event)
+            self._event_dispatcher.dispatch(event)

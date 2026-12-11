@@ -1,4 +1,4 @@
-"""``Notifier``: fed by the dispatch step, ``ObservabilityDispatcher`` (spec Plan E §3)."""
+"""``Notifier``: fed by the notifier's job, ``NotificationSender`` (spec Plan E §3)."""
 
 from abc import ABC, abstractmethod
 

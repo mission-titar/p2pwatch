@@ -12,10 +12,12 @@ from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
     AsyncioPendingNotificationStore,
 )
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
+from p2pwatch.adapters.driven.observability.observability_event_dispatcher import (
+    ObservabilityEventDispatcher,
+)
 from p2pwatch.application.ports.driven.notifier import Notifier
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.notification_sender import NotificationSender, empty_the_outbox
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
@@ -33,11 +35,11 @@ from p2pwatch.domain.observability.notification_sends import (
 )
 from p2pwatch.domain.observability.policy import plan_observability
 from p2pwatch.domain.observability.severity import Severity
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_held_notifier import FakeHeldNotifier
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE, FakeNotifier
 from tests.fakes.adapters.driven.fake_raising_notifier import FakeRaisingNotifier
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 
 pytestmark = pytest.mark.asyncio
@@ -288,13 +290,13 @@ async def test_emptying_the_outbox_sends_what_a_send_left_for_a_destination_alre
 ):
     outbox, notifier = _empty_outbox(), FakeNotifier(refusing=[_COMMUNITY])
     # As the composition wires it: the alert a send opens is left in the outbox it sends from.
-    dispatcher = ObservabilityDispatcher(
+    dispatcher = ObservabilityEventDispatcher(
         logger=FakeLogger(),
         node_metric_writer=InMemoryNodeMetricStore(),
         pending_notification_writer=outbox,
         destinations=ONE_DESTINATION_PER_AUDIENCE,
     )
-    node_health = build_node_health(dispatch=dispatcher.dispatch)
+    node_health = build_node_health(event_dispatcher=dispatcher)
     dependencies = notification_destination_dependencies(
         ONE_DESTINATION_PER_AUDIENCE, node_id=_NODE_ID
     )
@@ -340,8 +342,8 @@ async def test_two_destinations_one_refusing_the_other_sent_once_the_refused_tri
 
 
 async def test_a_community_destination_refusing_is_alerted_then_ended() -> None:
-    outbox, dispatch = _empty_outbox(), FakeEventDispatch()
-    node_health = build_node_health(dispatch=dispatch)
+    outbox, dispatch = _empty_outbox(), FakeEventDispatcher()
+    node_health = build_node_health(event_dispatcher=dispatch)
     dependencies = notification_destination_dependencies(
         ONE_DESTINATION_PER_AUDIENCE, node_id=_NODE_ID
     )
@@ -369,12 +371,12 @@ async def test_a_community_destination_refusing_is_alerted_then_ended() -> None:
 async def test_two_operations_destinations_one_refusing_its_alert_names_it() -> None:
     refused = NotificationDestination(scheme="discord", audience=Audience.OPERATIONS)
     taking = NotificationDestination(scheme="ntfy", audience=Audience.OPERATIONS)
-    outbox, dispatch = _empty_outbox(), FakeEventDispatch()
+    outbox, dispatch = _empty_outbox(), FakeEventDispatcher()
     sender = _sender_over(
         outbox,
         notifier=FakeNotifier((refused, taking), refusing=[refused]),
         destination=refused,
-        node_health=build_node_health(dispatch=dispatch),
+        node_health=build_node_health(event_dispatcher=dispatch),
         destination_dependencies=notification_destination_dependencies(
             (refused, taking), node_id=_NODE_ID
         ),
@@ -391,12 +393,12 @@ async def test_two_operations_destinations_one_refusing_its_alert_names_it() -> 
 async def test_the_one_operations_destination_refusing_every_send_makes_its_dependency_fail() -> (
     None
 ):
-    outbox, dispatch, health_logger = _empty_outbox(), FakeEventDispatch(), FakeLogger()
+    outbox, dispatch, health_logger = _empty_outbox(), FakeEventDispatcher(), FakeLogger()
     sender = _sender_over(
         outbox,
         notifier=FakeNotifier(refusing=[_OPERATIONS]),
         destination=_OPERATIONS,
-        node_health=build_node_health(dispatch=dispatch, logger=health_logger),
+        node_health=build_node_health(event_dispatcher=dispatch, logger=health_logger),
         destination_dependencies=notification_destination_dependencies(
             ONE_DESTINATION_PER_AUDIENCE, node_id=_NODE_ID
         ),
