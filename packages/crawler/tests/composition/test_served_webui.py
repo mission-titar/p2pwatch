@@ -15,11 +15,11 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from p2pwatch.adapters.driving.webui.uvicorn_server_thread import UvicornServerThread
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import UvicornServerThread
 from p2pwatch.composition.served_webui import serve_webui
 from tests.fakes.adapters.driven.fake_app_scope import FakeAppScope
 
-_THREAD_LOGGER = "p2pwatch.adapters.driving.webui.uvicorn_server_thread"
+_THREAD_LOGGER = "p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread"
 
 
 async def _ok(request: Request) -> PlainTextResponse:

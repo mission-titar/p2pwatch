@@ -4,17 +4,19 @@ from contextlib import contextmanager
 
 from starlette.applications import Starlette
 
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import AppScope
 
-class FakeAppScope:
-    """Yields ``app`` in each scope it gives, recording the thread that enters the scope and the one
-    that leaves it."""
+
+class FakeAppScope(AppScope):
+    """Yields ``app`` at each opening, recording the thread that enters it and the one that leaves
+    it."""
 
     def __init__(self, app: Starlette) -> None:
         self._app = app
         self.threads: list[tuple[str, str]] = []
 
     @contextmanager
-    def __call__(self) -> Iterator[Starlette]:
+    def open_app(self) -> Iterator[Starlette]:
         self.threads.append(("enter", threading.current_thread().name))
         try:
             yield self._app

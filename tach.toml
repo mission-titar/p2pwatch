@@ -302,6 +302,11 @@ depends_on = [
 ]
 
 [[modules]]
+path = "p2pwatch.adapters.driven.uvicorn_webui"
+layer = "adapters"
+depends_on = []
+
+[[modules]]
 path = "p2pwatch.adapters.driven.filesystem_catalog_finder"
 layer = "adapters"
 depends_on = ["p2pwatch.application.ports.driven.catalog_finder", "p2pwatch.domain"]
@@ -516,6 +521,7 @@ depends_on = [
   "p2pwatch.adapters.driven.system_wall_clock",
   "p2pwatch.adapters.driven.threading_ticker",
   "p2pwatch.adapters.driven.urllib_health_endpoint_client",
+  "p2pwatch.adapters.driven.uvicorn_webui",
   "p2pwatch.adapters.driving.cli",
   "p2pwatch.adapters.driving.process",
   "p2pwatch.adapters.driving.webui",
