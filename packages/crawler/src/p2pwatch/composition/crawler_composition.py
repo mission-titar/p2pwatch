@@ -13,7 +13,6 @@ from p2pwatch.adapters.driven.config.crawler_config import load_config
 from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterruptedError
 from p2pwatch.application.steps.last_resort_at_run_end import LastResortAtRunEnd
 from p2pwatch.composition.process_composer import ProcessComposer
-from p2pwatch.composition.served_webui import serve_webui
 
 _logger = logging.getLogger(__name__)
 
@@ -88,7 +87,7 @@ class CrawlerComposition:
                 ),
                 composer.connector.catalog(Path(crawler_config.catalog_db_path)) as catalog,
                 composer.connector.local(Path(crawler_config.local_db_path)) as local,
-                serve_webui(composer.webui_thread) as webui,
+                composer.webui_thread() as webui_thread,
                 # Tolerates amuled down and a refused password.
                 composer.amule_client(local) as amule_client,
                 # Its exit comes first: a run ended by an error closes within the last resort too.
@@ -100,7 +99,7 @@ class CrawlerComposition:
                     catalog=catalog,
                     local=local,
                     amule_client=amule_client,
-                    webui=webui,
+                    webui_thread=webui_thread,
                     node_id=node_id,
                 )
                 for supervised in crawl.jobs:

@@ -1,22 +1,12 @@
 """``WebuiThreadWatch``: looks every minute whether the webui's thread still runs."""
 
 from datetime import timedelta
-from typing import Protocol
 
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
+from p2pwatch.application.ports.driven.webui_thread import WebuiThread
 from p2pwatch.application.steps.job import Job
 
 _WATCH_PERIOD = timedelta(minutes=1)
-
-
-# Whether the webui's thread still runs, such as ``ServedWebui.is_alive``.
-class WebuiThreadAlive(Protocol):
-    def __call__(self) -> bool: ...
-
-
-# Serves the webui on a thread built anew, such as ``ServedWebui.relaunch``.
-class WebuiRelaunch(Protocol):
-    async def __call__(self) -> None: ...
 
 
 class WebuiThreadEndedError(Exception):
@@ -31,12 +21,10 @@ class WebuiThreadWatch(Job):
     def __init__(
         self,
         *,
-        thread_alive: WebuiThreadAlive,
-        relaunch: WebuiRelaunch,
+        webui_thread: WebuiThread,
         monotonic_clock: MonotonicClock,
     ) -> None:
-        self._thread_alive = thread_alive
-        self._relaunch = relaunch
+        self._webui_thread = webui_thread
         self._monotonic_clock = monotonic_clock
 
     def __str__(self) -> str:
@@ -46,7 +34,7 @@ class WebuiThreadWatch(Job):
         await self._monotonic_clock.sleep(_WATCH_PERIOD)
 
     async def run_once(self) -> None:
-        if self._thread_alive():
+        if self._webui_thread.is_alive():
             return
-        await self._relaunch()
+        await self._webui_thread.relaunch()
         raise WebuiThreadEndedError("the webui's thread had ended: relaunched")

@@ -3,6 +3,7 @@ whichever thread reads it first, and the crawl's composer it builds on the run's
 
 import asyncio
 import signal
+import socket
 import sqlite3
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, suppress
@@ -17,7 +18,6 @@ from starlette.applications import Starlette
 from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterruptedError
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
 from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS, ProcessComposer
-from p2pwatch.composition.served_webui import serve_webui
 from p2pwatch.domain.crawler_config import LoadedConfig, NotificationDestinationConfig
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.models import FileCandidate
@@ -67,11 +67,12 @@ def _composer(
     *,
     loop: asyncio.AbstractEventLoop,
     amule_api_address: tuple[str, int] = ("127.0.0.1", 9),
+    webui_address: tuple[str, int] = ("127.0.0.1", 0),
 ) -> ProcessComposer:
     return ProcessComposer(
         _config(tmp_path),
         loop=loop,
-        webui_address=("127.0.0.1", 0),
+        webui_address=webui_address,
         amule_api_address=amule_api_address,
         amule_api_timeout_seconds=_WAIT_SECONDS,
     )
@@ -212,18 +213,16 @@ async def test_each_webui_thread_is_a_new_one_serving_the_webui_at_its_address(
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
-    thread = composer.webui_thread()
+    with socket.socket() as probe:  # once closed, nothing listens on its port
+        probe.bind(("127.0.0.1", 0))
+        host, port = probe.getsockname()
+    composer = _composer(tmp_path, loop=asyncio.get_running_loop(), webui_address=(host, port))
+    webui_thread = composer.webui_thread()
 
-    await thread.start()
-    try:
-        host, port = thread.bound_address
-        async with httpx.AsyncClient() as http:
-            health = await http.get(f"http://{host}:{port}/health")
-    finally:
-        await thread.stop()
+    async with webui_thread, httpx.AsyncClient() as http:
+        health = await http.get(f"http://{host}:{port}/health")
 
-    assert (health.status_code, composer.webui_thread() is not thread) == (200, True)
+    assert (health.status_code, composer.webui_thread() is not webui_thread) == (200, True)
 
 
 async def _get(app: Starlette, *, path: str) -> httpx.Response:
@@ -317,12 +316,12 @@ async def test_the_crawl_s_composer_builds_the_jobs_over_the_client_and_the_conf
 ) -> None:
     composer = _composer(tmp_path, loop=asyncio.get_running_loop())
 
-    async with serve_webui(composer.webui_thread) as webui:
+    async with composer.webui_thread() as webui_thread:
         crawl = composer.crawl(
             catalog=catalog_connection,
             local=local_connection,
             amule_client=composer.amule_client(local_connection),
-            webui=webui,
+            webui_thread=webui_thread,
             node_id=NodeId("n1"),
         )
         names = [str(supervised.job) for supervised in crawl.jobs]
