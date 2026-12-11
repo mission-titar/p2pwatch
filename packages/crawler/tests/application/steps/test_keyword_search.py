@@ -41,6 +41,7 @@ from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.status_reading import channel_dependency
 from p2pwatch.domain.watched_activity import WatchedCrawl
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
@@ -52,7 +53,6 @@ from tests.fakes.adapters.driven.fake_search_client import make_unreachable
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_timed_search_client import FakeTimedSearchClient
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, VirtualLoop, running_virtual_loop
 
@@ -96,9 +96,9 @@ class _Searches:
         self.shutdown_request = FakeShutdownRequestStore()
         self.supervisor_logger = FakeLogger()
         self.health_logger = FakeLogger()
-        self.alert_dispatch = FakeEventDispatch()
+        self.alert_dispatch = FakeEventDispatcher()
         self.node_health = build_node_health(
-            dispatch=self.alert_dispatch, logger=self.health_logger
+            event_dispatcher=self.alert_dispatch, logger=self.health_logger
         )
         self.activity_progress = ActivityProgress(monotonic_clock=self.monotonic_clock)
 
@@ -121,21 +121,21 @@ class _Searches:
     def jobs(self, client: Any, *, keywords: list[str]) -> list[SupervisedJob]:
         """The searches this test lists, one per channel of ``client`` and keyword of ``keywords``,
         over one client named ``amuled``."""
-        dispatch = FakeEventDispatch()
+        dispatch = FakeEventDispatcher()
         file_evaluator = FileEvaluator(
             observation_reader=self.observation_store,
             decision_writer=self.decision_store,
             decision_reader=self.decision_store,
             engine=self.engine,
             waker=FakeWaker(),
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             wall_clock=self.wall_clock,
             node_id=_NODE_ID,
         )
         cataloguer = Cataloguer(
             observation_writer=self.observation_store,
             file_evaluator=file_evaluator,
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             wall_clock=self.wall_clock,
             node_id=_NODE_ID,
             logger=FakeLogger(),
@@ -145,7 +145,7 @@ class _Searches:
             client=client,
             backoff=self.backoff,
             cataloguer=cataloguer,
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             logger=FakeLogger(),
         )
         backoff_saver = BackoffSaver(

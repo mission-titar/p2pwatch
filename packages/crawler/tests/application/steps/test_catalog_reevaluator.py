@@ -37,6 +37,7 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.store_error import StoreError
 from p2pwatch.domain.wake_subject import WakeSubject
 from tests.fakes.adapters.driven.fake_buggy_observation_reader import FakeBuggyObservationReader
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_raising_catalog_scan_reader import (
     FakeRaisingCatalogScanReader,
@@ -45,7 +46,6 @@ from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdown
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.adapters.driven.fake_wall_clock import FakeWallClock
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.catalog_rows import count_decisions, decision_node_ids, decision_tiers
 
@@ -80,8 +80,8 @@ class _Reevaluation:
         progress_every_files: int = 200,
         buggy_files: frozenset[str] = frozenset(),
     ) -> None:
-        self.decisions = FakeEventDispatch()
-        self.reports = FakeEventDispatch()
+        self.decisions = FakeEventDispatcher()
+        self.reports = FakeEventDispatcher()
         self.waker = FakeWaker()
         self.logger = FakeLogger()
         self.shutdown_request = FakeShutdownRequestStore()
@@ -95,7 +95,7 @@ class _Reevaluation:
                 decision_reader=decision_store,
                 engine=engine,
                 waker=self.waker,
-                dispatch=self.decisions,
+                event_dispatcher=self.decisions,
                 wall_clock=wall_clock,
                 node_id=_NODE_ID,
             ),
@@ -103,7 +103,7 @@ class _Reevaluation:
             progress_every_files=progress_every_files,
             shutdown_request_reader=self.shutdown_request,
             monotonic_clock=FakeTime().monotonic,
-            dispatch=self.reports,
+            event_dispatcher=self.reports,
             node_id=_NODE_ID,
             logger=self.logger,
         )

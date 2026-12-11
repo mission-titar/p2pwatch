@@ -9,9 +9,9 @@ from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observability.events import DownloadRejected
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationReader
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,
@@ -71,7 +71,7 @@ def _rejectable_cycle(
     client: FakeDownloadClient,
     *,
     tracked_download_store: FakeTrackedDownloadStore,
-    dispatch: FakeEventDispatch,
+    event_dispatcher: FakeEventDispatcher,
 ) -> DownloadCycle:
     tracked_download_store.states[HASH_A] = DownloadState.QUEUED
     return build_cycle(
@@ -80,7 +80,7 @@ def _rejectable_cycle(
         observation_reader=FakeObservationReader(
             observations={HASH_A: observation(HASH_A, filename="Keroro 062.avi", size_bytes=1)}
         ),
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
     )
 
 
@@ -90,9 +90,9 @@ async def test_a_rejected_download_is_notified_once_over_two_rounds() -> None:
     client = FakeDownloadClient(
         start_failures=[DownloadRejectedError("refused"), DownloadRejectedError("refused")]
     )
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     cycle = _rejectable_cycle(
-        client, tracked_download_store=FakeTrackedDownloadStore(), dispatch=dispatch
+        client, tracked_download_store=FakeTrackedDownloadStore(), event_dispatcher=dispatch
     )
     await cycle.run_once()
     await cycle.run_once()
@@ -110,11 +110,11 @@ async def test_a_rejected_download_is_notified_once_over_two_rounds() -> None:
 @pytest.mark.asyncio
 async def test_a_rejection_the_store_cannot_mark_failed_is_not_notified() -> None:
     # Left queued, it is started again at the next round, whose rejection notifies.
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     await _rejectable_cycle(
         FakeDownloadClient(start_failures=[DownloadRejectedError("refused")]),
         tracked_download_store=FakeTrackedDownloadStore(fail_set_state_for={HASH_A}),
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
     ).run_once()
     assert dispatch.events_of(DownloadRejected) == []
 

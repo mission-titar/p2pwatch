@@ -19,10 +19,10 @@ from dataclasses import replace
 
 from p2pwatch.application.ports.driven.decision_reader import DecisionReader
 from p2pwatch.application.ports.driven.decision_writer import DecisionWriter
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.observation_reader import ObservationReader
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
-from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.file_target_decision import (
     DatedDecision,
@@ -49,7 +49,7 @@ class FileEvaluator:
         decision_reader: DecisionReader,
         engine: MatchingEngine,
         waker: Waker,
-        dispatch: EventDispatch,
+        event_dispatcher: EventDispatcher,
         wall_clock: WallClock,
         node_id: NodeId,
     ) -> None:
@@ -58,7 +58,7 @@ class FileEvaluator:
         self._decision_reader = decision_reader
         self._engine = engine
         self._waker = waker
-        self._dispatch = dispatch
+        self._event_dispatcher = event_dispatcher
         self._wall_clock = wall_clock
         self._node_id = node_id
 
@@ -103,7 +103,7 @@ class FileEvaluator:
                 and new_decision.tier is DecisionTier.DOWNLOAD
             ):
                 self._waker.wake(WakeSubject.DOWNLOAD)
-        await self._dispatch(event)
+        self._event_dispatcher.dispatch(event)
         return len(event.changes)
 
     def _change(

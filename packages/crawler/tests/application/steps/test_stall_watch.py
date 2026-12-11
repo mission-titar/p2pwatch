@@ -16,8 +16,8 @@ from p2pwatch.domain.observability.events import (
     ProgressStalledAlertEnded,
 )
 from p2pwatch.domain.watched_activity import WatchedActivity, WatchedCrawl, WatchedDownloads
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 
 pytestmark = pytest.mark.asyncio
@@ -47,12 +47,12 @@ class _Watch:
     ) -> None:
         self.time = FakeTime()
         self._progress = ActivityProgress(monotonic_clock=self.time.monotonic)
-        self._dispatch = FakeEventDispatch()
+        self._dispatch = FakeEventDispatcher()
         self.watch = StallWatch(
             client_name=_AMULED,
             watched=[_ED2K, _KAD, _DOWNLOADS],
             activity_progress=self._progress,
-            node_health=build_node_health(dispatch=self._dispatch),
+            node_health=build_node_health(event_dispatcher=self._dispatch),
             monotonic_clock=self.time.monotonic,
             node_id=_NODE_ID,
             look_interval=look_interval,

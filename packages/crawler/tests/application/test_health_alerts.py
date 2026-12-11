@@ -29,12 +29,12 @@ from p2pwatch.domain.status_reading import (
     client_dependency,
 )
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_search_client import make_unreachable
 from tests.fakes.adapters.driven.fake_status_client import FakeStatusClient
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.download_cycle import NODE_ID, build_cycle
 from tests.support.application.steps.node_health import build_node_health
 
@@ -70,7 +70,7 @@ class _Reading(Protocol):
 
 
 async def _alerts(
-    readings: Sequence[_Reading], *, alert_dispatch: FakeEventDispatch
+    readings: Sequence[_Reading], *, alert_dispatch: FakeEventDispatcher
 ) -> list[tuple[int, Event]]:
     """Takes each reading in turn and keeps each alert event dispatched at it, with its number,
     the first one 1."""
@@ -83,15 +83,15 @@ async def _alerts(
 
 
 async def _status_alerts(*readings: _StatusReading) -> list[tuple[int, Event]]:
-    alert_dispatch, fake_time = FakeEventDispatch(), FakeTime()
+    alert_dispatch, fake_time = FakeEventDispatcher(), FakeTime()
     watcher = StatusWatcher(
         client_name=_AMULED,
         client=FakeStatusClient(list(readings)),
         wall_clock=fake_time.wall,
         monotonic_clock=fake_time.monotonic,
-        dispatch=FakeEventDispatch(),
+        event_dispatcher=FakeEventDispatcher(),
         status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
-        node_health=build_node_health(dispatch=alert_dispatch),
+        node_health=build_node_health(event_dispatcher=alert_dispatch),
         client_dependency=client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=NODE_ID),
         channel_dependencies={
             channel: channel_dependency(
@@ -118,13 +118,13 @@ class _FreeSpaceReading:
 
 
 async def _disk_alerts(*free_readings: int) -> list[tuple[int, Event]]:
-    alert_dispatch, meter = FakeEventDispatch(), FakeFreeSpaceMeter(free_readings[0])
+    alert_dispatch, meter = FakeEventDispatcher(), FakeFreeSpaceMeter(free_readings[0])
     cycle = build_cycle(
         client=FakeDownloadClient(),
         tracked_download_store=FakeTrackedDownloadStore(),
         free_space_meter=meter,
         min_free=_FLOOR,
-        health_dispatch=alert_dispatch,
+        health_event_dispatcher=alert_dispatch,
     )
     readings = [_FreeSpaceReading(free=free, meter=meter, cycle=cycle) for free in free_readings]
     return await _alerts(readings, alert_dispatch=alert_dispatch)

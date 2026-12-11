@@ -20,6 +20,9 @@ import pytest
 import yaml
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
+from p2pwatch.adapters.driven.observability.observability_event_dispatcher import (
+    ObservabilityEventDispatcher,
+)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_backoff_state_store import (
     SqliteBackoffStateStore,
 )
@@ -35,7 +38,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
 )
 from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
-from p2pwatch.application.steps.observability_dispatcher import ObservabilityDispatcher
 from p2pwatch.composition.crawler_composition import CrawlerComposition
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
@@ -467,7 +469,7 @@ async def test_a_reading_of_both_channels_connected_and_connectable_records_ever
         "kad": {"state": "connected", "firewalled_tcp": False},
     }
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
-    dispatcher_logger = logging.getLogger(ObservabilityDispatcher.__module__)
+    dispatcher_logger = logging.getLogger(ObservabilityEventDispatcher.__module__)
     # Its handler runs on the loop, so the reading's records end before the stop is seen.
     sigterm = _SigtermAtRecord(
         "status amuled kad: connected yes, connectable yes",
@@ -570,7 +572,7 @@ async def test_a_node_whose_password_amuled_refuses_runs_alerts_and_logs_in_once
     config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path))
     api = FakeAmuleApi(password="another")
     alert = "amuled refuses the password: check the configuration: impact: no search, no download"
-    dispatcher_logger = logging.getLogger(ObservabilityDispatcher.__module__)
+    dispatcher_logger = logging.getLogger(ObservabilityEventDispatcher.__module__)
     sigterm = _SigtermAtRecord(alert, default_handler=signal.getsignal(signal.SIGTERM))
     dispatcher_logger.addHandler(sigterm)
     try:
@@ -598,7 +600,7 @@ async def test_a_status_interval_of_50_ms_alerts_amuled_unreachable_for_a_tenth_
         503, code="daemon_unreachable"
     )
     alert = "amuled unreachable for 0.1 s: impact: no search, no download"
-    dispatcher_logger = logging.getLogger(ObservabilityDispatcher.__module__)
+    dispatcher_logger = logging.getLogger(ObservabilityEventDispatcher.__module__)
     sigterm = _SigtermAtRecord(alert, default_handler=signal.getsignal(signal.SIGTERM))
     dispatcher_logger.addHandler(sigterm)
     try:
@@ -663,7 +665,7 @@ async def test_a_node_starting_while_amuled_is_down_tries_its_login_before_it_st
         503, code="daemon_unreachable"
     )
     alert = "amuled unreachable for 0.1 s: impact: no search, no download"
-    dispatcher_logger = logging.getLogger(ObservabilityDispatcher.__module__)
+    dispatcher_logger = logging.getLogger(ObservabilityEventDispatcher.__module__)
     # Stopped once the first iterations have ended: one cut at its connect would leave its socket
     # open.
     sigterm = _SigtermAtRecord(alert, default_handler=signal.getsignal(signal.SIGTERM))

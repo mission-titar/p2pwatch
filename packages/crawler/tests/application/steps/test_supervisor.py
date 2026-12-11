@@ -23,11 +23,12 @@ from p2pwatch.application.steps.supervisor import WAIT_AFTER_A_BUG, Supervisor
 from p2pwatch.domain.client_errors import SearchFailedError
 from p2pwatch.domain.health.external_dependency import HealthAlert
 from p2pwatch.domain.identifiers import NodeId
-from p2pwatch.domain.observability.events import Event, JobBugsAlert, JobBugsAlertEnded
+from p2pwatch.domain.observability.events import JobBugsAlert, JobBugsAlertEnded
 from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlockingMonotonicClock
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
+from tests.fakes.adapters.driven.fake_refusing_event_dispatcher import FakeRefusingEventDispatcher
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, running_virtual_loop
@@ -470,16 +471,6 @@ async def test_the_alert_of_a_job_s_bugs_ends_at_its_third_iteration_in_a_row_wi
     assert held == [[_bugs_alert("status reading amuled")], []]
 
 
-@dataclass(frozen=True, kw_only=True)
-class _DispatchRaising:
-    """A dispatch raising ``refused`` at each event."""
-
-    refused: Exception
-
-    async def __call__(self, event: Event) -> None:
-        raise self.refused
-
-
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
 async def test_an_opening_of_a_job_s_alert_that_raises_fails_that_iteration_alone() -> None:
@@ -493,7 +484,9 @@ async def test_an_opening_of_a_job_s_alert_that_raises_fails_that_iteration_alon
         broken,
         searching,
         seconds=135.0,
-        node_health=build_node_health(dispatch=_DispatchRaising(refused=refused)),
+        node_health=build_node_health(
+            event_dispatcher=FakeRefusingEventDispatcher(refused=refused)
+        ),
         logger=logger,
     )
 
@@ -503,17 +496,6 @@ async def test_an_opening_of_a_job_s_alert_that_raises_fails_that_iteration_alon
         *[LoggedLine(level="error", message=bug_in, error=bug)] * 3,
         LoggedLine(level="error", message=bug_in, error=refused),
     ]
-
-
-@dataclass(frozen=True, kw_only=True)
-class _DispatchRaisingAtTheEnd:
-    """A dispatch raising ``refused`` at the end of a job's bugs alert, at no other event."""
-
-    refused: Exception
-
-    async def __call__(self, event: Event) -> None:
-        if isinstance(event, JobBugsAlertEnded):
-            raise self.refused
 
 
 @pytest.mark.virtual_time
@@ -531,7 +513,11 @@ async def test_an_end_of_a_job_s_alert_that_raises_fails_that_iteration_alone_ne
         broken,
         searching,
         seconds=275.0,
-        node_health=build_node_health(dispatch=_DispatchRaisingAtTheEnd(refused=refused)),
+        node_health=build_node_health(
+            event_dispatcher=FakeRefusingEventDispatcher(
+                refused=refused, refused_kind=JobBugsAlertEnded
+            )
+        ),
         logger=logger,
     )
 

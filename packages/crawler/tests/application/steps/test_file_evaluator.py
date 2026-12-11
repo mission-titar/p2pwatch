@@ -27,11 +27,11 @@ from p2pwatch.domain.observability.events import DecisionChange, DecisionsRecord
 from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.store_error import StoreError
 from p2pwatch.domain.wake_subject import WakeSubject
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_ticking_wall_clock import FakeTickingWallClock
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.adapters.driven.fake_wall_clock import FakeWallClock
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.catalog_rows import count_decisions, decision_node_ids, insert_file
 
@@ -149,7 +149,7 @@ def _file_evaluator(
     decision_store: SqliteDecisionStore,
     engine: MatchingEngine,
     waker: FakeWaker,
-    dispatch: FakeEventDispatch,
+    event_dispatcher: FakeEventDispatcher,
     wall_clock: WallClock,
 ) -> FileEvaluator:
     return FileEvaluator(
@@ -158,7 +158,7 @@ def _file_evaluator(
         decision_reader=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         wall_clock=wall_clock,
         node_id=_NODE_ID,
     )
@@ -172,7 +172,7 @@ async def _record(
     decision_store: SqliteDecisionStore,
     engine: MatchingEngine,
     waker: FakeWaker,
-    dispatch: FakeEventDispatch,
+    event_dispatcher: FakeEventDispatcher,
     wall_clock: FakeWallClock,
 ) -> int:
     observation_store.record_observation(
@@ -187,7 +187,7 @@ async def _record(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         wall_clock=wall_clock,
     )
     return await evaluator.evaluate(
@@ -205,7 +205,7 @@ async def test_new_decision_is_recorded_emitted_and_nudged(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = await _record(
         _HASH_DL,
         filename=_DL_NAME,
@@ -213,7 +213,7 @@ async def test_new_decision_is_recorded_emitted_and_nudged(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -234,7 +234,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = await _record(
         _HASH_MULTI,
         filename=_MULTI_NAME,
@@ -242,7 +242,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 2
@@ -263,7 +263,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert again == 0
@@ -283,7 +283,7 @@ async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_red
         "CREATE TRIGGER refuse_062b BEFORE INSERT ON match_decisions WHEN NEW.target_id = '062B'"
         " BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
     )
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     with pytest.raises(StoreError, match="injected failure"):
         await _record(
             _HASH_MULTI,
@@ -292,7 +292,7 @@ async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_red
             decision_store=decision_store,
             engine=engine,
             waker=waker,
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             wall_clock=wall_clock,
         )
     assert decision_store.read_latest_decisions(_key(_HASH_MULTI)) == {}
@@ -305,7 +305,7 @@ async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_red
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 2
@@ -323,7 +323,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     await _record(
         _HASH_DL,
         filename=_NOTIFY_NAME,
@@ -331,7 +331,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     written = await _record(
@@ -341,7 +341,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -375,7 +375,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     first = await _record(
         _HASH_CAT,
         filename=_CAT_NAME,
@@ -383,7 +383,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     second = await _record(
@@ -393,7 +393,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert (first, second) == (1, 0)
@@ -425,7 +425,7 @@ async def test_a_target_no_name_supports_is_retracted_without_nudge(
         decided_at=wall_clock.now(),
         node_id=NodeId("seed-node"),
     )
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = await _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
@@ -433,7 +433,7 @@ async def test_a_target_no_name_supports_is_retracted_without_nudge(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -474,7 +474,7 @@ async def test_every_unsupported_target_is_retracted(
         target_id=TargetId("062B"),
         decided_at=wall_clock.now(),
     )
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = await _record(
         _HASH_MULTI,
         filename=_DISCARD_NAME,
@@ -482,7 +482,7 @@ async def test_every_unsupported_target_is_retracted(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 2
@@ -527,7 +527,7 @@ async def test_already_retracted_then_none_is_a_no_op(
             )
         ]
     )
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = await _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
@@ -535,7 +535,7 @@ async def test_already_retracted_then_none_is_a_no_op(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 0
@@ -551,7 +551,7 @@ async def test_never_matched_then_none_is_a_no_op(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = await _record(
         _HASH_NEVER,
         filename=_DISCARD_NAME,
@@ -559,7 +559,7 @@ async def test_never_matched_then_none_is_a_no_op(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 0
@@ -576,7 +576,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = await _record(
         _HASH_CAT,
         filename=_CAT_NAME,
@@ -584,7 +584,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert written == 1
@@ -600,7 +600,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
     wall_clock: FakeWallClock,
 ) -> None:
     # Regression (spec amuleapi-migration §8.4): names of one hash used to alternate decisions.
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = [
         await _record(
             _HASH_DL,
@@ -609,7 +609,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
             decision_store=decision_store,
             engine=engine,
             waker=waker,
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             wall_clock=wall_clock,
         )
         for name in (_DL_NAME, _DISCARD_NAME, _DL_NAME, _DISCARD_NAME)
@@ -626,7 +626,7 @@ async def test_a_weaker_name_seen_again_does_not_downgrade_the_decision(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = [
         await _record(
             _HASH_DL,
@@ -635,7 +635,7 @@ async def test_a_weaker_name_seen_again_does_not_downgrade_the_decision(
             decision_store=decision_store,
             engine=engine,
             waker=waker,
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             wall_clock=wall_clock,
         )
         for name in (_NOTIFY_NAME, _DL_NAME, _NOTIFY_NAME, _DL_NAME)
@@ -662,7 +662,7 @@ async def test_the_event_names_the_file_by_its_most_sourced_name(
             node_id=_NODE_ID,
         )
     )
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     await _record(
         _HASH_DL,
         filename=_NOTIFY_NAME,
@@ -670,7 +670,7 @@ async def test_the_event_names_the_file_by_its_most_sourced_name(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     assert dispatch.events == [_decisions(_HASH_DL, filename=_DL_NAME, changes=[_DL_DECIDED])]
@@ -694,7 +694,7 @@ async def test_a_target_gone_from_the_targets_is_retracted(
     _seed_decision(
         decision_store, native_id=_HASH_CAT, target_id=TargetId("999Z"), decided_at=wall_clock.now()
     )
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     await _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
@@ -702,7 +702,7 @@ async def test_a_target_gone_from_the_targets_is_retracted(
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     # The target gone, its change carries no title.
@@ -725,13 +725,13 @@ async def test_a_file_never_observed_raises_naming_it_before_any_write(
     _seed_decision(
         decision_store, native_id=_HASH_CAT, target_id=TargetId("062A"), decided_at=wall_clock.now()
     )
-    dispatch, waker = FakeEventDispatch(), FakeWaker()
+    dispatch, waker = FakeEventDispatcher(), FakeWaker()
     evaluator = _file_evaluator(
         observation_store,
         decision_store=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
     with pytest.raises(RuntimeError, match=_HASH_CAT):
@@ -768,7 +768,7 @@ async def test_each_row_carries_the_instant_read_right_before_its_write(
         decision_store=decision_store,
         engine=engine,
         waker=FakeWaker(),
-        dispatch=FakeEventDispatch(),
+        event_dispatcher=FakeEventDispatcher(),
         wall_clock=FakeTickingWallClock(FakeTime(start)),
     )
     await evaluator.evaluate(
@@ -805,7 +805,7 @@ async def test_nothing_is_awaited_between_a_decision_s_write_and_its_notificatio
 ) -> None:
     # The next evaluation sees no change, so an iteration cut between the two would lose it for
     # good.
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     dispatch.watch_for_a_suspension()
 
     await _record(
@@ -815,7 +815,7 @@ async def test_nothing_is_awaited_between_a_decision_s_write_and_its_notificatio
         decision_store=decision_store,
         engine=engine,
         waker=FakeWaker(),
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
 

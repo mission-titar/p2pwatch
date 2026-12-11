@@ -781,7 +781,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  uc["étape<br/>dispatch(Event)"]
+  uc["étape<br/>EventDispatcher.dispatch(Event)"]
   desc["plan_observability()<br/>→ ObservabilityPlan"]
   disp["Dispatcher"]
   log["logs"]
@@ -803,8 +803,8 @@ flowchart LR
 Le **domaine** émet des `Event` purs ; une **politique** pure (`plan_observability`) les route vers des
 `ObservabilityPlan` (sévérité de log + `CounterIncrement` et `GaugeSetting` des métriques du
 nœud + notification, dont le genre donne l'audience COMMUNITY ou OPERATIONS) ;
-l'**étape** `ObservabilityDispatcher` (`application/steps/observability_dispatcher.py`) les applique.
-Les autres étapes reçoivent sa méthode `dispatch` comme un rappel, `EventDispatch` : leurs tests y
+l'**adaptateur piloté** `ObservabilityEventDispatcher` (`adapters/driven/observability/`) les
+applique. Les étapes l'appellent par leur port piloté `EventDispatcher`, synchrone : leurs tests y
 branchent un espion qui garde chaque événement, les textes se vérifiant dans les tests de la
 politique, du rendu par apprise et du câblage.
 Il n'envoie pas la notification : il la laisse, sans rien attendre, dans la boîte d'envoi, le store
@@ -1031,7 +1031,7 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 | Matching | `domain/matching/` (moteur + politique `deploy/matcher.yml`) |
 | Frontière amuleapi | `adapters/driven/amule_api/` (client / mapping / erreurs) ; ports `application/ports/driven/search_client.py`, `download_client.py`, `source_client.py` |
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
-| Observabilité | `domain/observability/`, `application/steps/observability_dispatcher.py`, `application/steps/notification_sender.py`, `adapters/driven/asyncio_pending_notification_store.py` (la boîte d'envoi), `adapters/driven/observability/` |
+| Observabilité | `domain/observability/`, `application/ports/driven/event_dispatcher.py`, `application/steps/notification_sender.py`, `adapters/driven/asyncio_pending_notification_store.py` (la boîte d'envoi), `adapters/driven/observability/` (`ObservabilityEventDispatcher`, `AppriseNotifier`) |
 | Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque destination de notification de `notification_destination.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/activity_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque activité surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
 | WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits) ; le one-shot : `main` construit le service `application/services/boot_container_service.py`, que la ligne de commande appelle sur les variables qu'elle a lues ; le port-sync : `main` lance la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui lit ses variables puis assemble `application/port_sync_lifecycle.py`, dans le bloc où la ligne de commande change un refus en ligne et en code de sortie) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |

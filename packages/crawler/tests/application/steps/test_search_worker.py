@@ -26,6 +26,7 @@ from p2pwatch.domain.observability.events import (
 from p2pwatch.domain.observation import ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_search_client import (
@@ -35,7 +36,6 @@ from tests.fakes.adapters.driven.fake_search_client import (
 )
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.catalog_rows import (
     count_decisions,
@@ -88,25 +88,25 @@ def _worker(
     engine: MatchingEngine,
     backoff: BackoffRegistry,
     fake_time: FakeTime,
-    dispatch: FakeEventDispatch | None = None,
+    event_dispatcher: FakeEventDispatcher | None = None,
     logger: FakeLogger | None = None,
     cataloguer_logger: FakeLogger | None = None,
 ) -> SearchWorker:
-    dispatch = dispatch or FakeEventDispatch()
+    event_dispatcher = event_dispatcher or FakeEventDispatcher()
     file_evaluator = FileEvaluator(
         observation_reader=observation_store,
         decision_writer=decision_store,
         decision_reader=decision_store,
         engine=engine,
         waker=FakeWaker(),
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         wall_clock=fake_time.wall,
         node_id=_NODE_ID,
     )
     cataloguer = Cataloguer(
         observation_writer=observation_store,
         file_evaluator=file_evaluator,
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         wall_clock=fake_time.wall,
         node_id=_NODE_ID,
         logger=cataloguer_logger or FakeLogger(),
@@ -116,7 +116,7 @@ def _worker(
         client=client,
         backoff=backoff,
         cataloguer=cataloguer,
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         logger=logger or FakeLogger(),
     )
 
@@ -505,7 +505,7 @@ async def test_successful_search_emits_search_executed_with_network_and_counts(
     # A successful ed2k search dispatches SearchExecuted FIRST, labelled with its client,
     # before the per-observation events (ObservationRecorded, DecisionsRecorded).
     fake_time = FakeTime()
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     client = FakeSearchClient(results=[(_reported_file(),)], skipped_result_count=2)
     worker = _worker(
         client,
@@ -514,7 +514,7 @@ async def test_successful_search_emits_search_executed_with_network_and_counts(
         engine=engine,
         backoff=_registry(fake_time),
         fake_time=fake_time,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
     )
     await worker.search(Keyword("keroro"), channel=Channel("ed2k"))
     amule, ed2k = ClientName("amule-1"), Channel("ed2k")
@@ -538,7 +538,7 @@ async def test_search_failure_dispatches_search_failed(
     # An application-level channel failure (SearchFailedError) dispatches
     # SearchFailed(client, channel).
     fake_time = FakeTime()
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     client = FakeSearchClient(search_failures=[make_search_failed()])
     worker = _worker(
         client,
@@ -547,7 +547,7 @@ async def test_search_failure_dispatches_search_failed(
         engine=engine,
         backoff=_registry(fake_time),
         fake_time=fake_time,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
     )
     with pytest.raises(SearchFailedError):  # once its event is dispatched
         await worker.search(Keyword("keroro"), channel=Channel("ed2k"))
@@ -565,7 +565,7 @@ async def test_transport_failure_during_search_dispatches_client_unreachable(
 ) -> None:
     # A transport failure during search (dead stream) dispatches ClientUnreachable.
     fake_time = FakeTime()
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     client = FakeSearchClient(search_failures=[make_unreachable()], results=[(_reported_file(),)])
     worker = _worker(
         client,
@@ -574,7 +574,7 @@ async def test_transport_failure_during_search_dispatches_client_unreachable(
         engine=engine,
         backoff=_registry(fake_time),
         fake_time=fake_time,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
     )
     with pytest.raises(ClientUnreachableError):  # once its event is dispatched
         await worker.search(Keyword("keroro"), channel=Channel("ed2k"))

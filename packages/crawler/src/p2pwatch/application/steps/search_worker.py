@@ -3,11 +3,11 @@ earns, per client when unreachable and per channel when refused."""
 
 from datetime import timedelta
 
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.search_client import SearchClient
 from p2pwatch.application.steps.backoff_registry import BackoffRegistry
 from p2pwatch.application.steps.cataloguer import Cataloguer
-from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.client_errors import ClientUnreachableError, SearchFailedError
 from p2pwatch.domain.identifiers import Channel, ClientName, Keyword
 from p2pwatch.domain.observability.events import (
@@ -35,7 +35,7 @@ class SearchWorker:
         client: SearchClient,
         backoff: BackoffRegistry,
         cataloguer: Cataloguer,
-        dispatch: EventDispatch,
+        event_dispatcher: EventDispatcher,
         logger: Logger,
     ) -> None:
         self._client_name = client_name
@@ -43,7 +43,7 @@ class SearchWorker:
         self._client = client
         self._backoff = backoff
         self._cataloguer = cataloguer
-        self._dispatch = dispatch
+        self._event_dispatcher = event_dispatcher
         self._logger = logger
 
     @property
@@ -70,7 +70,7 @@ class SearchWorker:
     ) -> list[int | None]:
         """Per-obs pipeline; returns each file's decision rows written, ``None`` for one a
         ``StoreError`` left unrecorded, ABSORBED inside ``Cataloguer.catalog``."""
-        await self._dispatch(
+        self._event_dispatcher.dispatch(
             SearchExecuted(
                 client_name=self._client_name,
                 channel=channel,
@@ -103,7 +103,9 @@ class SearchWorker:
                 error,
                 delay.total_seconds(),
             )
-            await self._dispatch(SearchFailed(client_name=self._client_name, channel=channel))
+            self._event_dispatcher.dispatch(
+                SearchFailed(client_name=self._client_name, channel=channel)
+            )
             raise
         except ClientUnreachableError as error:
             delay = self._backoff.record_failure(self._client_backoff_key)
@@ -113,7 +115,7 @@ class SearchWorker:
                 error,
                 delay.total_seconds(),
             )
-            await self._dispatch(ClientUnreachable(client_name=self._client_name))
+            self._event_dispatcher.dispatch(ClientUnreachable(client_name=self._client_name))
             raise
         written = await self._record_observations(channel, answer=answer)
         self._backoff.reset(channel_backoff_key)

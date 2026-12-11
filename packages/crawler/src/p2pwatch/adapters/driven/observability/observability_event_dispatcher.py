@@ -1,10 +1,11 @@
-"""The dispatch step: plans an ``Event``, logs it, writes its node metrics, and leaves its
+"""The event dispatcher: plans an ``Event``, logs it, writes its node metrics, and leaves its
 notification for each destination of its audience but the one its plan skips, awaiting nothing, for
 the notifier's job to send."""
 
 from collections.abc import Sequence
-from typing import Protocol, assert_never
+from typing import assert_never
 
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.node_metric_writer import NodeMetricWriter
 from p2pwatch.application.ports.driven.pending_notification_writer import (
@@ -17,12 +18,7 @@ from p2pwatch.domain.observability.policy import audience_of, plan_observability
 from p2pwatch.domain.observability.severity import Severity
 
 
-# Dispatches a step's ``event``, such as ``ObservabilityDispatcher.dispatch``.
-class EventDispatch(Protocol):
-    async def __call__(self, event: Event) -> None: ...
-
-
-class ObservabilityDispatcher:
+class ObservabilityEventDispatcher(EventDispatcher):
     """One dispatch point, three outputs: the log line, the node metrics, and the notification,
     such as a tier rise left for the community's Discord webhook."""
 
@@ -39,8 +35,8 @@ class ObservabilityDispatcher:
         self._pending_notification_writer = pending_notification_writer
         self._destinations = destinations
 
-    async def dispatch(self, event: Event) -> None:
-        """Logs ``event``, writes its node metrics and leaves its notification, with no await: a
+    def dispatch(self, event: Event) -> None:
+        """Logs ``event``, writes its node metrics and leaves its notification, with no await: an
         iteration cut after a decision's write has left its notification."""
         plan = plan_observability(event)
         self._log_at_severity(plan.severity, message=plan.message)

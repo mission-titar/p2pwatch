@@ -16,9 +16,9 @@ from p2pwatch.domain.observability.events import (
     JobBugsAlertEnded,
 )
 from p2pwatch.domain.status_reading import CLIENT_UNREACHABLE, client_dependency
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 
 pytestmark = pytest.mark.asyncio
 
@@ -30,7 +30,7 @@ class _AmuleHealth:
 
     def __init__(self) -> None:
         self.logger = FakeLogger()
-        self.dispatch = FakeEventDispatch()
+        self.dispatch = FakeEventDispatcher()
         self.open_alerts = InMemoryOpenAlertStore()
         self.time = FakeTime()
         self.amule = client_dependency(
@@ -38,7 +38,7 @@ class _AmuleHealth:
         )
         self.node_health = NodeHealth(
             logger=self.logger,
-            dispatch=self.dispatch,
+            event_dispatcher=self.dispatch,
             open_alert_writer=self.open_alerts,
             wall_clock=self.time.wall,
         )

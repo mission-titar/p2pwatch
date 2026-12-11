@@ -24,13 +24,13 @@ from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlocki
 from tests.fakes.adapters.driven.fake_broken_free_space_meter import FakeBrokenFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationReader
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.download_cycle import (
     DOWNLOADS,
     HASH_A,
@@ -299,14 +299,14 @@ async def test_an_unmeasurable_output_directory_admits_nothing_and_does_not_rais
     observation_reader = FakeObservationReader(
         observations={HASH_A: observation(HASH_A, filename="x", size_bytes=100)}
     )
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     cycle = build_cycle(
         client=client,
         tracked_download_store=tracked_download_store,
         decision_reader=decision_reader,
         observation_reader=observation_reader,
         free_space_meter=FakeBrokenFreeSpaceMeter(),
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
     )
     await cycle.run_once()
     assert client.started == []
@@ -319,7 +319,7 @@ async def _alerts_over_a_quarter_hour(
 ) -> list[tuple[int, Event]]:
     """Each alert's minute and event while amuled's downloads take a round a minute on one
     candidate for 15 min, the stall watch looking before each round."""
-    fake_time, alert_dispatch = FakeTime(), FakeEventDispatch()
+    fake_time, alert_dispatch = FakeTime(), FakeEventDispatcher()
     progress = ActivityProgress(monotonic_clock=fake_time.monotonic)
     cycle = build_cycle(
         client=FakeDownloadClient(),
@@ -331,14 +331,14 @@ async def _alerts_over_a_quarter_hour(
         free_space_meter=free_space_meter,
         fake_time=fake_time,
         logger=logger,
-        health_dispatch=alert_dispatch,
+        health_event_dispatcher=alert_dispatch,
         activity_progress=progress,
     )
     watch = StallWatch(
         client_name=ClientName("amuled"),
         watched=[DOWNLOADS],
         activity_progress=progress,
-        node_health=build_node_health(dispatch=alert_dispatch),
+        node_health=build_node_health(event_dispatcher=alert_dispatch),
         monotonic_clock=fake_time.monotonic,
         node_id=NODE_ID,
         look_interval=timedelta(minutes=1),

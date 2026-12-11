@@ -34,6 +34,7 @@ from p2pwatch.domain.status_reading import (
     channel_dependency,
     client_dependency,
 )
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
@@ -41,7 +42,6 @@ from tests.fakes.adapters.driven.fake_search_client import make_unreachable
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_status_client import FakeStatusClient
 from tests.fakes.adapters.driven.fake_time import FakeTime
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import running_virtual_loop
 
@@ -61,13 +61,13 @@ class _Dispatched:
     dispatches, each timed by ``time_the_latest_alerts``."""
 
     def __init__(self, fake_time: FakeTime) -> None:
-        self.dispatch = FakeEventDispatch()
-        self.alert_dispatch = FakeEventDispatch()
+        self.dispatch = FakeEventDispatcher()
+        self.alert_dispatch = FakeEventDispatcher()
         self._fake_time, self._start = fake_time, fake_time.monotonic.now()
         self.alerts: list[tuple[float, Event]] = []
         self.health_logger = FakeLogger()
         self.node_health = build_node_health(
-            dispatch=self.alert_dispatch, logger=self.health_logger
+            event_dispatcher=self.alert_dispatch, logger=self.health_logger
         )
 
     def time_the_latest_alerts(self) -> None:
@@ -103,7 +103,7 @@ def _status_watcher(
         client=client,
         wall_clock=fake_time.wall,
         monotonic_clock=fake_time.monotonic,
-        dispatch=dispatched.dispatch,
+        event_dispatcher=dispatched.dispatch,
         status_reading_writer=status_reading_writer or InMemoryStatusReadingStore((client_name,)),
         node_health=dispatched.node_health,
         client_dependency=client_dependency(
@@ -459,7 +459,7 @@ async def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs
         client=FakeStatusClient([refused] * 5),
         wall_clock=FakeLoopWallClock(loop),
         monotonic_clock=monotonic_clock,
-        dispatch=dispatched.dispatch,
+        event_dispatcher=dispatched.dispatch,
         status_reading_writer=InMemoryStatusReadingStore((_AMULED,)),
         node_health=dispatched.node_health,
         client_dependency=client_dependency(_AMULED, status_interval=_A_MINUTE, node_id=_NODE_ID),

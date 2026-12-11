@@ -23,11 +23,11 @@ from p2pwatch.domain.observability.events import (
 )
 from p2pwatch.domain.observation import ReportedFile
 from p2pwatch.domain.wake_subject import WakeSubject
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.adapters.driven.fake_wall_clock import FakeWallClock
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.catalog_rows import (
     count_decisions,
@@ -53,7 +53,7 @@ def _cataloguer(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
     waker: FakeWaker,
-    dispatch: FakeEventDispatch,
+    event_dispatcher: FakeEventDispatcher,
     logger: FakeLogger,
 ) -> Cataloguer:
     file_evaluator = FileEvaluator(
@@ -62,14 +62,14 @@ def _cataloguer(
         decision_reader=decision_store,
         engine=engine,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         wall_clock=wall_clock,
         node_id=_NODE_ID,
     )
     return Cataloguer(
         observation_writer=observation_store,
         file_evaluator=file_evaluator,
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         wall_clock=wall_clock,
         node_id=_NODE_ID,
         logger=logger,
@@ -95,7 +95,7 @@ async def test_observation_is_always_recorded_even_when_discarded(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     changed = await _cataloguer(
         observation_store,
@@ -103,7 +103,7 @@ async def test_observation_is_always_recorded_even_when_discarded(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DISCARD, filename="random.txt"),
@@ -131,7 +131,7 @@ async def test_the_observation_carries_the_clocks_instant(
         engine=engine,
         wall_clock=wall_clock,
         waker=FakeWaker(),
-        dispatch=FakeEventDispatch(),
+        event_dispatcher=FakeEventDispatcher(),
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DISCARD, filename="random.txt"),
@@ -152,7 +152,7 @@ async def test_new_decision_is_persisted_and_nudged(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     changed = await _cataloguer(
         observation_store,
@@ -160,7 +160,7 @@ async def test_new_decision_is_persisted_and_nudged(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DL, filename=_DL_NAME),
@@ -187,7 +187,7 @@ async def test_unchanged_decision_is_not_reappended_or_nudged(
     fake_time: FakeTime,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     reported_file = _reported_file(_HASH_CAT, filename="keroro something.avi")
     assert (
@@ -197,7 +197,7 @@ async def test_unchanged_decision_is_not_reappended_or_nudged(
             engine=engine,
             wall_clock=wall_clock,
             waker=waker,
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             logger=FakeLogger(),
         ).catalog(
             reported_file,
@@ -215,7 +215,7 @@ async def test_unchanged_decision_is_not_reappended_or_nudged(
             engine=engine,
             wall_clock=wall_clock,
             waker=waker,
-            dispatch=dispatch,
+            event_dispatcher=dispatch,
             logger=FakeLogger(),
         ).catalog(
             reported_file,
@@ -239,7 +239,7 @@ async def test_changed_decision_is_reappended_and_nudged_again(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     await _cataloguer(
         observation_store,
@@ -247,7 +247,7 @@ async def test_changed_decision_is_reappended_and_nudged_again(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DL, filename=_NOTIFY_NAME),
@@ -261,7 +261,7 @@ async def test_changed_decision_is_reappended_and_nudged_again(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DL, filename=_DL_NAME),
@@ -291,7 +291,7 @@ async def test_persistence_error_is_absorbed_and_cycle_continues(
         "CREATE TRIGGER boom BEFORE INSERT ON observations"
         " BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
     )
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     logger = FakeLogger()
     changed = await _cataloguer(
@@ -300,7 +300,7 @@ async def test_persistence_error_is_absorbed_and_cycle_continues(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=logger,
     ).catalog(
         _reported_file(_HASH_DL, filename=_DL_NAME),
@@ -328,7 +328,7 @@ async def test_signal_consumer_awaits_the_nudge(
 ) -> None:
     # The hub IS consumed by an await (not dead code, DECISION 9): a consumer sleeps
     # on the subject and is woken by the post-commit wake.
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     waiter = asyncio.create_task(waker.wait(WakeSubject.DOWNLOAD))
     await asyncio.sleep(0)  # noqa: TID251
@@ -339,7 +339,7 @@ async def test_signal_consumer_awaits_the_nudge(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DL, filename=_DL_NAME),
@@ -359,7 +359,7 @@ async def test_download_tier_decision_also_nudges_the_download_subject(
     wall_clock: FakeWallClock,
 ) -> None:
     # a NEW "download"-tier decision wakes the "download" subject (the download job, DECISION DV9).
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     changed = await _cataloguer(
         observation_store,
@@ -367,7 +367,7 @@ async def test_download_tier_decision_also_nudges_the_download_subject(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DL, filename=_DL_NAME),
@@ -387,7 +387,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     wall_clock: FakeWallClock,
 ) -> None:
     # a "catalog"-tier decision NEVER wakes the "download" subject.
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     changed = await _cataloguer(
         observation_store,
@@ -395,7 +395,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_CAT, filename="keroro something.avi"),
@@ -414,7 +414,7 @@ async def test_emits_observation_then_decision_on_change(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     reported_file = _reported_file(_HASH_DL, filename=_DL_NAME)  # matches at tier=download
     await _cataloguer(
@@ -423,7 +423,7 @@ async def test_emits_observation_then_decision_on_change(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(reported_file, client_name=ClientName("amuled"), channel=Channel("ed2k"))
     download = DecisionRecord(
@@ -456,7 +456,7 @@ async def test_emits_only_observation_when_discarded(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     reported_file = _reported_file(_HASH_DISCARD, filename="random.txt")  # discarded by the engine
     await _cataloguer(
         observation_store,
@@ -464,7 +464,7 @@ async def test_emits_only_observation_when_discarded(
         engine=engine,
         wall_clock=wall_clock,
         waker=FakeWaker(),
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(reported_file, client_name=ClientName("amuled"), channel=Channel("kad"))
     assert dispatch.events == [
@@ -481,7 +481,7 @@ async def test_multi_segment_observation_records_two_rows(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    dispatch = FakeEventDispatch()
+    dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     changed = await _cataloguer(
         observation_store,
@@ -489,7 +489,7 @@ async def test_multi_segment_observation_records_two_rows(
         engine=engine,
         wall_clock=wall_clock,
         waker=waker,
-        dispatch=dispatch,
+        event_dispatcher=dispatch,
         logger=FakeLogger(),
     ).catalog(
         _reported_file(_HASH_DL, filename="Keroro 062 teletoon.avi"),
