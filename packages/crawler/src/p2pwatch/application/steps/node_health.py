@@ -29,7 +29,7 @@ class NodeHealth:
         self._wall_clock = wall_clock
         self._open: dict[HealthAlert, OpenAlert] = {}
 
-    async def record(self, *, on: ExternalDependency, rule: HealthRule, detected: bool) -> None:
+    def record(self, *, on: ExternalDependency, rule: HealthRule, detected: bool) -> None:
         """Records one check of ``rule`` on ``on``, such as a status reading aMule did not
         answer."""
         transition = on.record(rule=rule, detected=detected)
@@ -40,11 +40,11 @@ class NodeHealth:
         previous, current = transition.previous.value, transition.current.value
         log("%s, %s: %s to %s", on.name, rule.name, previous, current)
         if failing:
-            await self.open_alert(transition.alert)
+            self.open_alert(transition.alert)
         else:
-            await self.end_alert(transition.alert)
+            self.end_alert(transition.alert)
 
-    async def open_alert(self, alert: HealthAlert) -> None:
+    def open_alert(self, alert: HealthAlert) -> None:
         """Dispatches ``alert``'s opening and keeps it open from now, such as a job's bugs; one
         already open does nothing."""
         if alert in self._open:
@@ -53,7 +53,7 @@ class NodeHealth:
         self._open_alert_writer.set_open_alerts(tuple(self._open.values()))
         self._event_dispatcher.dispatch(alert.when_failing)
 
-    async def end_alert(self, alert: HealthAlert) -> None:
+    def end_alert(self, alert: HealthAlert) -> None:
         """Dispatches the end of ``alert`` and drops it, such as a job's bugs once 3 iterations in a
         row met none; one not open does nothing."""
         if self._open.pop(alert, None) is None:

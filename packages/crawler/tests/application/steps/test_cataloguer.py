@@ -86,8 +86,7 @@ def _reported_file(native_id: str, *, filename: str) -> ReportedFile:
     )
 
 
-@pytest.mark.asyncio
-async def test_observation_is_always_recorded_even_when_discarded(
+def test_observation_is_always_recorded_even_when_discarded(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -97,7 +96,7 @@ async def test_observation_is_always_recorded_even_when_discarded(
 ) -> None:
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
-    changed = await _cataloguer(
+    changed = _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -116,8 +115,7 @@ async def test_observation_is_always_recorded_even_when_discarded(
     assert waker.woken_subjects == []
 
 
-@pytest.mark.asyncio
-async def test_the_observation_carries_the_clocks_instant(
+def test_the_observation_carries_the_clocks_instant(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -125,7 +123,7 @@ async def test_the_observation_carries_the_clocks_instant(
     engine: MatchingEngine,
     wall_clock: FakeWallClock,
 ) -> None:
-    await _cataloguer(
+    _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -143,8 +141,7 @@ async def test_the_observation_carries_the_clocks_instant(
     ]
 
 
-@pytest.mark.asyncio
-async def test_new_decision_is_persisted_and_nudged(
+def test_new_decision_is_persisted_and_nudged(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -154,7 +151,7 @@ async def test_new_decision_is_persisted_and_nudged(
 ) -> None:
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
-    changed = await _cataloguer(
+    changed = _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -177,8 +174,7 @@ async def test_new_decision_is_persisted_and_nudged(
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD]
 
 
-@pytest.mark.asyncio
-async def test_unchanged_decision_is_not_reappended_or_nudged(
+def test_unchanged_decision_is_not_reappended_or_nudged(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -191,7 +187,7 @@ async def test_unchanged_decision_is_not_reappended_or_nudged(
     waker = FakeWaker()
     reported_file = _reported_file(_HASH_CAT, filename="keroro something.avi")
     assert (
-        await _cataloguer(
+        _cataloguer(
             observation_store,
             decision_store=decision_store,
             engine=engine,
@@ -209,7 +205,7 @@ async def test_unchanged_decision_is_not_reappended_or_nudged(
     # Second observation of the SAME file a minute later: same catalog decision → no re-append.
     fake_time.advance(timedelta(minutes=1))
     assert (
-        await _cataloguer(
+        _cataloguer(
             observation_store,
             decision_store=decision_store,
             engine=engine,
@@ -230,8 +226,7 @@ async def test_unchanged_decision_is_not_reappended_or_nudged(
     assert waker.woken_subjects == []
 
 
-@pytest.mark.asyncio
-async def test_changed_decision_is_reappended_and_nudged_again(
+def test_changed_decision_is_reappended_and_nudged_again(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -241,7 +236,7 @@ async def test_changed_decision_is_reappended_and_nudged_again(
 ) -> None:
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
-    await _cataloguer(
+    _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -255,7 +250,7 @@ async def test_changed_decision_is_reappended_and_nudged_again(
         channel=Channel("ed2k"),
     )
     # 2nd view of the SAME hash, DOWNLOAD name → decision changes → re-append + wake.
-    changed = await _cataloguer(
+    changed = _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -277,8 +272,7 @@ async def test_changed_decision_is_reappended_and_nudged_again(
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD]
 
 
-@pytest.mark.asyncio
-async def test_persistence_error_is_absorbed_and_cycle_continues(
+def test_persistence_error_is_absorbed_and_cycle_continues(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -294,7 +288,7 @@ async def test_persistence_error_is_absorbed_and_cycle_continues(
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     logger = FakeLogger()
-    changed = await _cataloguer(
+    changed = _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -333,7 +327,7 @@ async def test_signal_consumer_awaits_the_nudge(
     waiter = asyncio.create_task(waker.wait(WakeSubject.DOWNLOAD))
     await asyncio.sleep(0)  # noqa: TID251
     assert not waiter.done()
-    await _cataloguer(
+    _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -350,8 +344,7 @@ async def test_signal_consumer_awaits_the_nudge(
     assert waiter.done()
 
 
-@pytest.mark.asyncio
-async def test_download_tier_decision_also_nudges_the_download_subject(
+def test_download_tier_decision_also_nudges_the_download_subject(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -361,7 +354,7 @@ async def test_download_tier_decision_also_nudges_the_download_subject(
     # a NEW "download"-tier decision wakes the "download" subject (the download job, DECISION DV9).
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
-    changed = await _cataloguer(
+    changed = _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -378,8 +371,7 @@ async def test_download_tier_decision_also_nudges_the_download_subject(
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD]
 
 
-@pytest.mark.asyncio
-async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
+def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -389,7 +381,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     # a "catalog"-tier decision NEVER wakes the "download" subject.
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
-    changed = await _cataloguer(
+    changed = _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -406,8 +398,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     assert waker.woken_subjects == []
 
 
-@pytest.mark.asyncio
-async def test_emits_observation_then_decision_on_change(
+def test_emits_observation_then_decision_on_change(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -417,7 +408,7 @@ async def test_emits_observation_then_decision_on_change(
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
     reported_file = _reported_file(_HASH_DL, filename=_DL_NAME)  # matches at tier=download
-    await _cataloguer(
+    _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -448,8 +439,7 @@ async def test_emits_observation_then_decision_on_change(
     ]
 
 
-@pytest.mark.asyncio
-async def test_emits_only_observation_when_discarded(
+def test_emits_only_observation_when_discarded(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -458,7 +448,7 @@ async def test_emits_only_observation_when_discarded(
 ) -> None:
     dispatch = FakeEventDispatcher()
     reported_file = _reported_file(_HASH_DISCARD, filename="random.txt")  # discarded by the engine
-    await _cataloguer(
+    _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
@@ -472,8 +462,7 @@ async def test_emits_only_observation_when_discarded(
     ]
 
 
-@pytest.mark.asyncio
-async def test_multi_segment_observation_records_two_rows(
+def test_multi_segment_observation_records_two_rows(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -483,7 +472,7 @@ async def test_multi_segment_observation_records_two_rows(
 ) -> None:
     dispatch = FakeEventDispatcher()
     waker = FakeWaker()
-    changed = await _cataloguer(
+    changed = _cataloguer(
         observation_store,
         decision_store=decision_store,
         engine=engine,
