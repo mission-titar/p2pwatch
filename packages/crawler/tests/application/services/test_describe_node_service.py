@@ -2,8 +2,6 @@
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.ports.driving.describe_node_use_case import NodeDescription
 from p2pwatch.application.services.describe_node_service import DescribeNodeService
@@ -32,15 +30,12 @@ def test_describing_the_node_returns_the_state_it_reads() -> None:
     assert description == NodeDescription(node_state=_NODE_STATE, open_alerts=())
 
 
-@pytest.mark.asyncio
-async def test_describing_the_node_returns_the_alerts_its_health_keeps_open_since_each_opened() -> (
-    None
-):
+def test_describing_the_node_returns_the_alerts_its_health_keeps_open_since_each_opened() -> None:
     fake_time, open_alert_store = FakeTime(), InMemoryOpenAlertStore()
     node_health = build_node_health(open_alert_writer=open_alert_store, wall_clock=fake_time.wall)
-    await node_health.open_alert(UNREACHABLE.alert)
+    node_health.open_alert(UNREACHABLE.alert)
     fake_time.advance(timedelta(minutes=15))
-    await node_health.open_alert(WORK_BUGS.alert)
+    node_health.open_alert(WORK_BUGS.alert)
 
     description = DescribeNodeService(
         node_state_reader=FakeNodeStateReader(_NODE_STATE), open_alert_reader=open_alert_store

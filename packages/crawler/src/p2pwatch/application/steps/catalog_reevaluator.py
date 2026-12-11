@@ -90,7 +90,7 @@ class CatalogReevaluator:
             files_reached += 1
             file = observation.reported_file.file
             try:
-                rows_written += await self._file_evaluator.evaluate(
+                rows_written += self._file_evaluator.evaluate(
                     file, base_candidate=observation.reported_file.to_candidate()
                 )
             except ExpectedError as error:

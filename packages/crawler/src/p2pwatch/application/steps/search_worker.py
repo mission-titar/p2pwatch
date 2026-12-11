@@ -65,9 +65,7 @@ class SearchWorker:
             ),
         )
 
-    async def _record_observations(
-        self, channel: Channel, *, answer: SearchAnswer
-    ) -> list[int | None]:
+    def _record_observations(self, channel: Channel, *, answer: SearchAnswer) -> list[int | None]:
         """Per-obs pipeline; returns each file's decision rows written, ``None`` for one a
         ``StoreError`` left unrecorded, ABSORBED inside ``Cataloguer.catalog``."""
         self._event_dispatcher.dispatch(
@@ -79,9 +77,7 @@ class SearchWorker:
             )
         )
         return [
-            await self._cataloguer.catalog(
-                reported_file, client_name=self._client_name, channel=channel
-            )
+            self._cataloguer.catalog(reported_file, client_name=self._client_name, channel=channel)
             for reported_file in answer.reported_files
         ]
 
@@ -117,7 +113,7 @@ class SearchWorker:
             )
             self._event_dispatcher.dispatch(ClientUnreachable(client_name=self._client_name))
             raise
-        written = await self._record_observations(channel, answer=answer)
+        written = self._record_observations(channel, answer=answer)
         self._backoff.reset(channel_backoff_key)
         self._backoff.reset(self._client_backoff_key)
         self._logger.info(

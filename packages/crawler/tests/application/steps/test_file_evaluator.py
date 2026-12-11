@@ -164,7 +164,7 @@ def _file_evaluator(
     )
 
 
-async def _record(
+def _record(
     native_id: str,
     *,
     filename: str,
@@ -190,14 +190,13 @@ async def _record(
         event_dispatcher=event_dispatcher,
         wall_clock=wall_clock,
     )
-    return await evaluator.evaluate(
+    return evaluator.evaluate(
         _key(native_id),
         base_candidate=_reported_file(native_id, filename=filename).to_candidate(),
     )
 
 
-@pytest.mark.asyncio
-async def test_new_decision_is_recorded_emitted_and_nudged(
+def test_new_decision_is_recorded_emitted_and_nudged(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -206,7 +205,7 @@ async def test_new_decision_is_recorded_emitted_and_nudged(
     wall_clock: FakeWallClock,
 ) -> None:
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    written = await _record(
+    written = _record(
         _HASH_DL,
         filename=_DL_NAME,
         observation_store=observation_store,
@@ -225,8 +224,7 @@ async def test_new_decision_is_recorded_emitted_and_nudged(
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD]
 
 
-@pytest.mark.asyncio
-async def test_multi_segment_file_records_both_segments_then_is_idempotent(
+def test_multi_segment_file_records_both_segments_then_is_idempotent(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -235,7 +233,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
     wall_clock: FakeWallClock,
 ) -> None:
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    written = await _record(
+    written = _record(
         _HASH_MULTI,
         filename=_MULTI_NAME,
         observation_store=observation_store,
@@ -256,7 +254,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
         _decisions(_HASH_MULTI, filename=_MULTI_NAME, changes=_MULTI_DECIDED)
     ]
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD, WakeSubject.DOWNLOAD]
-    again = await _record(
+    again = _record(
         _HASH_MULTI,
         filename=_MULTI_NAME,
         observation_store=observation_store,
@@ -270,8 +268,7 @@ async def test_multi_segment_file_records_both_segments_then_is_idempotent(
     assert count_decisions(catalog_connection) == 2
 
 
-@pytest.mark.asyncio
-async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_redoes_them(
+def test_a_refused_second_decision_writes_none_and_the_next_evaluation_redoes_them(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -285,7 +282,7 @@ async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_red
     )
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
     with pytest.raises(StoreError, match="injected failure"):
-        await _record(
+        _record(
             _HASH_MULTI,
             filename=_MULTI_NAME,
             observation_store=observation_store,
@@ -298,7 +295,7 @@ async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_red
     assert decision_store.read_latest_decisions(_key(_HASH_MULTI)) == {}
     assert (dispatch.events, waker.woken_subjects) == ([], [])
     catalog_connection.execute("DROP TRIGGER refuse_062b")
-    written = await _record(
+    written = _record(
         _HASH_MULTI,
         filename=_MULTI_NAME,
         observation_store=observation_store,
@@ -314,8 +311,7 @@ async def test_a_refused_second_decision_writes_none_and_the_next_evaluation_red
     ]
 
 
-@pytest.mark.asyncio
-async def test_changed_decision_is_reappended_emitted_and_nudged(
+def test_changed_decision_is_reappended_emitted_and_nudged(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -324,7 +320,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
     wall_clock: FakeWallClock,
 ) -> None:
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    await _record(
+    _record(
         _HASH_DL,
         filename=_NOTIFY_NAME,
         observation_store=observation_store,
@@ -334,7 +330,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
         event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
-    written = await _record(
+    written = _record(
         _HASH_DL,
         filename=_DL_NAME,
         observation_store=observation_store,
@@ -366,8 +362,7 @@ async def test_changed_decision_is_reappended_emitted_and_nudged(
     assert waker.woken_subjects == [WakeSubject.DOWNLOAD]
 
 
-@pytest.mark.asyncio
-async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
+def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -376,7 +371,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
     wall_clock: FakeWallClock,
 ) -> None:
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    first = await _record(
+    first = _record(
         _HASH_CAT,
         filename=_CAT_NAME,
         observation_store=observation_store,
@@ -386,7 +381,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
         event_dispatcher=dispatch,
         wall_clock=wall_clock,
     )
-    second = await _record(
+    second = _record(
         _HASH_CAT,
         filename=_CAT_NAME,
         observation_store=observation_store,
@@ -402,8 +397,7 @@ async def test_unchanged_decision_is_not_reappended_emitted_or_signalled(
     assert waker.woken_subjects == []
 
 
-@pytest.mark.asyncio
-async def test_a_target_no_name_supports_is_retracted_without_nudge(
+def test_a_target_no_name_supports_is_retracted_without_nudge(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -426,7 +420,7 @@ async def test_a_target_no_name_supports_is_retracted_without_nudge(
         node_id=NodeId("seed-node"),
     )
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    written = await _record(
+    written = _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
         observation_store=observation_store,
@@ -447,8 +441,7 @@ async def test_a_target_no_name_supports_is_retracted_without_nudge(
     assert waker.woken_subjects == []
 
 
-@pytest.mark.asyncio
-async def test_every_unsupported_target_is_retracted(
+def test_every_unsupported_target_is_retracted(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -475,7 +468,7 @@ async def test_every_unsupported_target_is_retracted(
         decided_at=wall_clock.now(),
     )
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    written = await _record(
+    written = _record(
         _HASH_MULTI,
         filename=_DISCARD_NAME,
         observation_store=observation_store,
@@ -499,8 +492,7 @@ async def test_every_unsupported_target_is_retracted(
     ]
 
 
-@pytest.mark.asyncio
-async def test_already_retracted_then_none_is_a_no_op(
+def test_already_retracted_then_none_is_a_no_op(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -528,7 +520,7 @@ async def test_already_retracted_then_none_is_a_no_op(
         ]
     )
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    written = await _record(
+    written = _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
         observation_store=observation_store,
@@ -542,8 +534,7 @@ async def test_already_retracted_then_none_is_a_no_op(
     assert dispatch.events == []
 
 
-@pytest.mark.asyncio
-async def test_never_matched_then_none_is_a_no_op(
+def test_never_matched_then_none_is_a_no_op(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -552,7 +543,7 @@ async def test_never_matched_then_none_is_a_no_op(
     wall_clock: FakeWallClock,
 ) -> None:
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    written = await _record(
+    written = _record(
         _HASH_NEVER,
         filename=_DISCARD_NAME,
         observation_store=observation_store,
@@ -568,8 +559,7 @@ async def test_never_matched_then_none_is_a_no_op(
     assert waker.woken_subjects == []
 
 
-@pytest.mark.asyncio
-async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
+def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -577,7 +567,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     wall_clock: FakeWallClock,
 ) -> None:
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    written = await _record(
+    written = _record(
         _HASH_CAT,
         filename=_CAT_NAME,
         observation_store=observation_store,
@@ -591,8 +581,7 @@ async def test_non_download_tier_decision_does_not_nudge_the_download_subject(
     assert waker.woken_subjects == []
 
 
-@pytest.mark.asyncio
-async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
+def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -602,7 +591,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
     # Regression (spec amuleapi-migration §8.4): names of one hash used to alternate decisions.
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = [
-        await _record(
+        _record(
             _HASH_DL,
             filename=name,
             observation_store=observation_store,
@@ -618,8 +607,7 @@ async def test_a_second_name_that_matches_nothing_does_not_retract_the_first(
     assert decision_store.read_latest_decisions(_key(_HASH_DL)) == {"062A": _ID_SEGMENT_DOWNLOAD}
 
 
-@pytest.mark.asyncio
-async def test_a_weaker_name_seen_again_does_not_downgrade_the_decision(
+def test_a_weaker_name_seen_again_does_not_downgrade_the_decision(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -628,7 +616,7 @@ async def test_a_weaker_name_seen_again_does_not_downgrade_the_decision(
 ) -> None:
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
     written = [
-        await _record(
+        _record(
             _HASH_DL,
             filename=name,
             observation_store=observation_store,
@@ -647,8 +635,7 @@ async def test_a_weaker_name_seen_again_does_not_downgrade_the_decision(
     )
 
 
-@pytest.mark.asyncio
-async def test_the_event_names_the_file_by_its_most_sourced_name(
+def test_the_event_names_the_file_by_its_most_sourced_name(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -663,7 +650,7 @@ async def test_the_event_names_the_file_by_its_most_sourced_name(
         )
     )
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    await _record(
+    _record(
         _HASH_DL,
         filename=_NOTIFY_NAME,
         observation_store=observation_store,
@@ -676,8 +663,7 @@ async def test_the_event_names_the_file_by_its_most_sourced_name(
     assert dispatch.events == [_decisions(_HASH_DL, filename=_DL_NAME, changes=[_DL_DECIDED])]
 
 
-@pytest.mark.asyncio
-async def test_a_target_gone_from_the_targets_is_retracted(
+def test_a_target_gone_from_the_targets_is_retracted(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -695,7 +681,7 @@ async def test_a_target_gone_from_the_targets_is_retracted(
         decision_store, native_id=_HASH_CAT, target_id=TargetId("999Z"), decided_at=wall_clock.now()
     )
     dispatch, waker = FakeEventDispatcher(), FakeWaker()
-    await _record(
+    _record(
         _HASH_CAT,
         filename=_DISCARD_NAME,
         observation_store=observation_store,
@@ -711,8 +697,7 @@ async def test_a_target_gone_from_the_targets_is_retracted(
     ]
 
 
-@pytest.mark.asyncio
-async def test_a_file_never_observed_raises_naming_it_before_any_write(
+def test_a_file_never_observed_raises_naming_it_before_any_write(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -735,7 +720,7 @@ async def test_a_file_never_observed_raises_naming_it_before_any_write(
         wall_clock=wall_clock,
     )
     with pytest.raises(RuntimeError, match=_HASH_CAT):
-        await evaluator.evaluate(
+        evaluator.evaluate(
             _key(_HASH_CAT),
             base_candidate=_reported_file(_HASH_CAT, filename=_DISCARD_NAME).to_candidate(),
         )
@@ -743,8 +728,7 @@ async def test_a_file_never_observed_raises_naming_it_before_any_write(
     assert dispatch.events == []
 
 
-@pytest.mark.asyncio
-async def test_each_row_carries_the_instant_read_right_before_its_write(
+def test_each_row_carries_the_instant_read_right_before_its_write(
     *,
     observation_store: SqliteObservationStore,
     decision_store: SqliteDecisionStore,
@@ -771,7 +755,7 @@ async def test_each_row_carries_the_instant_read_right_before_its_write(
         event_dispatcher=FakeEventDispatcher(),
         wall_clock=FakeTickingWallClock(FakeTime(start)),
     )
-    await evaluator.evaluate(
+    evaluator.evaluate(
         _key(_HASH_MULTI),
         base_candidate=_reported_file(_HASH_MULTI, filename=_MULTI_NAME).to_candidate(),
     )
@@ -792,32 +776,3 @@ async def test_each_row_carries_the_instant_read_right_before_its_write(
             "decided_at_micros": instant_to_micros(start + timedelta(minutes=2)),
         },
     ]
-
-
-@pytest.mark.asyncio
-async def test_nothing_is_awaited_between_a_decision_s_write_and_its_notification(
-    *,
-    observation_store: SqliteObservationStore,
-    decision_store: SqliteDecisionStore,
-    catalog_connection: sqlite3.Connection,
-    engine: MatchingEngine,
-    wall_clock: FakeWallClock,
-) -> None:
-    # The next evaluation sees no change, so an iteration cut between the two would lose it for
-    # good.
-    dispatch = FakeEventDispatcher()
-    dispatch.watch_for_a_suspension()
-
-    await _record(
-        _HASH_DL,
-        filename=_DL_NAME,
-        observation_store=observation_store,
-        decision_store=decision_store,
-        engine=engine,
-        waker=FakeWaker(),
-        event_dispatcher=dispatch,
-        wall_clock=wall_clock,
-    )
-
-    assert count_decisions(catalog_connection) == 1
-    assert dispatch.suspended_before_each_event == [False]

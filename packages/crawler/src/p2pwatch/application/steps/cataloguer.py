@@ -48,7 +48,7 @@ class Cataloguer:
         self._node_id = node_id
         self._logger = logger
 
-    async def catalog(
+    def catalog(
         self,
         reported_file: ReportedFile,
         *,
@@ -71,7 +71,7 @@ class Cataloguer:
             self._event_dispatcher.dispatch(
                 ObservationRecorded(client_name=client_name, channel=channel)
             )
-            return await self._file_evaluator.evaluate(
+            return self._file_evaluator.evaluate(
                 reported_file.file, base_candidate=reported_file.to_candidate()
             )
         except StoreError as error:

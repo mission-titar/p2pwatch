@@ -73,7 +73,7 @@ class NotificationSender(Job):
         if isinstance(end, Exception):
             raise end
         detected = end == "failed"
-        await self._node_health.record(
+        self._node_health.record(
             on=self._destination_dependency, rule=SENDS_FAILED, detected=detected
         )
 

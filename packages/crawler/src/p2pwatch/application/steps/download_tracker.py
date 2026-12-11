@@ -48,7 +48,7 @@ class DownloadTracker:
         # Each queued or downloading download's instant from which it counts as lost.
         self._loss_deadline_by_file: dict[FileKey, MonotonicInstant] = {}
 
-    async def track(self, listed_statuses: tuple[DownloadStatus, ...]) -> bool:
+    def track(self, listed_statuses: tuple[DownloadStatus, ...]) -> bool:
         """Follows ``listed_statuses``, a store failure in one step skipping that step only;
         returns whether every write passed."""
         # Step 1 - RECONCILE: NO client I/O left (the list came from step 0) → only StoreError.
@@ -70,7 +70,7 @@ class DownloadTracker:
         # downstream.
         try:
             fresh_states = self._tracked_download_reader.read_tracked_states()
-            if not await self._handle_completions(fresh_states, listed_statuses=listed_statuses):
+            if not self._handle_completions(fresh_states, listed_statuses=listed_statuses):
                 passed = False
         except StoreError as error:
             self._logger.error(
@@ -118,9 +118,7 @@ class DownloadTracker:
                 )
                 states[file] = wanted_state
 
-    async def _record_completion(
-        self, file: FileKey, *, states: dict[FileKey, DownloadState]
-    ) -> None:
+    def _record_completion(self, file: FileKey, *, states: dict[FileKey, DownloadState]) -> None:
         """Marks ``completed`` (stamps completed_at) and notifies.
 
         ``completed`` is terminal: the file stays where the client put it, nothing moves it and
@@ -139,7 +137,7 @@ class DownloadTracker:
         )
         self._logger.info("file=%s completed", file.native_id)
 
-    async def _handle_completions(
+    def _handle_completions(
         self,
         states: dict[FileKey, DownloadState],
         *,
@@ -160,7 +158,7 @@ class DownloadTracker:
             if current is DownloadState.COMPLETED:
                 continue  # already completed: the notification fired once
             try:
-                await self._record_completion(file, states=states)
+                self._record_completion(file, states=states)
             except StoreError as error:
                 self._logger.error(
                     "completion file=%s store failure (%s): file skipped, continues",

@@ -95,14 +95,12 @@ class Supervisor:
                 return
             met_a_bug = await self._take_iteration(supervised)
             previous = iterations.record(met_a_bug=met_a_bug)
-            alert_raised = await self._alert_on_bugs(
+            alert_raised = self._alert_on_bugs(
                 supervised.job, previous=previous, current=iterations.bugs
             )
             met_a_bug = met_a_bug or alert_raised
 
-    async def _alert_on_bugs(
-        self, job: Job, *, previous: HealthState, current: HealthState
-    ) -> bool:
+    def _alert_on_bugs(self, job: Job, *, previous: HealthState, current: HealthState) -> bool:
         """Opens the job's alert once its bugs start failing, ends it once healthy again, within
         the iteration's boundary; returns whether that raised, a bug of the iteration."""
         if current is previous:
@@ -118,9 +116,9 @@ class Supervisor:
         )
         try:
             if current is HealthState.FAILING:
-                await self._node_health.open_alert(alert)
+                self._node_health.open_alert(alert)
             else:
-                await self._node_health.end_alert(alert)
+                self._node_health.end_alert(alert)
         except Exception as error:  # the boundary of an iteration, its alert included
             self._logger.exception("bug in %s", job, error=error)
             return True

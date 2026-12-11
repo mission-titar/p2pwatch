@@ -85,7 +85,7 @@ class StatusWatcher(Job):
         try:
             status = await self._client.status()
         except ClientAuthError:
-            await self._node_health.record(
+            self._node_health.record(
                 on=self._client_dependency, rule=PASSWORD_REFUSED, detected=True
             )
             raise  # no status to publish: the supervisor logs the refusal at each iteration
@@ -94,15 +94,15 @@ class StatusWatcher(Job):
         self._publish(status)
         if status is None:
             self._event_dispatcher.dispatch(ClientUnreachable(client_name=self._client_name))
-        await self._node_health.record(
+        self._node_health.record(
             on=self._client_dependency, rule=CLIENT_UNREACHABLE, detected=status is None
         )
         # A channel the reading leaves out, every one while aMule does not answer, is unknown.
         channels = {c.channel: c for c in status.channels} if status else {}
         for channel, dependency in self._channel_dependencies.items():
-            await self._read_channel(channel, reading=channels.get(channel), on=dependency)
+            self._read_channel(channel, reading=channels.get(channel), on=dependency)
         if status is not None:
-            await self._node_health.record(
+            self._node_health.record(
                 on=self._client_dependency, rule=PASSWORD_REFUSED, detected=False
             )
 
@@ -112,7 +112,7 @@ class StatusWatcher(Job):
             self._client_name, reading=reading, published_at=self._monotonic_clock.now()
         )
 
-    async def _read_channel(
+    def _read_channel(
         self, channel: Channel, *, reading: ChannelStatus | None, on: ExternalDependency
     ) -> None:
         connected = None if reading is None else reading.connected
@@ -126,6 +126,4 @@ class StatusWatcher(Job):
             )
         )
         if connected is not None:
-            await self._node_health.record(
-                on=on, rule=CHANNEL_NOT_CONNECTED, detected=not connected
-            )
+            self._node_health.record(on=on, rule=CHANNEL_NOT_CONNECTED, detected=not connected)

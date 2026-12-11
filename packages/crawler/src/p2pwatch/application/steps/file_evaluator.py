@@ -62,7 +62,7 @@ class FileEvaluator:
         self._wall_clock = wall_clock
         self._node_id = node_id
 
-    async def evaluate(self, file: FileKey, *, base_candidate: FileCandidate) -> int:
+    def evaluate(self, file: FileKey, *, base_candidate: FileCandidate) -> int:
         """Evaluate the file on its known filenames, ``base_candidate`` giving the other fields, and
         record what changed; a change on a file never observed raises ``RuntimeError`` first."""
         filenames = self._observation_reader.read_known_filenames(file)

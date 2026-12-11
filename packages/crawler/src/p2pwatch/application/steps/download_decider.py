@@ -65,7 +65,7 @@ class DownloadDecider:
         self._download_disk_dependency = download_disk_dependency
         self._logger = logger
 
-    async def queue_new_candidates(self, outstanding_bytes: int) -> None:
+    def queue_new_candidates(self, outstanding_bytes: int) -> None:
         """Replays tier=download decisions missing from ``downloads``.
 
         ``outstanding_bytes`` is what the client still has to transfer, measured from the cycle's
@@ -73,7 +73,7 @@ class DownloadDecider:
         """
         free_bytes = self._free_space_meter.free_bytes()
         self._event_dispatcher.dispatch(FreeSpaceSampled(free_bytes=free_bytes))
-        await self._node_health.record(
+        self._node_health.record(
             on=self._download_disk_dependency,
             rule=DISK_SPACE_LOW,
             detected=free_bytes < self._min_free_bytes,
