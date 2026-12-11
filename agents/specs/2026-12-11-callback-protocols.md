@@ -86,7 +86,7 @@ checks that hold them: appendix B.
 
 | Block | Branch | Content | Size, estimated |
 |---|---|---|---|
-| 10 | `refactor/pending-notification-store` | the outbox behind a store; the spec | 400 lines, 16 files |
+| 10 | `refactor/pending-notification-store` | the outbox behind a store; the spec (Corrected: past the line bound, waived) | 400 lines, 16 files (Corrected: 613 lines, 16 files) |
 | 20 | `refactor/event-dispatcher-port` | the event port, the dispatcher an adapter; past the file bound | 480 lines, 44 files |
 | 30 | `refactor/webui-thread-port` | the webui thread's port, its adapter, the app scope | 370 lines, 17 files |
 | 40 | `refactor/ticker-block` | the ticker's `with` block and its progress class | 240 lines, 14 files |
@@ -107,7 +107,8 @@ checks that hold them: appendix B.
 One stack from `main`. Block 10 comes first, so that the dispatcher, once an adapter in block 20, reaches the
 notifications through a port; blocks 40 to 75 come before 80, whose scopes take the ticker's block, the meter's
 directory and the shutdown request's reader; block 150 comes last in `src`, its rule failing until no callback
-`Protocol` is left outside an adapter. Two blocks pass a bound, each flagged on its row for the operator's waiver: each
+`Protocol` is left outside an adapter. Two blocks pass a bound, each flagged on its row for the operator's waiver (Corrected: three, block 10 measured at
+613 lines, its two moves, which git does not pair, counted twice; the operator's waiver, 2026-12-11): each
 is one operation, which the operator keeps whole past the bounds (the composition's wiring lot, 2026-12-07), a departure
 from `agents/workflow.md`, whose text waives a purely mechanical block alone. Block 20 replaces one callback by a port
 at its 11 callers and their 19 test modules; moving the dispatcher first, the estimate's one piece without a transition,
