@@ -37,6 +37,7 @@ from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
+from tests.fakes.adapters.driven.fake_webui_thread import FakeWebuiThread
 from tests.fakes.fake_amule_api import FakeAmuleApi
 
 AMULED = ClientName("amuled")
@@ -62,10 +63,6 @@ class Loggers:
     def lines(self, name: str) -> list[LoggedLine]:
         """The lines of the logger named ``name``, such as ``NodeHealth.__module__``."""
         return self(name).lines
-
-
-async def never_relaunched() -> None:
-    """The webui's relaunch, which its watch never calls: the webui's thread runs."""
 
 
 def _unread_step(name: str) -> None:
@@ -160,8 +157,7 @@ def build_crawl_composer(
         catalog=catalog,
         local=local,
         amule_client=amule_client,
-        webui_thread_alive=lambda: True,
-        relaunch_webui=never_relaunched,
+        webui_thread=FakeWebuiThread(),
         node_id=NODE_ID,
         wall_clock=FakeLoopWallClock(loop),
         monotonic_clock=FakeLoopMonotonicClock(loop),

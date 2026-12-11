@@ -40,26 +40,25 @@ from p2pwatch.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
 from p2pwatch.adapters.driven.threading_ticker import ThreadingTicker
 from p2pwatch.adapters.driven.uuid4_node_id_generator import Uuid4NodeIdGenerator
-from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import (
-    AppScope,
-    UvicornServerThread,
-)
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import AppScope
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_webui_thread import UvicornWebuiThread
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
 from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
+from p2pwatch.application.ports.driven.webui_thread import WebuiThread
 from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
-from p2pwatch.composition.crawl_composer import CrawlComposer, LoggerFactory
+from p2pwatch.composition.crawl_composer import (
+    WEBUI_JOIN_TIMEOUT_SECONDS,
+    WEBUI_START_TIMEOUT_SECONDS,
+    CrawlComposer,
+    LoggerFactory,
+)
 from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
 from p2pwatch.composition.reading_composer import ReadingComposer
-from p2pwatch.composition.served_webui import (
-    WEBUI_JOIN_TIMEOUT_SECONDS,
-    WEBUI_START_TIMEOUT_SECONDS,
-    ServedWebui,
-)
 from p2pwatch.domain.crawler_config import LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
@@ -270,10 +269,10 @@ class ProcessComposer(AppScope):
                 request_shutdown_service=self.request_shutdown_service,
             ).app
 
-    def webui_thread(self) -> UvicornServerThread:
-        """The read-only webui on its own thread and loop, not started, serving the app of a
-        reading composer on the connections that thread opens."""
-        return UvicornServerThread(
+    def webui_thread(self) -> UvicornWebuiThread:
+        """The read-only webui, served once entered on threads of its own, each serving the app of
+        a reading composer on the connections it opens."""
+        return UvicornWebuiThread(
             self,
             address=self._webui_address,
             start_timeout_seconds=WEBUI_START_TIMEOUT_SECONDS,
@@ -286,7 +285,7 @@ class ProcessComposer(AppScope):
         catalog: sqlite3.Connection,
         local: sqlite3.Connection,
         amule_client: AmuleApiClient,
-        webui: ServedWebui,
+        webui_thread: WebuiThread,
         node_id: NodeId,
     ) -> CrawlComposer:
         """The crawl's composer, on the run's resources and this composer's pieces."""
@@ -296,8 +295,7 @@ class ProcessComposer(AppScope):
             catalog=catalog,
             local=local,
             amule_client=amule_client,
-            webui_thread_alive=webui.is_alive,
-            relaunch_webui=webui.relaunch,
+            webui_thread=webui_thread,
             node_id=node_id,
             wall_clock=self.wall_clock,
             monotonic_clock=self.monotonic_clock,
