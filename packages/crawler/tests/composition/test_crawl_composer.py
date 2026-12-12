@@ -3,6 +3,7 @@ client sending their requests to it, their checks recorded on its dependencies. 
 builds runs their iterations on the virtual-time loop, so that they share one simulated time."""
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterator
 from datetime import timedelta
@@ -45,7 +46,6 @@ from tests.support.composition.crawl_composer import (
     AMULED,
     HEALTH,
     NODE_ID,
-    Loggers,
     amule_api_client,
     build_crawl_composer,
     loaded_config,
@@ -144,10 +144,11 @@ class _Node:
         local: sqlite3.Connection,
         downloading: bool,
         health: HealthConfig = HEALTH,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         self.loop = loop
         self.api = api
-        self.loggers = Loggers()
+        self._caplog = caplog
         self.open_alerts = InMemoryOpenAlertStore()
         self.shutdown_request = AsyncioShutdownRequestStore()
         self.client = amule_api_client(api, wall_clock=FakeLoopWallClock(loop))
@@ -158,7 +159,6 @@ class _Node:
             local=local,
             amule_client=self.client,
             config=loaded_config(keywords=_KEYWORDS, download=download, health=health),
-            loggers=self.loggers,
             open_alert_store=self.open_alerts,
             shutdown_request=self.shutdown_request,
         )
@@ -190,7 +190,11 @@ class _Node:
     def dependencies_changed_under(self, rule: HealthRule) -> list[str]:
         """The dependency of each change of health its jobs recorded under ``rule``, as the log
         names it: "channel amuled kad"."""
-        changes = [line.message for line in self.loggers.lines(NodeHealth.__module__)]
+        changes = [
+            record.getMessage()
+            for record in self._caplog.records
+            if record.name == NodeHealth.__module__
+        ]
         return [change.split(", ")[0] for change in changes if f", {rule.name}: " in change]
 
 
@@ -216,11 +220,13 @@ class _NodeFactory:
         tmp_path: Path,
         catalog: sqlite3.Connection,
         local: sqlite3.Connection,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         self.loop = loop
         self._tmp_path = tmp_path
         self._catalog = catalog
         self._local = local
+        self._caplog = caplog
 
     def api(self, **answers: Any) -> FakeAmuleApi:
         """An amuled answering on the loop's clock, ``answers`` as ``FakeAmuleApi`` takes them."""
@@ -237,6 +243,7 @@ class _NodeFactory:
             local=self._local,
             downloading=downloading,
             health=health,
+            caplog=self._caplog,
         )
 
 
@@ -246,12 +253,15 @@ async def node_on(
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
+    caplog: pytest.LogCaptureFixture,
 ) -> _NodeFactory:
+    caplog.set_level(logging.DEBUG, logger=NodeHealth.__module__)
     return _NodeFactory(
         running_virtual_loop(),
         tmp_path=tmp_path,
         catalog=catalog_connection,
         local=local_connection,
+        caplog=caplog,
     )
 
 

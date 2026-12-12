@@ -1,7 +1,6 @@
 id: no-literal-logger-name
 valid:
   - StdlibLogger(MergeCatalogsService.__module__)
-  - self._logger_factory(Supervisor.__module__)
   - StdlibLogger(name)
   - _logger = logging.getLogger(__name__)
   - root_logger = logging.getLogger()
@@ -12,8 +11,6 @@ invalid:
   - StdlibLogger(name="p2pwatch.anything")
   - logging.getLogger("x")
   - getLogger("x")
-  - self._logger_factory("p2pwatch.application.steps.supervisor")
-  - logger_factory("x")
   - StdlibLogger(f"p2pwatch.{name}")
   - |
     StdlibLogger(

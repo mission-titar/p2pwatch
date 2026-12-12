@@ -5,6 +5,7 @@ The jobs share one simulated time, so these tests run on the virtual-time loop.
 """
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterator
 from datetime import timedelta
@@ -22,7 +23,6 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector 
     local_scope,
 )
 from tests.support.composition.crawl_composer import (
-    Loggers,
     amule_api_client,
     build_crawl_composer,
     loaded_config,
@@ -49,7 +49,9 @@ async def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_tim
     *,
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger=Supervisor.__module__)
     loop = running_virtual_loop()
     # Each search held for its whole budget; requests bounded at 10 s, so that a limit counting
     # no search ahead on the client would cut the last keywords' searches.
@@ -61,14 +63,13 @@ async def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_tim
         wall_clock=FakeLoopWallClock(loop),
         request_bound_seconds=request_bound.total_seconds(),
     )
-    loggers, shutdown_request = Loggers(), AsyncioShutdownRequestStore()
+    shutdown_request = AsyncioShutdownRequestStore()
     composer = build_crawl_composer(
         loop,
         catalog=catalog_connection,
         local=local_connection,
         amule_client=client,
         config=loaded_config(keywords=keywords),
-        loggers=loggers,
         shutdown_request=shutdown_request,
     )
 
@@ -86,4 +87,4 @@ async def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_tim
     # bug.
     assert len(ed2k_starts) >= 2 * len(keywords)
     assert ed2k_starts == (keywords * 3)[: len(ed2k_starts)]
-    assert loggers.lines(Supervisor.__module__) == []
+    assert [record for record in caplog.records if record.name == Supervisor.__module__] == []

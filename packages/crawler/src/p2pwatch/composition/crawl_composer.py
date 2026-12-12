@@ -5,7 +5,6 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from pathlib import PurePath
-from typing import Protocol
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
@@ -31,9 +30,9 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
     SqliteTrackedDownloadStore,
 )
 from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
+from p2pwatch.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
 from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
-from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.loop_watchdog import LoopWatchdog
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.node_metric_writer import NodeMetricWriter
@@ -84,11 +83,6 @@ WEBUI_START_TIMEOUT_SECONDS = 5.0
 WEBUI_JOIN_TIMEOUT_SECONDS = 5.0
 
 
-# Makes the logger named ``name``, such as ``StdlibLogger``.
-class LoggerFactory(Protocol):
-    def __call__(self, name: str) -> Logger: ...
-
-
 class CrawlComposer:
     """Builds the crawl on its two databases' connections, its entered client and its webui, from
     the process's pieces: its jobs, their supervisor and its lifecycle."""
@@ -106,7 +100,6 @@ class CrawlComposer:
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
         waker: Waker,
-        logger_factory: LoggerFactory,
         jitter_generator: JitterGenerator,
         engine: MatchingEngine,
         status_reading_writer: StatusReadingWriter,
@@ -128,7 +121,6 @@ class CrawlComposer:
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
         self._waker = waker
-        self._logger_factory = logger_factory
         self._jitter_generator = jitter_generator
         self._engine = engine
         self._status_reading_writer = status_reading_writer
@@ -196,7 +188,7 @@ class CrawlComposer:
     @LockedCachedProperty
     def event_dispatcher(self) -> ObservabilityEventDispatcher:
         return ObservabilityEventDispatcher(
-            logger=self._logger_factory(ObservabilityEventDispatcher.__module__),
+            logger=StdlibLogger(ObservabilityEventDispatcher.__module__),
             node_metric_writer=self._node_metric_writer,
             pending_notification_writer=self.pending_notification_store,
             destinations=tuple(self.destination_dependencies),
@@ -205,7 +197,7 @@ class CrawlComposer:
     @LockedCachedProperty
     def node_health(self) -> NodeHealth:
         return NodeHealth(
-            logger=self._logger_factory(NodeHealth.__module__),
+            logger=StdlibLogger(NodeHealth.__module__),
             event_dispatcher=self.event_dispatcher,
             open_alert_writer=self._open_alert_writer,
             wall_clock=self._wall_clock,
@@ -268,7 +260,7 @@ class CrawlComposer:
             monotonic_clock=self._monotonic_clock,
             node_health=self.node_health,
             node_id=self._node_id,
-            logger=self._logger_factory(Supervisor.__module__),
+            logger=StdlibLogger(Supervisor.__module__),
         )
 
     @LockedCachedProperty
@@ -285,7 +277,7 @@ class CrawlComposer:
                 monotonic_clock=self._monotonic_clock,
                 event_dispatcher=self.event_dispatcher,
                 node_id=self._node_id,
-                logger=self._logger_factory(CatalogReevaluator.__module__),
+                logger=StdlibLogger(CatalogReevaluator.__module__),
             ),
             backoff=self.backoff,
             download_enabled=self._crawler_config.download is not None,
@@ -293,7 +285,7 @@ class CrawlComposer:
             notification_senders=self._notification_senders(self._last_sends_notifier),
             # Armed by the run alone, so after the copy and the migrations, which hold the loop.
             loop_watchdog=self._loop_watchdog,
-            logger=self._logger_factory(CrawlerLifecycle.__module__),
+            logger=StdlibLogger(CrawlerLifecycle.__module__),
         )
 
     @property
@@ -349,7 +341,7 @@ class CrawlComposer:
             monotonic_clock=self._monotonic_clock,
             event_dispatcher=self.event_dispatcher,
             node_id=self._node_id,
-            logger=self._logger_factory(DownloadTracker.__module__),
+            logger=StdlibLogger(DownloadTracker.__module__),
         )
         return [
             SupervisedJob(
@@ -375,7 +367,7 @@ class CrawlComposer:
                             min_free_bytes=download.min_free_bytes,
                             node_id=self._node_id,
                         ),
-                        logger=self._logger_factory(DownloadDecider.__module__),
+                        logger=StdlibLogger(DownloadDecider.__module__),
                     ),
                     download_starter=DownloadStarter(
                         client_name=self._client_name,
@@ -385,13 +377,13 @@ class CrawlComposer:
                         observation_reader=self.observation_store,
                         event_dispatcher=self.event_dispatcher,
                         node_id=self._node_id,
-                        logger=self._logger_factory(DownloadStarter.__module__),
+                        logger=StdlibLogger(DownloadStarter.__module__),
                     ),
                     activity_progress=self.activity_progress,
                     poll_interval_seconds=download.poll_interval_seconds,
                     monotonic_clock=self._monotonic_clock,
                     waker=self._waker,
-                    logger=self._logger_factory(DownloadCycle.__module__),
+                    logger=StdlibLogger(DownloadCycle.__module__),
                 ),
                 time_limit=self.time_limits.of_tracking(),
             ),
@@ -411,7 +403,7 @@ class CrawlComposer:
                     monotonic_clock=self._monotonic_clock,
                     event_dispatcher=self.event_dispatcher,
                     node_id=self._node_id,
-                    logger=self._logger_factory(SourceWatcher.__module__),
+                    logger=StdlibLogger(SourceWatcher.__module__),
                 ),
                 time_limit=self.time_limits.of_tracking(),
             ),
@@ -429,15 +421,15 @@ class CrawlComposer:
                 event_dispatcher=self.event_dispatcher,
                 wall_clock=self._wall_clock,
                 node_id=self._node_id,
-                logger=self._logger_factory(Cataloguer.__module__),
+                logger=StdlibLogger(Cataloguer.__module__),
             ),
             event_dispatcher=self.event_dispatcher,
-            logger=self._logger_factory(SearchWorker.__module__),
+            logger=StdlibLogger(SearchWorker.__module__),
         )
         backoff_saver = BackoffSaver(
             backoff=self.backoff,
             backoff_state_writer=self.backoff_state_store,
-            logger=self._logger_factory(BackoffSaver.__module__),
+            logger=StdlibLogger(BackoffSaver.__module__),
         )
         return [
             SupervisedJob(
@@ -501,7 +493,7 @@ class CrawlComposer:
                 notification_timeout_seconds=self._notification_timeout_seconds,
                 node_health=self.node_health,
                 destination_dependencies=self.destination_dependencies,
-                logger=self._logger_factory(NotificationSender.__module__),
+                logger=StdlibLogger(NotificationSender.__module__),
             )
             for destination in self.destination_dependencies
         ]

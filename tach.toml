@@ -532,7 +532,6 @@ depends_on = [
   "p2pwatch.adapters.driving.webui",
   "p2pwatch.application.crawler_lifecycle",
   "p2pwatch.application.ports.driven.jitter_generator",
-  "p2pwatch.application.ports.driven.logger",
   "p2pwatch.application.ports.driven.loop_watchdog",
   "p2pwatch.application.ports.driven.monotonic_clock",
   "p2pwatch.application.ports.driven.node_metric_reader",
