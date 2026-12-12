@@ -138,7 +138,7 @@ class ReadingComposer:
             {
                 database: SqliteSqlExecutor(
                     Path(path),
-                    reader_connector=self._connector.reader,
+                    connector=self._connector,
                     monotonic_clock=self._monotonic_clock,
                     budget_check_instructions=_CONSOLE_BUDGET_CHECK_INSTRUCTIONS,
                 )

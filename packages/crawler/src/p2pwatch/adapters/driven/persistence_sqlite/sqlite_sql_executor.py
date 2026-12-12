@@ -13,10 +13,9 @@ The connection is closed at its scope's exit.
 Three guardrails make this structurally safe against a hostile / clumsy operator (writes are
 already impossible, so these are the real risks, spec §11/§12):
 
-- **Read-only** is doubly enforced by the ``reader_connector`` it is given,
-  ``SqliteDatabaseConnector.reader`` (OS-level ``mode=ro`` PLUS ``PRAGMA query_only=ON``): a
-  write raises ``sqlite3.OperationalError`` ("attempt to write a readonly database"), mapped to a
-  clear read-only error.
+- **Read-only** is doubly enforced by the connector's ``reader`` it opens its connection through
+  (OS-level ``mode=ro`` PLUS ``PRAGMA query_only=ON``): a write raises ``sqlite3.OperationalError``
+  ("attempt to write a readonly database"), mapped to a clear read-only error.
 - **Single statement**: ``Cursor.execute`` runs exactly one statement and rejects a second
   ("SELECT 1; SELECT 2") with ``sqlite3.ProgrammingError`` ("You can only execute one statement at
   a time"), mapped to a single-statement error.
@@ -43,7 +42,9 @@ from datetime import timedelta
 from pathlib import Path
 
 from p2pwatch.adapters.driven.persistence_sqlite.errors import PersistenceError
-from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    SqliteDatabaseConnector,
+)
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.sql_executor import SqlExecutor
 from p2pwatch.domain.console_query import QueryAnswer, QueryFailure
@@ -59,20 +60,20 @@ def _stringify(cell: object) -> str:
 
 
 class SqliteSqlExecutor(SqlExecutor):
-    """Runs the console's SQL on the SQLite database at ``db_path``, in a scope of
-    ``reader_connector``, its budget measured on ``monotonic_clock`` every
+    """Runs the console's SQL on the SQLite database at ``db_path``, in a ``reader`` scope of
+    ``connector``, its budget measured on ``monotonic_clock`` every
     ``budget_check_instructions`` VM steps."""
 
     def __init__(
         self,
         db_path: Path,
         *,
-        reader_connector: ReaderConnector,
+        connector: SqliteDatabaseConnector,
         monotonic_clock: MonotonicClock,
         budget_check_instructions: int,
     ) -> None:
         self._db_path = db_path
-        self._reader_connector = reader_connector
+        self._connector = connector
         self._monotonic_clock = monotonic_clock
         self._budget_check_instructions = budget_check_instructions
 
@@ -80,7 +81,7 @@ class SqliteSqlExecutor(SqlExecutor):
         self, sql: str, *, row_cap: int, time_limit: timedelta
     ) -> QueryAnswer | QueryFailure:
         try:
-            with self._reader_connector(self._db_path) as connection:
+            with self._connector.reader(self._db_path) as connection:
                 return _run_query(
                     connection=connection,
                     sql=sql,

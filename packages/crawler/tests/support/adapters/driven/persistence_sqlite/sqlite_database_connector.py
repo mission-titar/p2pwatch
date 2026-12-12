@@ -9,12 +9,12 @@ from weakref import finalize
 
 from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
-from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     ConnectionScope,
     SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
+    CopyConnector,
     SqlitePreMigrationCopier,
 )
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
@@ -53,12 +53,10 @@ class _PreparingCopier(SqlitePreMigrationCopier):
         *,
         path: Path,
         pending: PendingMigrations,
-        reader_connector: ReaderConnector,
+        connector: CopyConnector,
     ) -> None:
         self._prepare(connection)
-        super().ensure_copy(
-            connection, path=path, pending=pending, reader_connector=reader_connector
-        )
+        super().ensure_copy(connection, path=path, pending=pending, connector=connector)
 
 
 def database_connector(
