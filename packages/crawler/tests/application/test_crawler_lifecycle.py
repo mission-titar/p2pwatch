@@ -2,7 +2,6 @@
 
 import asyncio
 from datetime import timedelta
-from typing import Protocol
 
 import pytest
 
@@ -73,16 +72,12 @@ def _reevaluation_reported(*, evaluated: int, changed: int) -> ReevaluationRepor
     return ReevaluationReported(summary=summary, node_id=_NODE_ID)
 
 
-class _JobStarted(Protocol):
-    def __call__(self, name: str) -> None: ...
-
-
 class _JobWaitingForTheStop(Job):
-    """Calls ``on_start`` with its name at its first iteration, then waits to be cancelled."""
+    """Tells ``crawl`` it started at its first iteration, then waits to be cancelled."""
 
-    def __init__(self, name: str, *, on_start: _JobStarted) -> None:
+    def __init__(self, name: str, *, crawl: "_Crawl") -> None:
         self._name = name
-        self._on_start = on_start
+        self._crawl = crawl
 
     def __str__(self) -> str:
         return self._name
@@ -91,22 +86,22 @@ class _JobWaitingForTheStop(Job):
         """Waits for nothing: the first iteration starts at once."""
 
     async def run_once(self) -> None:
-        self._on_start(self._name)
+        self._crawl.job_started(self._name)
         await asyncio.Event().wait()
 
 
 class _JobLeavingACompletion(_JobWaitingForTheStop):
-    """Calls ``on_start`` at its first iteration, leaves a completion's notification as the dispatch
-    step does for download tracking, then waits to be cancelled."""
+    """Tells ``crawl`` it started at its first iteration, leaves a completion's notification as
+    the dispatch step does for download tracking, then waits to be cancelled."""
 
     def __init__(
-        self, name: str, *, on_start: _JobStarted, outbox: AsyncioPendingNotificationStore
+        self, name: str, *, crawl: "_Crawl", outbox: AsyncioPendingNotificationStore
     ) -> None:
-        super().__init__(name, on_start=on_start)
+        super().__init__(name, crawl=crawl)
         self._outbox = outbox
 
     async def run_once(self) -> None:
-        self._on_start(self._name)
+        self._crawl.job_started(self._name)
         self._outbox.record_pending(_COMPLETED, destinations=[ONE_DESTINATION_PER_AUDIENCE[0]])
         await asyncio.Event().wait()
 
@@ -163,10 +158,10 @@ class _Crawl:
             (_JobWhoseWaitRaises(),)
             if a_wait_raises
             else (
-                _JobLeavingACompletion("search", on_start=self._job_started, outbox=self.outbox)
+                _JobLeavingACompletion("search", crawl=self, outbox=self.outbox)
                 if search_leaves_a_completion
-                else _JobWaitingForTheStop("search", on_start=self._job_started),
-                _JobWaitingForTheStop("status", on_start=self._job_started),
+                else _JobWaitingForTheStop("search", crawl=self),
+                _JobWaitingForTheStop("status", crawl=self),
             )
         )
         node_health = build_node_health(event_dispatcher=self.dispatch)
@@ -227,7 +222,7 @@ class _Crawl:
     def _step(self, name: str) -> None:
         self.steps.append(f"{name}, {len(self.dispatch.events)} event(s) out")
 
-    def _job_started(self, name: str) -> None:
+    def job_started(self, name: str) -> None:
         self._step(name)
         self.backoff_states_seen_by_jobs.append(self.backoff.snapshot())
         self._jobs_started += 1

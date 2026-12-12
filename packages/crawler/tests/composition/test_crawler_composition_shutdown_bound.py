@@ -12,12 +12,11 @@ import socket
 import sys
 import tempfile
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from datetime import timedelta
 from pathlib import Path
-from typing import Protocol
 
 import pytest
 
@@ -89,10 +88,6 @@ async def _child_bound() -> AsyncIterator[RequestShutdownService]:
         yield _child_request_shutdown_service(shutdown_request)
 
 
-class _Bounded(Protocol):
-    async def __call__(self) -> None: ...
-
-
 @asynccontextmanager
 async def _closing_after(seconds: float) -> AsyncIterator[None]:
     """A close nested in the bound, whose exit waits ``seconds`` on the loop."""
@@ -102,11 +97,12 @@ async def _closing_after(seconds: float) -> AsyncIterator[None]:
         await AsyncioMonotonicClock().sleep(timedelta(seconds=seconds))
 
 
-def _run(bounded: _Bounded) -> None:
-    """Runs ``bounded``, writes the deadline's error if it raised one, then ends the process, the
-    last resort with it."""
+@contextmanager
+def _writing_the_deadline_s_error() -> Iterator[None]:
+    """Writes the deadline's error if its body raised one, then lets the process end, the last
+    resort with it."""
     try:
-        asyncio.run(bounded())
+        yield
     except ShutdownDeadlineError as error:
         print(error, file=sys.stderr)
 
@@ -117,7 +113,8 @@ async def _holding_once_requested() -> None:
 
 
 def hold_the_main_thread_once_requested() -> None:
-    _run(_holding_once_requested)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_holding_once_requested())
 
 
 async def _holding_once_signalled() -> None:
@@ -129,7 +126,8 @@ async def _holding_once_signalled() -> None:
 
 def hold_the_main_thread_once_signalled() -> None:
     """As the start's synchronous steps past the loop's first turn, a real SIGTERM meanwhile."""
-    _run(_holding_once_signalled)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_holding_once_signalled())
 
 
 def _signal_once_connected(listener: socket.socket) -> None:
@@ -158,7 +156,8 @@ def stop_during_a_login_amuled_never_answers() -> None:
             root_logger=logging.Logger("root"),
             amule_api_timeout_seconds=_HANG_SECONDS,
         )
-        _run(composition.run)
+        with _writing_the_deadline_s_error():
+            asyncio.run(composition.run())
 
 
 async def _raising_under_a_hanging_close() -> None:
@@ -171,7 +170,8 @@ async def _raising_under_a_hanging_close() -> None:
 
 
 def hang_a_close_once_the_body_raised() -> None:
-    _run(_raising_under_a_hanging_close)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_raising_under_a_hanging_close())
 
 
 async def _holding_a_thread_of_asyncio_s_executor() -> None:
@@ -181,7 +181,8 @@ async def _holding_a_thread_of_asyncio_s_executor() -> None:
 
 
 def hold_a_thread_of_asyncio_s_executor_once_closed_in_time() -> None:
-    _run(_holding_a_thread_of_asyncio_s_executor)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_holding_a_thread_of_asyncio_s_executor())
 
 
 async def _holding_a_thread_of_another_pool() -> None:
@@ -192,7 +193,8 @@ async def _holding_a_thread_of_another_pool() -> None:
 
 def hold_a_thread_of_another_pool_once_closed_in_time() -> None:
     """As apprise sends, in pools of its own, which the interpreter's exit joins."""
-    _run(_holding_a_thread_of_another_pool)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_holding_a_thread_of_another_pool())
 
 
 async def _hanging_two_closes() -> None:
@@ -205,7 +207,8 @@ async def _hanging_two_closes() -> None:
 
 
 def hang_an_exit_once_the_deadline_cut_another() -> None:
-    _run(_hanging_two_closes)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_hanging_two_closes())
 
 
 async def _hanging_the_body_and_its_close() -> None:
@@ -215,7 +218,8 @@ async def _hanging_the_body_and_its_close() -> None:
 
 
 def hang_an_exit_once_the_deadline_cut_the_body() -> None:
-    _run(_hanging_the_body_and_its_close)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_hanging_the_body_and_its_close())
 
 
 async def _hanging_one_close_of_three() -> None:
@@ -229,7 +233,8 @@ async def _hanging_one_close_of_three() -> None:
 
 
 def cut_an_exit_and_close_the_others_in_time() -> None:
-    _run(_hanging_one_close_of_three)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_hanging_one_close_of_three())
 
 
 async def _ending_in_time() -> None:
@@ -238,7 +243,8 @@ async def _ending_in_time() -> None:
 
 
 def end_the_body_in_time() -> None:
-    _run(_ending_in_time)
+    with _writing_the_deadline_s_error():
+        asyncio.run(_ending_in_time())
 
 
 def test_a_main_thread_held_once_requested_exits_1_past_the_margin_with_every_stack() -> None:

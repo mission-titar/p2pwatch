@@ -7,7 +7,6 @@ from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
-from typing import Protocol
 
 import httpx
 import pytest
@@ -53,10 +52,6 @@ class _Outage(StrEnum):
     WITHOUT_AMULED = "amuleapi without amuled"
 
 
-class _Serve(Protocol):
-    def __call__(self, api: FakeAmuleApi, /, *, stopped: bool = False) -> AmuleApiClient: ...
-
-
 def _client(server: FakeAmuleApiServer, *, api: FakeAmuleApi) -> AmuleApiClient:
     search_start_store = FakeSearchStartStore()
     return AmuleApiClient(
@@ -97,7 +92,7 @@ class _ServedClients:
 
 
 @pytest.fixture
-def serve(running_loop: asyncio.AbstractEventLoop) -> Iterator[_Serve]:
+def serve(running_loop: asyncio.AbstractEventLoop) -> Iterator[_ServedClients]:
     """Serves each api on a socket of its own, or one stopped at once, and enters its client on
     the loop, the contracts' fixtures being synchronous; at the end, each exits, then its server."""
     with ExitStack() as servers:
@@ -122,7 +117,9 @@ def _refusing(*routes: _Route) -> FakeAmuleApi:
     return _answering(error(500, code="amuled_rejected", message="refused"), *routes)
 
 
-def _unreachable(outage: _Outage, *, serve: _Serve, routes: tuple[_Route, ...]) -> AmuleApiClient:
+def _unreachable(
+    outage: _Outage, *, serve: _ServedClients, routes: tuple[_Route, ...]
+) -> AmuleApiClient:
     """A client of a server stopped before its first call, or of an amuleapi that answers its
     login, then ``routes`` 503, amuled out of its reach."""
     if outage is _Outage.WITHOUT_AMULED:
@@ -134,7 +131,7 @@ class TestAmuleApiClient(
     SearchClientContract, StatusClientContract, DownloadClientContract, SourceClientContract
 ):
     @pytest.fixture
-    def search_client(self, serve: _Serve) -> AmuleApiClient:
+    def search_client(self, serve: _ServedClients) -> AmuleApiClient:
         result = {"hash": "8f" * 16, "name": REPORTED_FILENAME, "size_bytes": 10, "sources": {}}
         return serve(FakeAmuleApi(results=[result]))
 
@@ -144,36 +141,40 @@ class TestAmuleApiClient(
 
     @pytest.fixture
     def endless_search_client(
-        self, *, serve: _Serve, search_clock: MonotonicClock
+        self, *, serve: _ServedClients, search_clock: MonotonicClock
     ) -> AmuleApiClient:
         return serve(FakeAmuleApi(progress={"state": "running"}, monotonic_clock=search_clock))
 
     @pytest.fixture
-    def unreachable_search_client(self, *, serve: _Serve, outage: _Outage) -> AmuleApiClient:
+    def unreachable_search_client(
+        self, *, serve: _ServedClients, outage: _Outage
+    ) -> AmuleApiClient:
         return _unreachable(outage, serve=serve, routes=(_SEARCH,))
 
     @pytest.fixture
-    def refusing_search_client(self, serve: _Serve) -> AmuleApiClient:
+    def refusing_search_client(self, serve: _ServedClients) -> AmuleApiClient:
         return serve(_refusing(_SEARCH))
 
     @pytest.fixture
-    def status_client(self, serve: _Serve) -> AmuleApiClient:
+    def status_client(self, serve: _ServedClients) -> AmuleApiClient:
         return serve(FakeAmuleApi(version={"daemon_version": REPORTED_VERSION}))
 
     @pytest.fixture
-    def unreachable_status_client(self, *, serve: _Serve, outage: _Outage) -> AmuleApiClient:
+    def unreachable_status_client(
+        self, *, serve: _ServedClients, outage: _Outage
+    ) -> AmuleApiClient:
         return _unreachable(outage, serve=serve, routes=(_STATUS,))
 
     @pytest.fixture
-    def refusing_status_client(self, serve: _Serve) -> AmuleApiClient:
+    def refusing_status_client(self, serve: _ServedClients) -> AmuleApiClient:
         return serve(_refusing(_STATUS))
 
     @pytest.fixture
-    def credentials_refusing_status_client(self, serve: _Serve) -> AmuleApiClient:
+    def credentials_refusing_status_client(self, serve: _ServedClients) -> AmuleApiClient:
         return serve(FakeAmuleApi(password=f"not {PASSWORD}"))
 
     @pytest.fixture
-    def download_client(self, serve: _Serve) -> AmuleApiClient:
+    def download_client(self, serve: _ServedClients) -> AmuleApiClient:
         self._download_api = FakeAmuleApi(
             downloads=[{"hash": RUNNING.native_id, "status": "downloading", "size_bytes": 10}],
             shared=[{"hash": COMPLETED.native_id, "size_bytes": 10}],
@@ -181,11 +182,13 @@ class TestAmuleApiClient(
         return serve(self._download_api)
 
     @pytest.fixture
-    def unreachable_download_client(self, *, serve: _Serve, outage: _Outage) -> AmuleApiClient:
+    def unreachable_download_client(
+        self, *, serve: _ServedClients, outage: _Outage
+    ) -> AmuleApiClient:
         return _unreachable(outage, serve=serve, routes=(_START, _DOWNLOADS))
 
     @pytest.fixture
-    def refusing_download_client(self, serve: _Serve) -> AmuleApiClient:
+    def refusing_download_client(self, serve: _ServedClients) -> AmuleApiClient:
         return serve(_refusing(_START, _DOWNLOADS))
 
     def queued(self) -> list[FileKey]:
@@ -196,14 +199,16 @@ class TestAmuleApiClient(
         ]
 
     @pytest.fixture
-    def source_client(self, serve: _Serve) -> AmuleApiClient:
+    def source_client(self, serve: _ServedClients) -> AmuleApiClient:
         row = {"ecid": 1, "name": SOURCE_NAME, "role": "downloading_from"}
         return serve(FakeAmuleApi(clients={DOWNLOADED.native_id: [row]}))
 
     @pytest.fixture
-    def unreachable_source_client(self, *, serve: _Serve, outage: _Outage) -> AmuleApiClient:
+    def unreachable_source_client(
+        self, *, serve: _ServedClients, outage: _Outage
+    ) -> AmuleApiClient:
         return _unreachable(outage, serve=serve, routes=(_SOURCES,))
 
     @pytest.fixture
-    def refusing_source_client(self, serve: _Serve) -> AmuleApiClient:
+    def refusing_source_client(self, serve: _ServedClients) -> AmuleApiClient:
         return serve(_refusing(_SOURCES))
