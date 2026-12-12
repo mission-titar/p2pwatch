@@ -158,8 +158,8 @@ def database_connector_with_shutdown(
     requested_by_the_connector: bool = False,
 ) -> SqliteDatabaseConnector:
     """The same, its shutdown read from ``shutdown``, which a migration script requests by
-    ``SELECT request_shutdown();``; requested as each run of the copier (the comparison, the copy)
-    starts, or of the connector (the migrations, the reclaim)."""
+    ``SELECT request_shutdown();``; requested as each ticked block of the copier (the comparison,
+    the copy) is entered, or of the connector (the migrations, the reclaim)."""
     return SqliteDatabaseConnector(
         _PreparingCopier(
             lambda connection: connection.create_function("request_shutdown", 0, shutdown.request),

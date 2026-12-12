@@ -49,6 +49,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.variants import (
     remove_migration_sql_functions,
 )
 from p2pwatch.application.ports.driven.memory_releaser import MemoryReleaser
+from p2pwatch.application.ports.driven.progress import Progress
 from p2pwatch.application.ports.driven.ticker import Ticker
 from p2pwatch.domain.gigabytes import gigabytes
 from p2pwatch.domain.held_database_error import HeldDatabaseError
@@ -369,11 +370,8 @@ def _apply_migrations(
     step = _BlockStep()
     # No finally: a failed block fails the open, which closes the connection.
     try:
-        ticker.run(
-            lambda: _run_in_one_transaction(connection, migrations=pending.migrations, step=step),
-            tick=_MigrationsProgress(path=path, step=step),
-            period=_PROGRESS_PERIOD,
-        )
+        with ticker.ticking(_MigrationsProgress(path=path, step=step), period=_PROGRESS_PERIOD):
+            _run_in_one_transaction(connection, migrations=pending.migrations, step=step)
     except sqlite3.Error as error:
         if error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
             raise OpeningInterruptedError(
@@ -400,13 +398,13 @@ class _BlockStep:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _MigrationsProgress:
+class _MigrationsProgress(Progress):
     """The migrations' progress line, naming the step of the block running."""
 
     path: Path
     step: _BlockStep
 
-    def __call__(self, *, elapsed: timedelta) -> None:
+    def report(self, *, elapsed: timedelta) -> None:
         _logger.info(
             "migrations of %s: %s running, %d s since the block began",
             self.path,
@@ -465,9 +463,8 @@ def _reclaim(
         freelist_count * 100 // page_count,
     )
     try:
-        ticker.run(
-            lambda: _vacuum(connection), tick=_ReclaimProgress(path=path), period=_PROGRESS_PERIOD
-        )
+        with ticker.ticking(_ReclaimProgress(path=path), period=_PROGRESS_PERIOD):
+            _vacuum(connection)
     except sqlite3.Error as error:
         if error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
             raise OpeningInterruptedError(
@@ -486,12 +483,12 @@ def _reclaim(
 
 
 @dataclass(frozen=True, kw_only=True)
-class _ReclaimProgress:
+class _ReclaimProgress(Progress):
     """The reclaim's progress line."""
 
     path: Path
 
-    def __call__(self, *, elapsed: timedelta) -> None:
+    def report(self, *, elapsed: timedelta) -> None:
         _logger.info(
             "reclaim of %s: giving back free pages, %d s elapsed",
             self.path,

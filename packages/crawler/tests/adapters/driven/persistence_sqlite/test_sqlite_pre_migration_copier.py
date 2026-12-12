@@ -164,14 +164,14 @@ def test_the_copy_is_announced_then_its_share_written_every_30_s(
 
 @dataclass(kw_only=True)
 class _TickOnceBeforeTheFile:
-    """A progress handler ticking ``ticker`` once, its run begun and ``partial`` still absent."""
+    """A progress handler ticking ``ticker`` once, its block open and ``partial`` still absent."""
 
     partial: Path
     ticker: FakeTicker
     ticked: bool = False
 
     def __call__(self) -> int:
-        # Once the copy's run has begun: the free-space check reads the database before it.
+        # Once the copy's block is open: the free-space check reads the database before it.
         if not self.ticked and self.ticker.periods and not self.partial.exists():
             self.ticked = True
             self.ticker.tick()
