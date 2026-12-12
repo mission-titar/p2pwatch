@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.application.steps.supervisor import Supervisor
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.fake_amule_api import FakeAmuleApi
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
@@ -61,7 +61,7 @@ async def test_ten_ed2k_keywords_queued_on_the_client_each_search_within_its_tim
         wall_clock=FakeLoopWallClock(loop),
         request_bound_seconds=request_bound.total_seconds(),
     )
-    loggers, shutdown_request = Loggers(), FakeShutdownRequestStore()
+    loggers, shutdown_request = Loggers(), AsyncioShutdownRequestStore()
     composer = build_crawl_composer(
         loop,
         catalog=catalog_connection,

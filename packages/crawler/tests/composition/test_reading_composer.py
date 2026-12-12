@@ -11,6 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from starlette.applications import Starlette
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
@@ -24,7 +25,6 @@ from p2pwatch.domain.monotonic_instant import MonotonicInstant
 from p2pwatch.domain.observability.node_metric import GaugeSetting, NodeGauge
 from p2pwatch.domain.status_reading import ClientStatus, StatusReading
 from tests.fakes.adapters.driven.fake_last_resort_exit import FakeLastResortExit
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
@@ -94,8 +94,8 @@ def open_alert_store() -> InMemoryOpenAlertStore:
 
 
 @pytest.fixture
-def shutdown_request() -> FakeShutdownRequestStore:
-    return FakeShutdownRequestStore()
+def shutdown_request() -> AsyncioShutdownRequestStore:
+    return AsyncioShutdownRequestStore()
 
 
 @pytest.fixture
@@ -105,7 +105,7 @@ def armings() -> list[timedelta]:
 
 @pytest.fixture
 def request_shutdown_service(
-    *, shutdown_request: FakeShutdownRequestStore, armings: list[timedelta]
+    *, shutdown_request: AsyncioShutdownRequestStore, armings: list[timedelta]
 ) -> RequestShutdownService:
     return RequestShutdownService(
         shutdown_request,
@@ -274,7 +274,7 @@ async def test_the_console_reads_each_database_the_config_names(
 
 @pytest.mark.asyncio
 async def test_a_restart_requests_the_node_s_shutdown(
-    *, app: Starlette, shutdown_request: FakeShutdownRequestStore, armings: list[timedelta]
+    *, app: Starlette, shutdown_request: AsyncioShutdownRequestStore, armings: list[timedelta]
 ) -> None:
     restart = await _post(app, path="/controls/restart")
 

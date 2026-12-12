@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import REQUESTS_PER_CALL
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN
@@ -35,7 +36,6 @@ from p2pwatch.domain.status_reading import CHANNEL_NOT_CONNECTED, SEARCHES_FAILE
 from p2pwatch.domain.watched_activity import WatchedActivity, WatchedCrawl, WatchedDownloads
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.fake_amule_api import FakeAmuleApi, error
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
@@ -149,7 +149,7 @@ class _Node:
         self.api = api
         self.loggers = Loggers()
         self.open_alerts = InMemoryOpenAlertStore()
-        self.shutdown_request = FakeShutdownRequestStore()
+        self.shutdown_request = AsyncioShutdownRequestStore()
         self.client = amule_api_client(api, wall_clock=FakeLoopWallClock(loop))
         download = _download_config(tmp_path) if downloading else None
         self.composer = build_crawl_composer(

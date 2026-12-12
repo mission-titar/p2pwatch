@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_decision_store import SqliteDecisionStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_observation_store import (
     SqliteObservationStore,
@@ -50,7 +51,6 @@ from tests.fakes.adapters.driven.fake_never_suspending_search_client import (
     FakeNeverSuspendingSearchClient,
 )
 from tests.fakes.adapters.driven.fake_search_client import make_unreachable
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_timed_search_client import FakeTimedSearchClient
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.support.application.steps.node_health import build_node_health
@@ -93,7 +93,7 @@ class _Searches:
             jitter_generator=FakeJitterGenerator(),
             backoff_state_reader=self.state,
         )
-        self.shutdown_request = FakeShutdownRequestStore()
+        self.shutdown_request = AsyncioShutdownRequestStore()
         self.supervisor_logger = FakeLogger()
         self.health_logger = FakeLogger()
         self.alert_dispatch = FakeEventDispatcher()

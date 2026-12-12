@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.supervisor import Supervisor
@@ -19,7 +20,6 @@ from p2pwatch.domain.observability.events import JobBugsAlert, JobBugsAlertEnded
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_webui_thread import FakeWebuiThread
 from tests.support.application.steps.node_health import build_node_health
@@ -78,7 +78,7 @@ async def _watched_until(
     the shutdown requested at ``seconds``; returns the alerts left open."""
     loop = running_virtual_loop()
     open_alerts = InMemoryOpenAlertStore()
-    shutdown_request = FakeShutdownRequestStore()
+    shutdown_request = AsyncioShutdownRequestStore()
     loop.call_later(seconds, shutdown_request.set_shutdown_requested)
     watch = WebuiThreadWatch(webui_thread=webui, monotonic_clock=FakeLoopMonotonicClock(loop))
     supervisor = Supervisor(
