@@ -33,11 +33,13 @@ class _FaulthandlerTimer:
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
         self.calls: list[str] = []
+        self.files: list[int] = []
         self.interleaved: _Interleaved | None = None
 
-    def dump_traceback_later(self, timeout: float, *, exit: bool) -> None:
+    def dump_traceback_later(self, timeout: float, *, exit: bool, file: int) -> None:
         self._interleave()
         self.calls.append(f"at {self._loop.time():g} s: set to {timeout:g} s, exit {exit}")
+        self.files.append(file)
 
     def cancel_dump_traceback_later(self) -> None:
         self._interleave()
@@ -201,6 +203,18 @@ async def test_once_an_exit_is_set_the_context_s_exit_leaves_the_timer() -> None
         exit_timer.exit_after(timedelta(seconds=15))
 
     assert timer.calls == ["at 0 s: set to 300 s, exit True", "at 0 s: set to 15 s, exit True"]
+
+
+@pytest.mark.virtual_time
+@pytest.mark.asyncio
+async def test_the_timer_writes_the_stacks_to_fd_2() -> None:
+    timer = _FaulthandlerTimer(running_virtual_loop())
+    exit_timer = timer.exit_timer()
+
+    with exit_timer.exit_if_the_loop_freezes():
+        exit_timer.exit_after(timedelta(seconds=15))
+
+    assert timer.files == [2, 2]
 
 
 def _real_watchdog(timeout: timedelta) -> FaulthandlerExitTimer:
