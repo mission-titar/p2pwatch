@@ -4,7 +4,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, get_args
 
 import pytest
 
@@ -21,8 +21,7 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector 
 _CATALOG_VERSION = database_connector().catalog_version()
 
 
-class _HolderOpening(Protocol):
-    def __call__(self, path: Path, /) -> AbstractContextManager[sqlite3.Connection]: ...
+type _Holder = Literal["idle writer", "idle reader"]
 
 
 @contextmanager
@@ -32,8 +31,13 @@ def _idle_reader(path: Path) -> Iterator[sqlite3.Connection]:
         yield reader
 
 
-def _idle_writer_at_5(path: Path) -> AbstractContextManager[sqlite3.Connection]:
-    return catalog_scope_at(path, version=5)
+def _holder(holder: _Holder, *, path: Path) -> AbstractContextManager[sqlite3.Connection]:
+    """The idle connection to ``path`` that ``holder`` names, the writer's at version 5."""
+    match holder:
+        case "idle writer":
+            return catalog_scope_at(path, version=5)
+        case "idle reader":
+            return _idle_reader(path)
 
 
 def _version(path: Path) -> int:
@@ -43,17 +47,15 @@ def _version(path: Path) -> int:
         return version
 
 
-@pytest.mark.parametrize(
-    "open_holder", [_idle_writer_at_5, _idle_reader], ids=["idle writer", "idle reader"]
-)
+@pytest.mark.parametrize("holder", get_args(_Holder.__value__))
 def test_an_exclusive_opening_beside_another_connection_raises_held_database_error(
-    *, tmp_path: Path, open_holder: _HolderOpening
+    *, tmp_path: Path, holder: _Holder
 ) -> None:
     path = tmp_path / "catalog.db"
     with catalog_scope_at(path, version=5):
         pass
     with (
-        open_holder(path),
+        _holder(holder, path=path),
         pytest.raises(HeldDatabaseError) as refusal,
         database_connector().catalog(path, exclusive=True),
     ):

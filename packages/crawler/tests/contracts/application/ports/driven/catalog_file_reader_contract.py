@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from random import Random
-from typing import Protocol
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -167,21 +167,26 @@ def _of_file(observation: FileObservation, *, file: FileKey) -> FileObservation:
     return replace(observation, reported_file=replace(observation.reported_file, file=file))
 
 
-class _Read(Protocol):
-    def __call__(self, reader: CatalogFileReader, *, randomness: Random) -> object: ...
+type _Read = Literal["entries", "counts", "count by tier", "history"]
 
 
-# Each read of the port, its arguments drawn.
-_READS: dict[str, _Read] = {
-    "entries": lambda reader, randomness: _entries(reader),
-    "counts": lambda reader, randomness: _counts(reader),
-    "count by tier": lambda reader, randomness: _file_count_by_tier(reader),
-    "history": lambda reader, randomness: reader.read_file_history(
-        draw_file(randomness).file_id,
-        since=draw_instant(randomness),
-        until=draw_instant(randomness),
-    ),
-}
+def _read(read: _Read, *, reader: CatalogFileReader, randomness: Random) -> object:
+    """``reader``'s read ``read`` names, its arguments drawn."""
+    match read:
+        case "entries":
+            return _entries(reader)
+        case "counts":
+            return _counts(reader)
+        case "count by tier":
+            return _file_count_by_tier(reader)
+        case "history":
+            return reader.read_file_history(
+                draw_file(randomness).file_id,
+                since=draw_instant(randomness),
+                until=draw_instant(randomness),
+            )
+        case _:  # pragma: no cover
+            assert_never(read)
 
 
 class CatalogFileReaderContract(ABC):
@@ -918,7 +923,7 @@ class CatalogFileReaderContract(ABC):
         for file_id in (draw_file(randomness).file_id, FileId(bytes.fromhex(held.native_id))):
             assert reader.read_file_history(file_id, since=since, until=until) is None
 
-    @pytest.mark.parametrize("read", _READS.values(), ids=list(_READS))
+    @pytest.mark.parametrize("read", get_args(_Read.__value__))
     def test_a_read_of_a_catalog_that_cannot_be_read_raises_store_error(
         self,
         *,
@@ -927,4 +932,4 @@ class CatalogFileReaderContract(ABC):
         read: _Read,
     ) -> None:
         with pytest.raises(StoreError):
-            read(unreadable_reader, randomness=randomness)
+            _read(read, reader=unreadable_reader, randomness=randomness)

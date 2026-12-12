@@ -3,9 +3,10 @@
 
 import os
 import sqlite3
+from abc import ABC, abstractmethod
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 from weakref import finalize
 
 from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
@@ -32,22 +33,64 @@ from tests.fakes.adapters.driven.fake_time import FakeTime
 _AMPLE_BYTES = 1 << 62
 
 
-class _Preparation(Protocol):
-    def __call__(self, connection: sqlite3.Connection, /) -> object: ...
+class ConnectionPreparation(ABC):
+    @abstractmethod
+    def prepare(self, connection: sqlite3.Connection) -> None:
+        """Prepares ``connection``, configured, before its migrations."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Pragma(ConnectionPreparation):
+    pragma: str
+
+    def prepare(self, connection: sqlite3.Connection) -> None:
+        connection.execute(self.pragma)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TickFunction(ConnectionPreparation):
+    ticker: FakeTicker
+
+    def prepare(self, connection: sqlite3.Connection) -> None:
+        connection.create_function("tick", 0, self.ticker.tick)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TickAtEachInstruction(ConnectionPreparation):
+    ticker: FakeTicker
+
+    def prepare(self, connection: sqlite3.Connection) -> None:
+        connection.set_progress_handler(self.ticker.tick, 1)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FunctionRegistration(ConnectionPreparation):
+    function_name: str
+
+    def prepare(self, connection: sqlite3.Connection) -> None:
+        connection.create_function(self.function_name, 0, int)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ShutdownFunction(ConnectionPreparation):
+    shutdown: AsyncioShutdownRequestStore
+
+    def prepare(self, connection: sqlite3.Connection) -> None:
+        connection.create_function("request_shutdown", 0, self.shutdown.set_shutdown_requested)
 
 
 class _PreparingCopier(SqlitePreMigrationCopier):
     """Prepares each connection where the connector calls its copier: once the connection is
     configured, before the migrations."""
 
-    def __init__(self, prepare: _Preparation, *, ticker: Ticker | None = None) -> None:
+    def __init__(self, preparation: ConnectionPreparation, *, ticker: Ticker | None = None) -> None:
         super().__init__(
             FakeTime().wall,
             ticker=ticker or FakeTicker(),
             free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
             link=os.link,
         )
-        self._prepare = prepare
+        self._preparation = preparation
 
     def ensure_copy(
         self,
@@ -57,7 +100,7 @@ class _PreparingCopier(SqlitePreMigrationCopier):
         pending: PendingMigrations,
         connector: CopyConnector,
     ) -> None:
-        self._prepare(connection)
+        self._preparation.prepare(connection)
         super().ensure_copy(connection, path=path, pending=pending, connector=connector)
 
 
@@ -85,17 +128,15 @@ def database_connector_setting(
     pragma: str, *, free_space_meter: FreeSpaceMeter | None = None
 ) -> SqliteDatabaseConnector:
     """The same, ``pragma`` run on each connection before its migrations."""
-    return database_connector_preparing(
-        lambda connection: connection.execute(pragma), free_space_meter=free_space_meter
-    )
+    return database_connector_preparing(_Pragma(pragma=pragma), free_space_meter=free_space_meter)
 
 
 def database_connector_preparing(
-    prepare: _Preparation, *, free_space_meter: FreeSpaceMeter | None = None
+    preparation: ConnectionPreparation, *, free_space_meter: FreeSpaceMeter | None = None
 ) -> SqliteDatabaseConnector:
-    """The same, ``prepare`` called on each connection before its migrations."""
+    """The same, ``preparation`` preparing each connection before its migrations."""
     return SqliteDatabaseConnector(
-        _PreparingCopier(prepare),
+        _PreparingCopier(preparation),
         ticker=FakeTicker(),
         free_space_meter=free_space_meter or FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
@@ -106,7 +147,7 @@ def database_connector_preparing(
 def database_connector_ticked_by(ticker: FakeTicker) -> SqliteDatabaseConnector:
     """The same, ticked by ``ticker``, which a migration script ticks by ``SELECT tick();``."""
     return SqliteDatabaseConnector(
-        _PreparingCopier(lambda connection: connection.create_function("tick", 0, ticker.tick)),
+        _PreparingCopier(_TickFunction(ticker=ticker)),
         ticker=ticker,
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
@@ -118,7 +159,7 @@ def database_connector_ticked_by_progress(ticker: FakeTicker) -> SqliteDatabaseC
     """The same, ticked by ``ticker`` at each of SQLite's virtual machine instructions, a
     ``VACUUM``'s included."""
     return SqliteDatabaseConnector(
-        _PreparingCopier(lambda connection: connection.set_progress_handler(ticker.tick, 1)),
+        _PreparingCopier(_TickAtEachInstruction(ticker=ticker)),
         ticker=ticker,
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
@@ -130,7 +171,7 @@ def database_connector_registering(function_name: str) -> SqliteDatabaseConnecto
     """The same, the SQL function ``function_name`` registered on each connection before its
     migrations, so that a test tells the connection that migrated from one opened after."""
     return SqliteDatabaseConnector(
-        _PreparingCopier(lambda connection: connection.create_function(function_name, 0, int)),
+        _PreparingCopier(_FunctionRegistration(function_name=function_name)),
         ticker=FakeTicker(),
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
@@ -149,9 +190,7 @@ def database_connector_with_shutdown(
     the copy) is entered, or of the connector (the migrations, the reclaim)."""
     return SqliteDatabaseConnector(
         _PreparingCopier(
-            lambda connection: connection.create_function(
-                "request_shutdown", 0, shutdown.set_shutdown_requested
-            ),
+            _ShutdownFunction(shutdown=shutdown),
             ticker=FakeShutdownRequestingTicker(shutdown.set_shutdown_requested)
             if requested_by_the_copier
             else None,
@@ -165,18 +204,19 @@ def database_connector_with_shutdown(
     )
 
 
-def _register_opening_on_release(
-    connection: sqlite3.Connection,
-    *,
-    path: Path,
-    holders: list[sqlite3.Connection],
-    scopes: ExitStack,
-) -> None:
-    """Registers a SQL function on ``connection`` whose release opens a reader of ``path`` into
-    ``holders``, its scope entered on ``scopes``."""
-    function = _ReleaseWatchedFunction()
-    finalize(function, _open_holder, path, holders=holders, scopes=scopes)
-    connection.create_function("open_on_release", 0, function)
+@dataclass(frozen=True, kw_only=True)
+class _OpeningOnRelease(ConnectionPreparation):
+    """Registers a SQL function whose release opens a reader of ``path`` into ``holders``, its
+    scope entered on ``scopes``."""
+
+    path: Path
+    holders: list[sqlite3.Connection]
+    scopes: ExitStack
+
+    def prepare(self, connection: sqlite3.Connection) -> None:
+        function = _ReleaseWatchedFunction()
+        finalize(function, _open_holder, self.path, holders=self.holders, scopes=self.scopes)
+        connection.create_function("open_on_release", 0, function)
 
 
 class _ReleaseWatchedFunction:
@@ -198,11 +238,7 @@ def database_connector_held_at_reopen(
     """The same, another connection reading ``path`` in the instant between the first connection's
     close and the reopen: SQLite releases a closed connection's functions once its file is."""
     return SqliteDatabaseConnector(
-        _PreparingCopier(
-            lambda connection: _register_opening_on_release(
-                connection, path=path, holders=holders, scopes=scopes
-            )
-        ),
+        _PreparingCopier(_OpeningOnRelease(path=path, holders=holders, scopes=scopes)),
         ticker=FakeTicker(),
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),

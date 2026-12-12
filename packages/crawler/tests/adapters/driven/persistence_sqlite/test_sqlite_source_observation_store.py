@@ -2,10 +2,10 @@
 
 import sqlite3
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
 
 import pytest
 
@@ -136,10 +136,6 @@ def _latest(
     )
 
 
-class MeasuredRead(Protocol):
-    def __call__(self) -> object: ...
-
-
 @dataclass(kw_only=True)
 class _StepCount:
     """A progress handler called at each instruction, counting them in ``steps``."""
@@ -151,13 +147,14 @@ class _StepCount:
         return 0
 
 
-def _steps(connection: sqlite3.Connection, *, read: MeasuredRead) -> int:
-    """The SQLite VM instructions ``read`` runs."""
+@contextmanager
+def _counted_steps(connection: sqlite3.Connection) -> Iterator[_StepCount]:
+    """Counts the SQLite VM instructions its body runs on ``connection``."""
     step_count = _StepCount()
     connection.set_progress_handler(step_count, 1)
-    read()
+    yield step_count
     connection.set_progress_handler(None, 1)
-    return step_count.steps
+    assert step_count.steps, "no instruction counted: two counts of zero would compare equal"
 
 
 def _other_variants(catalog: sqlite3.Connection, *, numbers: range) -> None:
@@ -185,19 +182,15 @@ def test_earlier_observations_seek_once_per_variant_whatever_the_history(
     source_observation_store.read_earlier_source_observations(
         _KEY, before=before, node_id=NodeId("n1")
     )  # the first call prepares the statement
-    small = _steps(
-        catalog,
-        read=lambda: source_observation_store.read_earlier_source_observations(
+    with _counted_steps(catalog) as small:
+        source_observation_store.read_earlier_source_observations(
             _KEY, before=before, node_id=NodeId("n1")
-        ),
-    )
-    large = _steps(
-        catalog,
-        read=lambda: source_observation_store.read_earlier_source_observations(
+        )
+    with _counted_steps(catalog) as large:
+        source_observation_store.read_earlier_source_observations(
             _OTHER_KEY, before=before, node_id=NodeId("n1")
-        ),
-    )
-    assert abs(large - small) <= small // 10
+        )
+    assert abs(large.steps - small.steps) <= small.steps // 10
 
 
 def test_earlier_observations_seek_this_sources_variants_whatever_the_node_holds(
@@ -208,20 +201,16 @@ def test_earlier_observations_seek_this_sources_variants_whatever_the_node_holds
     source_observation_store.read_earlier_source_observations(
         _KEY, before=_T0, node_id=NodeId("n1")
     )  # the first call prepares the statement
-    small = _steps(
-        catalog,
-        read=lambda: source_observation_store.read_earlier_source_observations(
+    with _counted_steps(catalog) as small:
+        source_observation_store.read_earlier_source_observations(
             _KEY, before=_T0 + timedelta(hours=1), node_id=NodeId("n1")
-        ),
-    )
+        )
     _other_variants(catalog, numbers=range(100, 10_000))
-    large = _steps(
-        catalog,
-        read=lambda: source_observation_store.read_earlier_source_observations(
+    with _counted_steps(catalog) as large:
+        source_observation_store.read_earlier_source_observations(
             _KEY, before=_T0 + timedelta(hours=1), node_id=NodeId("n1")
-        ),
-    )
-    assert abs(large - small) <= small // 10
+        )
+    assert abs(large.steps - small.steps) <= small.steps // 10
 
 
 def test_the_latest_observation_seeks_this_sources_variants_whatever_the_node_holds(
@@ -233,20 +222,12 @@ def test_the_latest_observation_seeks_this_sources_variants_whatever_the_node_ho
     _latest(
         source_observation_store, reading=_passing(), since=since, before=before
     )  # the first call prepares the statement
-    small = _steps(
-        catalog,
-        read=lambda: _latest(
-            source_observation_store, reading=_passing(), since=since, before=before
-        ),
-    )
+    with _counted_steps(catalog) as small:
+        _latest(source_observation_store, reading=_passing(), since=since, before=before)
     _other_variants(catalog, numbers=range(100, 10_000))
-    large = _steps(
-        catalog,
-        read=lambda: _latest(
-            source_observation_store, reading=_passing(), since=since, before=before
-        ),
-    )
-    assert abs(large - small) <= small // 10
+    with _counted_steps(catalog) as large:
+        _latest(source_observation_store, reading=_passing(), since=since, before=before)
+    assert abs(large.steps - small.steps) <= small.steps // 10
 
 
 def test_a_stored_role_that_cannot_be_read_back_raises_persistence_error(

@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from dataclasses import replace
 from datetime import datetime, timedelta
 from random import Random
-from typing import Protocol
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -147,24 +147,30 @@ def _drawn_window(randomness: Random) -> PeriodWindow:
     return _window(since, until=until)
 
 
-class _Read(Protocol):
-    def __call__(self, reader: SourceReader, *, randomness: Random) -> object: ...
+type _Read = Literal["known sources", "count", "source history", "name history", "sharing periods"]
 
 
-# Each read of the port, its arguments drawn.
-_READS: dict[str, _Read] = {
-    "known sources": lambda reader, randomness: _known_sources(reader),
-    "count": lambda reader, randomness: reader.read_source_count(search_text=None),
-    "source history": lambda reader, randomness: _source_history(
-        reader, source=draw_source_key(randomness), window=_drawn_window(randomness)
-    ),
-    "name history": lambda reader, randomness: _name_history(
-        reader, source_name=draw_text(randomness), window=_drawn_window(randomness)
-    ),
-    "sharing periods": lambda reader, randomness: reader.read_sharing_periods(
-        draw_file(randomness), window=_drawn_window(randomness)
-    ),
-}
+def _read(read: _Read, *, reader: SourceReader, randomness: Random) -> object:
+    """``reader``'s read ``read`` names, its arguments drawn."""
+    match read:
+        case "known sources":
+            return _known_sources(reader)
+        case "count":
+            return reader.read_source_count(search_text=None)
+        case "source history":
+            return _source_history(
+                reader, source=draw_source_key(randomness), window=_drawn_window(randomness)
+            )
+        case "name history":
+            return _name_history(
+                reader, source_name=draw_text(randomness), window=_drawn_window(randomness)
+            )
+        case "sharing periods":
+            return reader.read_sharing_periods(
+                draw_file(randomness), window=_drawn_window(randomness)
+            )
+        case _:  # pragma: no cover
+            assert_never(read)
 
 
 class SourceReaderContract(ABC):
@@ -1130,7 +1136,7 @@ class SourceReaderContract(ABC):
         assert _source_history(reader, source=draw_source_key(randomness), window=window) is None
         assert _name_history(reader, source_name=draw_text(randomness), window=window) is None
 
-    @pytest.mark.parametrize("read", _READS.values(), ids=list(_READS))
+    @pytest.mark.parametrize("read", get_args(_Read.__value__))
     def test_a_read_of_a_catalog_that_cannot_be_read_raises_store_error(
         self,
         *,
@@ -1139,4 +1145,4 @@ class SourceReaderContract(ABC):
         read: _Read,
     ) -> None:
         with pytest.raises(StoreError):
-            read(unreadable_reader, randomness=randomness)
+            _read(read, reader=unreadable_reader, randomness=randomness)

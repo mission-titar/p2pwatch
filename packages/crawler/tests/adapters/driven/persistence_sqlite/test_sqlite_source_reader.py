@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, get_args
 
 import pytest
 
@@ -141,34 +141,31 @@ def test_a_page_leaves_out_the_periods_on_a_file_never_observed(catalog_db: Path
         assert history.best_filename_by_file == {file: "keroro_s2e62a_vf.avi"}
 
 
-class _Read(Protocol):
-    def __call__(self, reader: SqliteSourceReader, /) -> object: ...
+type _Read = Literal["known sources", "source history", "name history", "sharing periods"]
 
 
-# Each read of a source whose network no code knows.
-_READS_OF_AN_UNKNOWN_NETWORK: dict[str, _Read] = {
-    "known sources": lambda reader: reader.read_known_sources(
-        search_text=None, limit=_LIMIT, offset=0
-    ),
-    # A window after its observation: the source alone is read.
-    "source history": lambda reader: reader.read_source_history(
-        source_id(_USER),
-        limit=_LIMIT,
-        offset=0,
-        window=PeriodWindow(since=_at(_S), until=_at(2 * _S), gap=_WINDOW.gap),
-    ),
-    "name history": lambda reader: reader.read_source_name_history(
-        _NAME, limit=_LIMIT, offset=0, window=_WINDOW
-    ),
-    "sharing periods": lambda reader: reader.read_sharing_periods(
-        FileKey(network=Network.ED2K, native_id="a" * 32), window=_WINDOW
-    ),
-}
+def _read_of_an_unknown_network(read: _Read, *, reader: SqliteSourceReader) -> object:
+    """``reader``'s read ``read`` names, of a source whose network no code knows."""
+    match read:
+        case "known sources":
+            return reader.read_known_sources(search_text=None, limit=_LIMIT, offset=0)
+        case "source history":
+            # A window after its observation: the source alone is read.
+            return reader.read_source_history(
+                source_id(_USER),
+                limit=_LIMIT,
+                offset=0,
+                window=PeriodWindow(since=_at(_S), until=_at(2 * _S), gap=_WINDOW.gap),
+            )
+        case "name history":
+            return reader.read_source_name_history(_NAME, limit=_LIMIT, offset=0, window=_WINDOW)
+        case "sharing periods":
+            return reader.read_sharing_periods(
+                FileKey(network=Network.ED2K, native_id="a" * 32), window=_WINDOW
+            )
 
 
-@pytest.mark.parametrize(
-    "read", _READS_OF_AN_UNKNOWN_NETWORK.values(), ids=list(_READS_OF_AN_UNKNOWN_NETWORK)
-)
+@pytest.mark.parametrize("read", get_args(_Read.__value__))
 def test_a_stored_source_that_cannot_be_read_back_raises_persistence_error(
     *, catalog_db: Path, read: _Read
 ) -> None:
@@ -186,4 +183,4 @@ def test_a_stored_source_that_cannot_be_read_back_raises_persistence_error(
         reader_scope(catalog_db) as read_connection,
         pytest.raises(PersistenceError, match="^a stored value cannot be read: 'bogus'"),
     ):
-        read(SqliteSourceReader(read_connection))
+        _read_of_an_unknown_network(read, reader=SqliteSourceReader(read_connection))
