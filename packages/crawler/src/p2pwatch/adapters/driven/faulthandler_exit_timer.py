@@ -22,21 +22,62 @@ class CancelDumpTracebackLater(Protocol):
     def __call__(self) -> None: ...
 
 
-class _PushBack(Protocol):
-    def __call__(self) -> None: ...
+class _FaulthandlerTimer:
+    """``faulthandler``'s one timer, pushed back to ``timeout`` from now until an exit is set,
+    which only the process's end cancels."""
+
+    def __init__(
+        self,
+        *,
+        dump_traceback_later: DumpTracebackLater,
+        cancel_dump_traceback_later: CancelDumpTracebackLater,
+        monotonic_clock: MonotonicClock,
+        timeout: timedelta,
+    ) -> None:
+        self._dump_traceback_later = dump_traceback_later
+        self._cancel_dump_traceback_later = cancel_dump_traceback_later
+        self._monotonic_clock = monotonic_clock
+        self._timeout = timeout
+        self._exit_end: MonotonicInstant | None = None
+
+    def exit_after(self, delay: timedelta) -> None:
+        if self._exit_end is not None:
+            return
+        self._exit_end = self._monotonic_clock.now() + delay
+        self._dump_traceback_later(delay.total_seconds(), exit=True)
+
+    def push_back(self) -> None:
+        if self._exit_end is None:
+            self._dump_traceback_later(self._timeout.total_seconds(), exit=True)
+            self._set_again_an_exit_set_meanwhile()
+
+    def cancel(self) -> None:
+        """Cancels the timer, unless an exit is set."""
+        if self._exit_end is None:
+            self._cancel_dump_traceback_later()
+            self._set_again_an_exit_set_meanwhile()
+
+    def _set_again_an_exit_set_meanwhile(self) -> None:
+        """Lock-free, so a signal's handler interrupting a beat never waits: an ``exit_after``
+        from it or another thread, between the read and the timer's change, is set again."""
+        exit_end = self._exit_end
+        if exit_end is not None:
+            remaining = exit_end - self._monotonic_clock.now()
+            self._dump_traceback_later(remaining.total_seconds(), exit=True)
 
 
 @dataclass(kw_only=True)
 class _Beat:
-    """One beat of the loop: ``push_back``, then the next beat a ``period`` later on ``loop``."""
+    """One beat of the loop: ``timer`` pushed back, then the next beat a ``period`` later on
+    ``loop``."""
 
     loop: asyncio.AbstractEventLoop
     period: timedelta
-    push_back: _PushBack
+    timer: _FaulthandlerTimer
     next_beat: asyncio.TimerHandle = field(init=False)
 
     def __call__(self) -> None:
-        self.push_back()
+        self.timer.push_back()
         self.next_beat = self.loop.call_later(self.period.total_seconds(), self)
 
 
@@ -53,43 +94,26 @@ class FaulthandlerExitTimer(LoopWatchdog, LastResortExit):
         timeout: timedelta,
         beat: timedelta,
     ) -> None:
-        self._dump_traceback_later = dump_traceback_later
-        self._cancel_dump_traceback_later = cancel_dump_traceback_later
-        self._monotonic_clock = monotonic_clock
-        self._timeout = timeout
+        self._timer = _FaulthandlerTimer(
+            dump_traceback_later=dump_traceback_later,
+            cancel_dump_traceback_later=cancel_dump_traceback_later,
+            monotonic_clock=monotonic_clock,
+            timeout=timeout,
+        )
         self._beat = beat
-        self._exit_end: MonotonicInstant | None = None
 
     @contextmanager
     def exit_if_the_loop_freezes(self) -> Iterator[None]:
-        beat = _Beat(loop=asyncio.get_running_loop(), period=self._beat, push_back=self._push_back)
+        beat = _Beat(loop=asyncio.get_running_loop(), period=self._beat, timer=self._timer)
         beat()
         try:
             yield
         finally:
             beat.next_beat.cancel()
-            if self._exit_end is None:
-                self._cancel_dump_traceback_later()
-                self._set_again_an_exit_set_meanwhile()
+            self._timer.cancel()
 
     def exit_after(self, delay: timedelta) -> None:
         """Exits the process with every thread's stack once ``delay`` has passed since the first
         call, whatever holds it: a later call, the loop's beats and its context's exit no longer
         move the timer, which only the process's end cancels."""
-        if self._exit_end is not None:
-            return
-        self._exit_end = self._monotonic_clock.now() + delay
-        self._dump_traceback_later(delay.total_seconds(), exit=True)
-
-    def _push_back(self) -> None:
-        if self._exit_end is None:
-            self._dump_traceback_later(self._timeout.total_seconds(), exit=True)
-            self._set_again_an_exit_set_meanwhile()
-
-    def _set_again_an_exit_set_meanwhile(self) -> None:
-        """Lock-free, so a signal's handler interrupting a beat never waits: an ``exit_after``
-        from it or another thread, between the read and the timer's change, is set again."""
-        exit_end = self._exit_end
-        if exit_end is not None:
-            remaining = exit_end - self._monotonic_clock.now()
-            self._dump_traceback_later(remaining.total_seconds(), exit=True)
+        self._timer.exit_after(delay)
