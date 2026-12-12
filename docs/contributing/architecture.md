@@ -969,13 +969,14 @@ jobs ; sans destination configurée, rien n'est laissé à envoyer, et le notifi
 
 La webui n'est pas reconstruite : la composition la sert dès le démarrage sur un thread neuf
 (`composition/served_webui.py`), `ServedWebui` gardant le dernier, que l'arrêt du nœud arrête ; un
-démarrage coupé pendant que le thread se lie arrête ce thread. Sa surveillance (`WebuiThreadWatch`,
-`webui thread watch` dans le journal) regarde chaque minute si le thread tourne encore : un thread
-terminé est relancé (le dernier arrêté, un thread neuf, une app neuve et des connexions de lecture
-neuves), puis compte comme un bug de la surveillance. Un port pris ailleurs ne fait pas lever la
-relance : le thread neuf se termine, relancé chaque minute, et l'alerte de la surveillance s'ouvre
-au troisième. Une webui dont le thread vit mais qui ne répond plus, seul le healthcheck de Docker
-la voit (§13).
+démarrage coupé pendant que le thread se lie arrête ce thread. Chaque thread ouvre son app sur ses
+propres connexions de lecture, par `ProcessComposer.open_app` (l'`AppScope` de l'adapter). Sa
+surveillance (`WebuiThreadWatch`, `webui thread watch` dans le journal) regarde chaque minute si le
+thread tourne encore : un thread terminé est relancé (le dernier arrêté, un thread neuf, une app
+neuve et des connexions de lecture neuves), puis compte comme un bug de la surveillance. Un port
+pris ailleurs ne fait pas lever la relance : le thread neuf se termine, relancé chaque minute, et
+l'alerte de la surveillance s'ouvre au troisième. Une webui dont le thread vit mais qui ne répond
+plus, seul le healthcheck de Docker la voit (§13).
 
 ### 10.4 Les activités qui ne progressent plus
 
@@ -1033,7 +1034,7 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 | Persistance | `adapters/driven/persistence_sqlite/` (migrations `.sql`, magasins et lecteurs) |
 | Observabilité | `domain/observability/`, `application/ports/driven/event_dispatcher.py`, `application/steps/notification_sender.py`, `adapters/driven/asyncio_pending_notification_store.py` (la boîte d'envoi), `adapters/driven/observability/` (`ObservabilityEventDispatcher`, `AppriseNotifier`) |
 | Santé | `domain/health/` (dépendances externes, règles, alertes, transitions, alertes ouvertes), `domain/status_reading.py` (les dépendances du client et de ses canaux, leurs règles), `domain/download/disk_space.py` (la dépendance du disque des téléchargements, sa règle), `domain/observability/notification_sends.py` (la dépendance de chaque destination de notification de `notification_destination.py`, leur règle « sends failed », `NotificationRefusedError`), `application/steps/node_health.py` (chaque vérification enregistrée, chaque changement journalisé, chaque alerte ouverte ou finie), `application/steps/activity_progress.py` et `application/steps/stall_watch.py` (le dernier progrès de chaque activité surveillée, son alerte après le délai sans), `application/steps/supervisor.py` (les itérations de chaque job, l'alerte de ses bugs ; `BUGS`, leur règle), `application/steps/webui_thread_watch.py` et `composition/served_webui.py` (la webui relancée sur un thread neuf) |
-| WebUI | `adapters/driving/webui/` (in-process, thread dédié) |
+| WebUI | `adapters/driving/webui/` (in-process, ses pages), `adapters/driven/uvicorn_webui/` (`UvicornServerThread`, un thread qui la sert) |
 | Conteneur d'aMule | `packages/amule/src/p2pwatch_amule/` (câblage : `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits) ; le one-shot : `main` construit le service `application/services/boot_container_service.py`, que la ligne de commande appelle sur les variables qu'elle a lues ; le port-sync : `main` lance la composition `composition/port_sync_composition.py` (`PortSyncComposition`), qui lit ses variables puis assemble `application/port_sync_lifecycle.py`, dans le bloc où la ligne de commande change un refus en ligne et en code de sortie) ; image `packages/amule/Dockerfile`, services s6 sous `packages/amule/docker/services.d/` |
 | Déploiement | `deploy/compose.yml` (le cœur et un `include:`), `deploy/ed2k/` (`service`, `direct` et `vpn.compose.yml`) |
 
