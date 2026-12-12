@@ -42,6 +42,7 @@ class CopyConnector(ABC):
         """``path`` opened read-only, a requested shutdown interrupting its statements."""
 
 
+# ``os.link``, which the composition gives the copier.
 class Linker(Protocol):
     def __call__(self, source: Path, destination: Path, /) -> None: ...  # noqa: PLR0917
 
@@ -55,11 +56,17 @@ class SqlitePreMigrationCopier:
     its first pending version, and never deletes one."""
 
     def __init__(
-        self, wall_clock: WallClock, *, ticker: Ticker, free_space_meter: FreeSpaceMeter
+        self,
+        wall_clock: WallClock,
+        *,
+        ticker: Ticker,
+        free_space_meter: FreeSpaceMeter,
+        link: Linker,
     ) -> None:
         self._wall_clock = wall_clock
         self._ticker = ticker
         self._free_space_meter = free_space_meter
+        self._link = link
 
     def ensure_copy(
         self,
@@ -115,7 +122,9 @@ class SqlitePreMigrationCopier:
                 # Outside any transaction, which VACUUM INTO refuses.
                 connection.execute("VACUUM INTO ?", (str(partial),))
         stamp = self._wall_clock.now().astimezone(UTC).strftime("%Y-%m-%d_%H-%M-%S")
-        _rename_without_replacing(partial, final=path.with_name(f"{prefix}.{stamp}_UTC"))
+        _rename_without_replacing(
+            partial, final=path.with_name(f"{prefix}.{stamp}_UTC"), link=self._link
+        )
 
     def _check_free_space(self, *, path: Path, live_bytes: int) -> None:
         # The copy holds the live pages only; the migrations need the file's size again.
@@ -250,7 +259,7 @@ def _delete_leftovers(path: Path) -> None:
         journal.unlink()
 
 
-def _rename_without_replacing(partial: Path, *, final: Path, link: Linker = os.link) -> None:
+def _rename_without_replacing(partial: Path, *, final: Path, link: Linker) -> None:
     # os.rename and os.replace would silently replace a file at the final name.
     try:
         try:

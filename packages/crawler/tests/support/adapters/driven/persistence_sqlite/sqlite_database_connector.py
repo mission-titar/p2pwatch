@@ -1,6 +1,7 @@
 """The scope of a migrated ``catalog.db`` or ``local.db``, or of a read-only connection, through
 ``SqliteDatabaseConnector``, for a test that only needs an open database."""
 
+import os
 import sqlite3
 from contextlib import ExitStack
 from pathlib import Path
@@ -44,6 +45,7 @@ class _PreparingCopier(SqlitePreMigrationCopier):
             FakeTime().wall,
             ticker=ticker or FakeTicker(),
             free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
+            link=os.link,
         )
         self._prepare = prepare
 
@@ -70,7 +72,7 @@ def database_connector(
     free_space_meter = free_space_meter or FakeFreeSpaceMeter(_AMPLE_BYTES)
     return SqliteDatabaseConnector(
         SqlitePreMigrationCopier(
-            FakeTime().wall, ticker=FakeTicker(), free_space_meter=free_space_meter
+            FakeTime().wall, ticker=FakeTicker(), free_space_meter=free_space_meter, link=os.link
         ),
         ticker=FakeTicker(),
         free_space_meter=free_space_meter,
