@@ -1,6 +1,7 @@
 """Queues the download decisions the node does not track yet."""
 
 from collections.abc import Sequence
+from pathlib import PurePath
 
 from p2pwatch.application.ports.driven.decision_reader import DecisionReader
 from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
@@ -38,6 +39,7 @@ class DownloadDecider:
         self,
         *,
         free_space_meter: FreeSpaceMeter,
+        output_directory: PurePath,
         min_free_bytes: int,
         decision_reader: DecisionReader,
         observation_reader: ObservationReader,
@@ -52,6 +54,7 @@ class DownloadDecider:
         logger: Logger,
     ) -> None:
         self._free_space_meter = free_space_meter
+        self._output_directory = output_directory
         self._min_free_bytes = min_free_bytes
         self._decision_reader = decision_reader
         self._observation_reader = observation_reader
@@ -71,7 +74,7 @@ class DownloadDecider:
         ``outstanding_bytes`` is what the client still has to transfer, measured from the cycle's
         snapshot; ``free_bytes`` is read once here. Both are MEASURED, never declared.
         """
-        free_bytes = self._free_space_meter.free_bytes()
+        free_bytes = self._free_space_meter.free_bytes(self._output_directory)
         self._event_dispatcher.dispatch(FreeSpaceSampled(free_bytes=free_bytes))
         self._node_health.record(
             on=self._download_disk_dependency,

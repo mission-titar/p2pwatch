@@ -85,10 +85,10 @@ def main(
                         SqlitePreMigrationCopier(
                             SystemWallClock(),
                             ticker=ticker,
-                            free_bytes=lambda path: ShutilFreeSpaceMeter(path).free_bytes(),
+                            free_bytes=lambda path: ShutilFreeSpaceMeter().free_bytes(path),
                         ),
                         ticker=ticker,
-                        free_bytes=lambda path: ShutilFreeSpaceMeter(path).free_bytes(),
+                        free_bytes=lambda path: ShutilFreeSpaceMeter().free_bytes(path),
                         # None: the process's own symbols, the C library's included.
                         memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
                         # A merge keeps Python's own Ctrl-C.
