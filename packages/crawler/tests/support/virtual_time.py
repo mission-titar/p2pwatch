@@ -17,14 +17,23 @@ MONOTONIC_EPOCH = MonotonicInstant(nanoseconds=0)
 
 
 class _VirtualSelector(selectors.DefaultSelector):
-    """Never blocks: the wait the loop asks for advances the virtual time instead."""
+    """Never blocks: the wait the loop asks for advances the virtual time instead, and only the
+    loop's own wake-up socket may be ready, which ``call_soon_threadsafe`` writes to."""
 
     def __init__(self) -> None:
         super().__init__()
         self.time = 0.0
+        self._own_fds: frozenset[int] = frozenset()
+
+    def mark_registered_as_own(self) -> None:
+        self._own_fds = frozenset(key.fd for key in self.get_map().values())
 
     def select(self, timeout: float | None = None) -> list[tuple[selectors.SelectorKey, int]]:
-        assert not super().select(0), "I/O is ready, which a virtual wait would skip past"
+        ready = super().select(0)
+        if ready:
+            others = [key for key, _ in ready if key.fd not in self._own_fds]
+            assert not others, "I/O is ready, which a virtual wait would skip past"
+            return ready
         assert timeout is not None, "every task waits and no timer is set: a deadlock"
         self.time += timeout
         return []
@@ -34,6 +43,7 @@ class VirtualLoop(asyncio.SelectorEventLoop):
     def __init__(self) -> None:
         self._virtual = _VirtualSelector()
         super().__init__(self._virtual)
+        self._virtual.mark_registered_as_own()
 
     def time(self) -> float:
         return self._virtual.time
