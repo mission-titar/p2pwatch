@@ -1,7 +1,7 @@
 import json
 import re
 from pathlib import Path, PurePath
-from typing import Protocol
+from typing import Literal
 
 import pytest
 
@@ -9,9 +9,16 @@ from vex_checks.adapters.driven.syft_sbom_reader import SyftSbomReader
 from vex_checks.domain.broken_input_error import BrokenInputError
 from vex_checks.domain.sbom_components import DeclaredComponent, DpkgPackage
 
+type _SbomRead = Literal["dpkg-packages", "declared-components"]
 
-class SbomRead(Protocol):
-    def __call__(self, sbom_path: PurePath, /) -> object: ...
+
+def _read(read: _SbomRead, *, sbom_path: PurePath) -> object:
+    """``sbom_path`` read by the reader's method ``read`` names."""
+    match read:
+        case "dpkg-packages":
+            return SyftSbomReader().read_dpkg_packages(sbom_path)
+        case "declared-components":
+            return SyftSbomReader().read_declared_components(sbom_path)
 
 
 def _write_sbom(tmp_path: Path, *, artifacts: list[dict[str, str]]) -> Path:
@@ -62,55 +69,47 @@ def test_read_declared_components_keeps_only_generic_purl_artifacts(tmp_path: Pa
     ]
 
 
-@pytest.mark.parametrize(
-    "read",
-    [SyftSbomReader().read_dpkg_packages, SyftSbomReader().read_declared_components],
-    ids=["dpkg-packages", "declared-components"],
-)
+@pytest.mark.parametrize("read", ["dpkg-packages", "declared-components"])
 def test_reading_an_absent_sbom_raises_a_broken_input_naming_it(
-    *, read: SbomRead, tmp_path: Path
+    *, read: _SbomRead, tmp_path: Path
 ) -> None:
     sbom_path = tmp_path / "absent.syft.json"
 
     with pytest.raises(BrokenInputError, match=f"^{re.escape(str(sbom_path))}: no such file$"):
-        read(sbom_path)
+        _read(read, sbom_path=sbom_path)
 
 
-_READS = pytest.mark.parametrize(
-    "read",
-    [SyftSbomReader().read_dpkg_packages, SyftSbomReader().read_declared_components],
-    ids=["dpkg-packages", "declared-components"],
-)
+_READS = pytest.mark.parametrize("read", ["dpkg-packages", "declared-components"])
 
 
 @_READS
 def test_reading_a_directory_raises_a_broken_input_naming_it(
-    *, read: SbomRead, tmp_path: Path
+    *, read: _SbomRead, tmp_path: Path
 ) -> None:
     with pytest.raises(BrokenInputError, match=f"^{re.escape(str(tmp_path))}: Is a directory$"):
-        read(tmp_path)
+        _read(read, sbom_path=tmp_path)
 
 
 @_READS
 def test_reading_an_sbom_not_in_utf_8_raises_a_broken_input_naming_it(
-    *, read: SbomRead, tmp_path: Path
+    *, read: _SbomRead, tmp_path: Path
 ) -> None:
     sbom_path = tmp_path / "sbom.syft.json"
     sbom_path.write_bytes(b'{"artifacts": "\xe9"}')
 
     with pytest.raises(BrokenInputError, match=f"^{re.escape(str(sbom_path))}: not UTF-8$"):
-        read(sbom_path)
+        _read(read, sbom_path=sbom_path)
 
 
 @_READS
 def test_reading_an_sbom_not_in_json_raises_a_broken_input_naming_it(
-    *, read: SbomRead, tmp_path: Path
+    *, read: _SbomRead, tmp_path: Path
 ) -> None:
     sbom_path = tmp_path / "sbom.syft.json"
     sbom_path.write_text("{")
 
     with pytest.raises(BrokenInputError, match=f"^{re.escape(str(sbom_path))}: not JSON$"):
-        read(sbom_path)
+        _read(read, sbom_path=sbom_path)
 
 
 @_READS
@@ -126,7 +125,7 @@ def test_reading_an_sbom_not_in_json_raises_a_broken_input_naming_it(
     ids=["no-artifacts", "artifacts-not-a-list", "artifact-not-an-object", "no-version", "purl"],
 )
 def test_reading_a_json_not_a_syft_sbom_raises_a_broken_input_naming_it(
-    *, read: SbomRead, document: object, tmp_path: Path
+    *, read: _SbomRead, document: object, tmp_path: Path
 ) -> None:
     sbom_path = tmp_path / "sbom.syft.json"
     sbom_path.write_text(json.dumps(document))
@@ -134,4 +133,4 @@ def test_reading_a_json_not_a_syft_sbom_raises_a_broken_input_naming_it(
     with pytest.raises(
         BrokenInputError, match=f"^{re.escape(str(sbom_path))}: not a Syft JSON SBOM$"
     ):
-        read(sbom_path)
+        _read(read, sbom_path=sbom_path)

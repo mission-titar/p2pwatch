@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from pathlib import PurePath
-from typing import Protocol
+from typing import Literal
 
 import pytest
 
@@ -26,10 +26,12 @@ from vex_checks.adapters.driving.cli.argparse_command_line import (
 from vex_checks.domain.broken_input_error import BrokenInputError
 from vex_checks.domain.claim_problem import ClaimProblem
 
+type _ImageCommand = Literal["image-claims", "applied-claims"]
+
 _CWD = PurePath("/work/repo")
 _SBOM_PATH = _CWD / "s.json"
 _VEX_PATH = _CWD / "v.json"
-_IMAGE_COMMANDS = ["image-claims", "applied-claims"]
+_IMAGE_COMMANDS: list[_ImageCommand] = ["image-claims", "applied-claims"]
 _SARIF_OPTIONS = pytest.mark.parametrize(
     ("options", "sarif_path"),
     [([], None), (["--sarif", "o.sarif"], _CWD / "o.sarif")],
@@ -47,55 +49,39 @@ def _command_line() -> ArgparseCommandLine:
     return ArgparseCommandLine(cwd=_CWD)
 
 
-class _ImageCheck(Protocol):
-    def __call__(
-        self,
-        *,
-        problems: Sequence[ClaimProblem] = (),
-        sarif_path: PurePath | None = None,
-        broken_input_error: BrokenInputError | None = None,
-    ) -> int: ...
-
-
-def _image_claims(
+def _image_check(
+    command: _ImageCommand,
     *,
     problems: Sequence[ClaimProblem] = (),
     sarif_path: PurePath | None = None,
     broken_input_error: BrokenInputError | None = None,
 ) -> int:
-    """``image-claims``' exit code on a use case answering ``problems`` or raising."""
-    check_image_claims_use_case = FakeCheckImageClaimsUseCase(
-        problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
-    )
-    arguments = ImageClaimsArguments(
-        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
-    )
-    return _command_line().image_claims(
-        arguments, check_image_claims_use_case=check_image_claims_use_case
-    )
+    """``command``'s exit code on a use case answering ``problems`` or raising."""
+    match command:
+        case "image-claims":
+            check_image_claims_use_case = FakeCheckImageClaimsUseCase(
+                problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
+            )
+            image_claims_arguments = ImageClaimsArguments(
+                sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
+            )
+            return _command_line().image_claims(
+                image_claims_arguments, check_image_claims_use_case=check_image_claims_use_case
+            )
+        case "applied-claims":
+            check_applied_claims_use_case = FakeCheckAppliedClaimsUseCase(
+                problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
+            )
+            applied_claims_arguments = AppliedClaimsArguments(
+                sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
+            )
+            return _command_line().applied_claims(
+                applied_claims_arguments,
+                check_applied_claims_use_case=check_applied_claims_use_case,
+            )
 
 
-def _applied_claims(
-    *,
-    problems: Sequence[ClaimProblem] = (),
-    sarif_path: PurePath | None = None,
-    broken_input_error: BrokenInputError | None = None,
-) -> int:
-    """``applied-claims``' exit code on a use case answering ``problems`` or raising."""
-    check_applied_claims_use_case = FakeCheckAppliedClaimsUseCase(
-        problems, vex_location=_VEX_LOCATION, broken_input_error=broken_input_error
-    )
-    arguments = AppliedClaimsArguments(
-        sbom_path=_SBOM_PATH, vex_path=_VEX_PATH, sarif_path=sarif_path
-    )
-    return _command_line().applied_claims(
-        arguments, check_applied_claims_use_case=check_applied_claims_use_case
-    )
-
-
-_IMAGE_CHECKS = pytest.mark.parametrize(
-    "image_check", [_image_claims, _applied_claims], ids=_IMAGE_COMMANDS
-)
+_IMAGE_CHECKS = pytest.mark.parametrize("command", _IMAGE_COMMANDS)
 
 
 @_SARIF_OPTIONS
@@ -175,9 +161,9 @@ def test_applied_claims_hands_the_use_case_its_paths() -> None:
 
 @_IMAGE_CHECKS
 def test_an_image_check_prints_each_problem_as_an_error_and_returns_one(
-    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
+    *, command: _ImageCommand, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert image_check(problems=_PROBLEMS) == 1
+    assert _image_check(command, problems=_PROBLEMS) == 1
 
     assert capsys.readouterr().out == (
         "::error::CVE-A: dpkg package 'nghttp2' is present (security/crawler.vex.openvex.json)\n"
@@ -187,27 +173,27 @@ def test_an_image_check_prints_each_problem_as_an_error_and_returns_one(
 
 @_IMAGE_CHECKS
 def test_an_image_check_with_no_problem_prints_nothing_and_returns_zero(
-    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
+    *, command: _ImageCommand, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert image_check() == 0
+    assert _image_check(command) == 0
 
     assert capsys.readouterr().out == ""
 
 
 @_IMAGE_CHECKS
 def test_an_image_check_asked_for_sarif_prints_nothing_and_returns_zero_despite_problems(
-    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
+    *, command: _ImageCommand, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert image_check(problems=_PROBLEMS, sarif_path=_CWD / "o") == 0
+    assert _image_check(command, problems=_PROBLEMS, sarif_path=_CWD / "o") == 0
 
     assert capsys.readouterr().out == ""
 
 
 @_IMAGE_CHECKS
 def test_an_image_check_on_a_broken_input_prints_one_error_line_and_returns_one(
-    *, image_check: _ImageCheck, capsys: pytest.CaptureFixture[str]
+    *, command: _ImageCommand, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert image_check(broken_input_error=_BROKEN_INPUT) == 1
+    assert _image_check(command, broken_input_error=_BROKEN_INPUT) == 1
 
     assert capsys.readouterr() == (
         "",

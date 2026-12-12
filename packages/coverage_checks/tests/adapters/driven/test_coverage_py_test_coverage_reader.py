@@ -3,10 +3,11 @@
 import gc
 import importlib.util
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path, PurePath
 from types import ModuleType
-from typing import Protocol
 
 import pytest
 from coverage import Coverage
@@ -27,10 +28,6 @@ def is_short(size):
 """
 
 
-class MeasuredModulesCall(Protocol):
-    def __call__(self, modules: Mapping[str, ModuleType], /) -> object: ...
-
-
 def _no_per_test_coverage_message(package_directory: Path) -> str:
     return (
         f"{package_directory / '.coverage'}: no per-test branch coverage; run this package's"
@@ -38,16 +35,24 @@ def _no_per_test_coverage_message(package_directory: Path) -> str:
     )
 
 
-def _measure(
-    package_directory: Path,
-    *,
-    source_by_module: Mapping[str, str],
-    calls_by_context: Mapping[str, MeasuredModulesCall],
-    branch: bool = True,
-) -> None:
-    """Import the modules, then run each call under its context, as pytest-cov's per-test contexts.
+@dataclass(frozen=True, kw_only=True)
+class _Measurement:
+    coverage: Coverage
+    modules: Mapping[str, ModuleType]
 
-    A call reads each module by its name: `lambda modules: modules["sizes"].is_short(3)`."""
+    @contextmanager
+    def in_context(self, context: str) -> Iterator[Mapping[str, ModuleType]]:
+        """Records its body under ``context``, as pytest-cov's per-test contexts; yields the
+        modules by name."""
+        self.coverage.switch_context(context)
+        yield self.modules
+
+
+@contextmanager
+def _measured(
+    package_directory: Path, *, source_by_module: Mapping[str, str], branch: bool = True
+) -> Iterator[_Measurement]:
+    """Imports the modules, then records its body, saved to the package's `.coverage`."""
     for module, source in source_by_module.items():
         (package_directory / module).parent.mkdir(parents=True, exist_ok=True)
         (package_directory / module).write_text(source)
@@ -67,9 +72,7 @@ def _measure(
             assert spec is not None and spec.loader is not None
             modules_by_name[spec.name] = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(modules_by_name[spec.name])
-        for context, call in calls_by_context.items():
-            coverage.switch_context(context)
-            call(modules_by_name)
+        yield _Measurement(coverage=coverage, modules=modules_by_name)
     finally:
         coverage.stop()
     coverage.save()
@@ -87,16 +90,11 @@ def _reader(package_directory: Path, *, pyproject: str = "") -> CoveragePyTestCo
 
 
 def test_read_test_coverage_reads_what_the_run_and_the_own_tests_ran(tmp_path: Path) -> None:
-    _measure(
-        tmp_path,
-        source_by_module={"src/pkg/sizes.py": SIZES},
-        calls_by_context={
-            "tests/test_sizes.py::test_short|run": lambda modules: modules["sizes"].is_short(3),
-            "tests/test_sizes_long.py::test_long|run": lambda modules: modules["sizes"].is_short(
-                30
-            ),
-        },
-    )
+    with _measured(tmp_path, source_by_module={"src/pkg/sizes.py": SIZES}) as measurement:
+        with measurement.in_context("tests/test_sizes.py::test_short|run") as modules:
+            modules["sizes"].is_short(3)
+        with measurement.in_context("tests/test_sizes_long.py::test_long|run") as modules:
+            modules["sizes"].is_short(30)
 
     test_coverage = _reader(tmp_path).read_test_coverage_by_module(
         {PurePath("src/pkg/sizes.py"): (PurePath("tests/test_sizes.py"),)}
@@ -109,13 +107,11 @@ def test_read_test_coverage_reads_what_the_run_and_the_own_tests_ran(tmp_path: P
 
 
 def test_a_module_without_own_test_files_has_nothing_run_by_them(tmp_path: Path) -> None:
-    _measure(
-        tmp_path,
-        source_by_module={"src/pkg/sizes.py": SIZES},
-        calls_by_context={
-            "tests/test_other.py::test_short|run": lambda modules: modules["sizes"].is_short(3)
-        },
-    )
+    with (
+        _measured(tmp_path, source_by_module={"src/pkg/sizes.py": SIZES}) as measurement,
+        measurement.in_context("tests/test_other.py::test_short|run") as modules,
+    ):
+        modules["sizes"].is_short(3)
 
     test_coverage = _reader(tmp_path).read_test_coverage_by_module(
         {PurePath("src/pkg/sizes.py"): ()}
@@ -137,13 +133,11 @@ if DEBUG:
 def first(names):
     return names[0]
 """
-    _measure(
-        tmp_path,
-        source_by_module={"src/pkg/guarded.py": guarded},
-        calls_by_context={
-            "tests/test_guarded.py::test_first|run": lambda modules: modules["guarded"].first("a")
-        },
-    )
+    with (
+        _measured(tmp_path, source_by_module={"src/pkg/guarded.py": guarded}) as measurement,
+        measurement.in_context("tests/test_guarded.py::test_first|run") as modules,
+    ):
+        modules["guarded"].first("a")
     reader = _reader(tmp_path, pyproject='[tool.coverage.report]\nexclude_also = ["if DEBUG:"]\n')
 
     test_coverage = reader.read_test_coverage_by_module(
@@ -161,14 +155,12 @@ def first(names):
 def test_a_run_without_per_test_branches_is_a_broken_input_naming_the_data_file(
     *, tmp_path: Path, branch: bool, contexts: list[str]
 ) -> None:
-    _measure(
-        tmp_path,
-        source_by_module={"src/pkg/sizes.py": SIZES},
-        calls_by_context={
-            context: lambda modules: modules["sizes"].is_short(3) for context in contexts
-        },
-        branch=branch,
-    )
+    with _measured(
+        tmp_path, source_by_module={"src/pkg/sizes.py": SIZES}, branch=branch
+    ) as measurement:
+        for context in contexts:
+            with measurement.in_context(context) as modules:
+                modules["sizes"].is_short(3)
 
     with pytest.raises(
         BrokenInputError, match=f"^{re.escape(_no_per_test_coverage_message(tmp_path))}$"
@@ -202,7 +194,8 @@ def test_a_data_file_that_is_no_coverage_database_is_a_broken_input_naming_it(
 def test_a_coverage_config_coverage_py_refuses_is_a_broken_input_naming_the_pyproject(
     tmp_path: Path,
 ) -> None:
-    _measure(tmp_path, source_by_module={"src/pkg/sizes.py": SIZES}, calls_by_context={})
+    with _measured(tmp_path, source_by_module={"src/pkg/sizes.py": SIZES}):
+        pass  # the modules imported, nothing called
     reader = _reader(tmp_path, pyproject='[tool.coverage.run]\nbranch = "sometimes"\n')
     pyproject = re.escape(str(tmp_path / "pyproject.toml"))
 
@@ -211,13 +204,11 @@ def test_a_coverage_config_coverage_py_refuses_is_a_broken_input_naming_the_pypr
 
 
 def test_a_module_that_is_not_python_is_a_broken_input_naming_it(tmp_path: Path) -> None:
-    _measure(
-        tmp_path,
-        source_by_module={"src/pkg/sizes.py": SIZES},
-        calls_by_context={
-            "tests/test_sizes.py::test_short|run": lambda modules: modules["sizes"].is_short(3)
-        },
-    )
+    with (
+        _measured(tmp_path, source_by_module={"src/pkg/sizes.py": SIZES}) as measurement,
+        measurement.in_context("tests/test_sizes.py::test_short|run") as modules,
+    ):
+        modules["sizes"].is_short(3)
     (tmp_path / "src/pkg/broken.py").write_text("def is_short(:\n")
     module = re.escape(repr(str(tmp_path / "src/pkg/broken.py")))
 

@@ -2,8 +2,8 @@
 after any failure of a round."""
 
 import dataclasses
+from abc import ABC, abstractmethod
 from datetime import timedelta
-from typing import Protocol
 
 import pytest
 
@@ -35,22 +35,29 @@ class _Stop(Exception):
     pass
 
 
-class RoundCallback(Protocol):
-    def __call__(self) -> None: ...
+class ActionBetweenRounds(ABC):
+    @abstractmethod
+    def perform(self) -> None:
+        """Changes what the next round meets: amuleapi ready again, the read's next failure."""
+
+
+class _NoAction(ActionBetweenRounds):
+    def perform(self) -> None:
+        """The next round meets what this one met."""
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class _StopAfterTheLastRound:
-    """Stops the loop at its ``rounds``-th sleep, else calls ``between_rounds``."""
+    """Stops the loop at its ``rounds``-th sleep, else performs ``between_rounds``."""
 
     monotonic_clock: FakeMonotonicClock
     rounds: int
-    between_rounds: RoundCallback
+    between_rounds: ActionBetweenRounds
 
     def __call__(self) -> None:
         if len(self.monotonic_clock.sleeps) == self.rounds:
             raise _Stop
-        self.between_rounds()
+        self.between_rounds.perform()
 
 
 class Node:
@@ -60,7 +67,7 @@ class Node:
         self.actions: list[str] = []
         self.forwarded_port_client = FakeForwardedPortClient()
         self.listen_port_client = FakeListenPortClient(self.actions)
-        self.between_rounds: RoundCallback = lambda: None
+        self.between_rounds: ActionBetweenRounds = _NoAction()
         self.monotonic_clock = FakeMonotonicClock()
         self.logger = FakeLogger()
 
@@ -117,10 +124,10 @@ def test_a_rejected_port_is_logged_amuled_left_on_its_port_and_retried_at_the_ne
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class _ReadyForTheSet:
+class _ReadyForTheSet(ActionBetweenRounds):
     listen_port_client: FakeListenPortClient
 
-    def __call__(self) -> None:
+    def perform(self) -> None:
         self.listen_port_client.set_error = None
 
 
@@ -144,10 +151,10 @@ def test_a_port_set_live_is_read_back_at_the_next_poll_and_not_set_again(node: N
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class _ReadyForTheRead:
+class _ReadyForTheRead(ActionBetweenRounds):
     listen_port_client: FakeListenPortClient
 
-    def __call__(self) -> None:
+    def perform(self) -> None:
         self.listen_port_client.read_error = None
 
 
@@ -166,13 +173,13 @@ def test_amuleapi_not_ready_for_the_read_is_logged_and_retried_at_the_next_poll(
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class _NextFailure:
+class _NextFailure(ActionBetweenRounds):
     """Has the read fail with the next of ``pending``, then succeed once none is left."""
 
     pending: list[Exception]
     listen_port_client: FakeListenPortClient
 
-    def __call__(self) -> None:
+    def perform(self) -> None:
         self.pending.pop(0)
         self.listen_port_client.read_error = self.pending[0] if self.pending else None
 
