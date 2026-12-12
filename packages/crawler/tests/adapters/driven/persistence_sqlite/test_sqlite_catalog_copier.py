@@ -14,7 +14,7 @@ import pytest
 from p2pwatch.adapters.driven.persistence_sqlite.database_digest import database_digest
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_copier import SqliteCatalogCopier
 from p2pwatch.domain.catalog_copy_error import CatalogCopyError, PartialCopyError
-from tests.fakes.adapters.driven.fake_free_bytes import FakeFreeBytes
+from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.support.adapters.driven.persistence_sqlite.helpers import (
     HASH_A,
     HASH_B,
@@ -454,7 +454,7 @@ def test_an_output_short_of_space_for_its_copy_raises_the_refusal_in_gigabytes(
     destination = tmp_path / "out.db"
     with catalog_scope_at(destination, version=5):
         pass
-    copier = SqliteCatalogCopier(database_connector(free_bytes=FakeFreeBytes(0).free_bytes))
+    copier = SqliteCatalogCopier(database_connector(free_space_meter=FakeFreeSpaceMeter(0)))
 
     with pytest.raises(CatalogCopyError) as refusal:
         copier.copy_catalogs(destination, source_catalogs=[src])

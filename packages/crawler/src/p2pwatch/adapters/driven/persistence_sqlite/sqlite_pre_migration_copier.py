@@ -21,6 +21,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
 )
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
 from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
+from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.progress import Progress
 from p2pwatch.application.ports.driven.ticker import Ticker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
@@ -41,21 +42,16 @@ class Linker(Protocol):
 _LINK_REFUSED = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
-# The free bytes of the filesystem holding ``path``, else ``InaccessiblePathError``.
-class FreeBytesMeter(Protocol):
-    def __call__(self, path: Path, /) -> int: ...
-
-
 class SqlitePreMigrationCopier:
     """Makes the pre-migration copy of a database, ``<file>.pre-<NNNN>.<stamp>_UTC``, ``NNNN``
     its first pending version, and never deletes one."""
 
     def __init__(
-        self, wall_clock: WallClock, *, ticker: Ticker, free_bytes: FreeBytesMeter
+        self, wall_clock: WallClock, *, ticker: Ticker, free_space_meter: FreeSpaceMeter
     ) -> None:
         self._wall_clock = wall_clock
         self._ticker = ticker
-        self._free_bytes = free_bytes
+        self._free_space_meter = free_space_meter
 
     def ensure_copy(
         self,
@@ -121,7 +117,7 @@ class SqlitePreMigrationCopier:
         wal_bytes = Path(f"{path}-wal").stat().st_size
         copy_bytes = live_bytes + wal_bytes
         need_bytes = copy_bytes + path.stat().st_size + wal_bytes
-        free_bytes = self._free_bytes(path.parent)
+        free_bytes = self._free_space_meter.free_bytes(path.parent)
         if free_bytes < need_bytes:
             raise OutOfSpaceError(
                 step=f"pre-migration copy of {path}",

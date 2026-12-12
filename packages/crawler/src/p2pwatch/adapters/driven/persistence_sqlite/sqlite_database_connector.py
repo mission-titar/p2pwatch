@@ -40,7 +40,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import (
 from p2pwatch.adapters.driven.persistence_sqlite.named_row import NamedRow
 from p2pwatch.adapters.driven.persistence_sqlite.search_fold import fold_for_search
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
-    FreeBytesMeter,
     SqlitePreMigrationCopier,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.variants import (
@@ -48,6 +47,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.variants import (
     register_sql_functions,
     remove_migration_sql_functions,
 )
+from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.memory_releaser import MemoryReleaser
 from p2pwatch.application.ports.driven.progress import Progress
 from p2pwatch.application.ports.driven.ticker import Ticker
@@ -122,14 +122,14 @@ class SqliteDatabaseConnector:
         pre_migration_copier: SqlitePreMigrationCopier,
         *,
         ticker: Ticker,
-        free_bytes: FreeBytesMeter,
+        free_space_meter: FreeSpaceMeter,
         memory_releaser: MemoryReleaser,
         is_shutdown_requested: ShutdownCheck,
     ) -> None:
         self._pre_migration_copier = pre_migration_copier
         self._is_shutdown_requested = is_shutdown_requested
         self._ticker = ticker
-        self._free_bytes = free_bytes
+        self._free_space_meter = free_space_meter
         self._memory_releaser = memory_releaser
 
     def catalog(self, path: Path, *, exclusive: bool = False) -> ConnectionScope:
@@ -190,7 +190,7 @@ class SqliteDatabaseConnector:
                 path=path,
                 pending=pending,
                 ticker=self._ticker,
-                free_bytes=self._free_bytes,
+                free_space_meter=self._free_space_meter,
                 failures=failures,
             )
             if pending.migrations:
@@ -200,7 +200,12 @@ class SqliteDatabaseConnector:
                 with wrap_sqlite_errors():
                     connection.execute("PRAGMA temp_store=FILE")
                 self._stop_if_requested(path, version=pending.migrations[-1].version)
-            _reclaim(connection, path=path, ticker=self._ticker, free_bytes=self._free_bytes)
+            _reclaim(
+                connection,
+                path=path,
+                ticker=self._ticker,
+                free_space_meter=self._free_space_meter,
+            )
             with wrap_sqlite_errors():
                 connection.execute("PRAGMA temp_store=DEFAULT")
                 remove_migration_sql_functions(connection)
@@ -351,7 +356,7 @@ def _apply_migrations(
     path: Path,
     pending: PendingMigrations,
     ticker: Ticker,
-    free_bytes: FreeBytesMeter,
+    free_space_meter: FreeSpaceMeter,
     failures: SqlFunctionFailures,
 ) -> None:
     """Applies the pending scripts in order in one transaction, the schema version written once,
@@ -386,7 +391,7 @@ def _apply_migrations(
             step=f"migrations of {path} ({step.name})",
             outcome=f"the database left at version {pending.current_version}",
             path=path,
-            free_bytes=free_bytes,
+            free_space_meter=free_space_meter,
         ) from error
 
 
@@ -442,7 +447,7 @@ def _reclaim(
     *,
     path: Path,
     ticker: Ticker,
-    free_bytes: FreeBytesMeter,
+    free_space_meter: FreeSpaceMeter,
 ) -> None:
     """Gives back the free pages once they are a quarter of the file: an upgrade frees that much,
     an ordinary catalog, which only grows, never does, and an interrupted reclaim runs again."""
@@ -478,7 +483,7 @@ def _reclaim(
             step=f"reclaim of {path}",
             outcome=f"the database at version {version}, its free pages not given back",
             path=path,
-            free_bytes=free_bytes,
+            free_space_meter=free_space_meter,
         ) from error
 
 
@@ -511,7 +516,7 @@ def _migration_error(  # noqa: PLR0913
     step: str,
     outcome: str,
     path: Path,
-    free_bytes: FreeBytesMeter,
+    free_space_meter: FreeSpaceMeter,
 ) -> MigrationError | OutOfSpaceError:
     """``OutOfSpaceError`` for a full disk, a ``MigrationError`` saying so when its free space
     cannot be measured, ``message``'s otherwise."""
@@ -520,7 +525,7 @@ def _migration_error(  # noqa: PLR0913
         with suppress(sqlite3.Error):
             connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         try:
-            free = free_bytes(path.parent)
+            free = free_space_meter.free_bytes(path.parent)
         except InaccessiblePathError as error:
             return MigrationError(f"{step}: out of space in {path.parent}, {error}; {outcome}")
         return OutOfSpaceError(
