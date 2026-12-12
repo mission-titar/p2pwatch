@@ -36,7 +36,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_search_start_store impor
 )
 from p2pwatch.adapters.driven.random_jitter_generator import RandomJitterGenerator
 from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
-from p2pwatch.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
 from p2pwatch.adapters.driven.threading_ticker import ThreadingTicker
 from p2pwatch.adapters.driven.uuid4_node_id_generator import Uuid4NodeIdGenerator
@@ -54,7 +53,6 @@ from p2pwatch.composition.crawl_composer import (
     WEBUI_JOIN_TIMEOUT_SECONDS,
     WEBUI_START_TIMEOUT_SECONDS,
     CrawlComposer,
-    LoggerFactory,
 )
 from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
@@ -111,10 +109,6 @@ class ProcessComposer(AppScope):
     @LockedCachedProperty
     def waker(self) -> Waker:
         return AsyncioWaker()
-
-    @LockedCachedProperty
-    def logger_factory(self) -> LoggerFactory:
-        return StdlibLogger
 
     @LockedCachedProperty
     def jitter_generator(self) -> JitterGenerator:
@@ -292,7 +286,6 @@ class ProcessComposer(AppScope):
             wall_clock=self.wall_clock,
             monotonic_clock=self.monotonic_clock,
             waker=self.waker,
-            logger_factory=self.logger_factory,
             jitter_generator=self.jitter_generator,
             engine=self.engine,
             status_reading_writer=self.status_reading_store,

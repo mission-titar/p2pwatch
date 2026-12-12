@@ -30,7 +30,6 @@ from p2pwatch.domain.crawler_config import (
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
-from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
@@ -49,20 +48,6 @@ HEALTH = HealthConfig(
 )
 # Off the minute, so that no retry lands on a status reading's or a stall watch's instant.
 _BACKOFF = BackoffConfig(base_seconds=50.0, cap_seconds=600.0, factor=2.0, jitter_ratio=0.0)
-
-
-class Loggers:
-    """The loggers' factory a composer receives: one ``FakeLogger`` per name, kept for the test."""
-
-    def __init__(self) -> None:
-        self._by_name: dict[str, FakeLogger] = {}
-
-    def __call__(self, name: str) -> FakeLogger:
-        return self._by_name.setdefault(name, FakeLogger())
-
-    def lines(self, name: str) -> list[LoggedLine]:
-        """The lines of the logger named ``name``, such as ``NodeHealth.__module__``."""
-        return self(name).lines
 
 
 def _unread_step(name: str) -> None:
@@ -142,7 +127,6 @@ def build_crawl_composer(
     local: sqlite3.Connection,
     amule_client: AmuleApiClient,
     config: LoadedConfig | None = None,
-    loggers: Loggers | None = None,
     notifier: Notifier | None = None,
     last_sends_notifier: Notifier | None = None,
     open_alert_store: InMemoryOpenAlertStore | None = None,
@@ -162,7 +146,6 @@ def build_crawl_composer(
         wall_clock=FakeLoopWallClock(loop),
         monotonic_clock=FakeLoopMonotonicClock(loop),
         waker=FakeWaker(),
-        logger_factory=loggers or Loggers(),
         jitter_generator=FakeJitterGenerator(),
         engine=MatchingEngine(
             config.matcher_config, targets=config.targets, max_filename_length=4096
