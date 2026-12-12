@@ -56,7 +56,7 @@ An agent adds an entry only after the operator has agreed to it.
   Gluetun) under the integration markers, never against a fake server. Section "Backlog" of `agents/specs/2026-10-25-fake-contract-tests.md`.
 
 - **A generic way to write the tests' stubs and spies**: one typed mechanism for all of them, where a call no stub
-  expects fails the test, in place of a class per port. Candidates measured in `agents/reference/2026-10-25-stub-and-spy-libraries.md`.
+  expects fails the test, in place of a class per port and of the fakes' callback hooks, which keep their `Protocol` till then (D6 of `agents/specs/2026-12-11-callback-protocols.md`). Candidates measured in `agents/reference/2026-10-25-stub-and-spy-libraries.md`.
 
 ## Postponed
 

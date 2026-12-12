@@ -207,6 +207,10 @@ flowchart TB
 
 - Un adaptateur n'importe jamais un autre adaptateur ; un adaptateur pilotant ne dépend que des
   ports pilotants, un adaptateur piloté que des ports pilotés qu'il implémente ou consomme.
+- Un callback n'est typé par un `Protocol` que dans un adaptateur, là où l'autre côté n'est pas
+  notre code (`subprocess.run`, SQLite qui nous appelle) : ailleurs, notre code est atteint par sa
+  classe, une classe abstraite, un bloc `with` ou un `match`, et la règle
+  `no-protocol-outside-adapters` de `code-pattern-check` refuse le `Protocol`.
 - `application/` range ses ports (`ports/`, un port par fichier, nommé d'après lui), ses
   services (`services/`), ses étapes (`steps/`) et au plus un cycle de vie (`<x>_lifecycle.py`).
   Un cas d'usage est une opération que le cœur offre au dehors, son port pilotant
