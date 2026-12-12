@@ -80,12 +80,6 @@ LAST_RESORT_MARGIN_SECONDS = 5.0
 # The time limits' margin, past which an iteration is cut anyway: 30 beats of 10 s before it fires.
 _LOOP_WATCHDOG_TIMEOUT = TIME_LIMIT_MARGIN
 _LOOP_WATCHDOG_BEAT = timedelta(seconds=10)
-_STDERR_FILENO = 2
-
-
-def _dump_traceback_to_stderr_later(timeout: float, *, exit: bool) -> None:
-    # fd 2, as the stop's lines: a signal's handler arms it, whatever sys.stderr is.
-    faulthandler.dump_traceback_later(timeout, exit=exit, file=_STDERR_FILENO)
 
 
 class ProcessComposer(AppScope):
@@ -131,7 +125,7 @@ class ProcessComposer(AppScope):
         """The one owner of faulthandler's one timer: the frozen loop's exit, then the last
         resort."""
         return FaulthandlerExitTimer(
-            dump_traceback_later=_dump_traceback_to_stderr_later,
+            dump_traceback_later=faulthandler.dump_traceback_later,
             cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
             monotonic_clock=self.monotonic_clock,
             timeout=_LOOP_WATCHDOG_TIMEOUT,

@@ -13,9 +13,12 @@ from p2pwatch.application.ports.driven.loop_watchdog import LoopWatchdog
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
 
+# fd 2, as the stop's lines: a signal's handler arms it, whatever sys.stderr is.
+_STDERR_FILENO = 2
+
 
 class DumpTracebackLater(Protocol):
-    def __call__(self, timeout: float, *, exit: bool) -> None: ...
+    def __call__(self, timeout: float, *, exit: bool, file: int) -> None: ...
 
 
 class CancelDumpTracebackLater(Protocol):
@@ -44,11 +47,11 @@ class _FaulthandlerTimer:
         if self._exit_end is not None:
             return
         self._exit_end = self._monotonic_clock.now() + delay
-        self._dump_traceback_later(delay.total_seconds(), exit=True)
+        self._exit_in(delay)
 
     def push_back(self) -> None:
         if self._exit_end is None:
-            self._dump_traceback_later(self._timeout.total_seconds(), exit=True)
+            self._exit_in(self._timeout)
             self._set_again_an_exit_set_meanwhile()
 
     def cancel(self) -> None:
@@ -63,7 +66,10 @@ class _FaulthandlerTimer:
         exit_end = self._exit_end
         if exit_end is not None:
             remaining = exit_end - self._monotonic_clock.now()
-            self._dump_traceback_later(remaining.total_seconds(), exit=True)
+            self._exit_in(remaining)
+
+    def _exit_in(self, delay: timedelta) -> None:
+        self._dump_traceback_later(delay.total_seconds(), exit=True, file=_STDERR_FILENO)
 
 
 @dataclass(kw_only=True)
