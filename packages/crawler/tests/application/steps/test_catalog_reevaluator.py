@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.persistence_sqlite.micros import instant_to_micros
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_scan_reader import (
     SqliteCatalogScanReader,
@@ -42,7 +43,6 @@ from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_raising_catalog_scan_reader import (
     FakeRaisingCatalogScanReader,
 )
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.adapters.driven.fake_wall_clock import FakeWallClock
@@ -84,7 +84,7 @@ class _Reevaluation:
         self.reports = FakeEventDispatcher()
         self.waker = FakeWaker()
         self.logger = FakeLogger()
-        self.shutdown_request = FakeShutdownRequestStore()
+        self.shutdown_request = AsyncioShutdownRequestStore()
         self.observation_reader = FakeBuggyObservationReader(
             observation_store, buggy_files=buggy_files
         )
@@ -559,7 +559,7 @@ async def test_progress_is_logged_at_each_multiple_of_the_cadence_only(
     ]
 
 
-async def _request_the_shutdown(shutdown_request: FakeShutdownRequestStore) -> None:
+async def _request_the_shutdown(shutdown_request: AsyncioShutdownRequestStore) -> None:
     """Runs only once the pass yields the loop, as a signal's or the webui's request does."""
     shutdown_request.set_shutdown_requested()
 

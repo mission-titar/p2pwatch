@@ -16,6 +16,7 @@ from datetime import timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.job import Job, SupervisedJob
 from p2pwatch.application.steps.node_health import NodeHealth
@@ -29,7 +30,6 @@ from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_refusing_event_dispatcher import FakeRefusingEventDispatcher
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.support.application.steps.node_health import build_node_health
 from tests.support.virtual_time import EPOCH, running_virtual_loop
 
@@ -46,7 +46,7 @@ class _CountedJob(Job):
 
     def __init__(self, *, iterations: int) -> None:
         self.calls: list[str] = []
-        self.shutdown_request = FakeShutdownRequestStore()
+        self.shutdown_request = AsyncioShutdownRequestStore()
         self._iterations_left = iterations
 
     def __str__(self) -> str:
@@ -171,7 +171,7 @@ class _JobStoppingTheNode(Job):
     """Requests the shutdown at each iteration, as the webui's restart button does; never waits."""
 
     def __init__(self) -> None:
-        self.shutdown_request = FakeShutdownRequestStore()
+        self.shutdown_request = AsyncioShutdownRequestStore()
         self.iterations = 0
 
     def __str__(self) -> str:
@@ -191,7 +191,7 @@ def _supervised(*jobs: Job, time_limit: timedelta = _DAY) -> list[SupervisedJob]
 
 
 async def _supervise(
-    shutdown_request: FakeShutdownRequestStore,
+    shutdown_request: AsyncioShutdownRequestStore,
     /,
     *jobs: SupervisedJob,
 ) -> None:
@@ -219,7 +219,7 @@ async def _supervise_until(
     """Takes the iterations of ``jobs``, each a job alone with ``time_limit``, until the shutdown
     requested at ``seconds``, their alerts opened through ``node_health``."""
     loop = running_virtual_loop()
-    shutdown_request = FakeShutdownRequestStore()
+    shutdown_request = AsyncioShutdownRequestStore()
     loop.call_later(seconds, shutdown_request.set_shutdown_requested)
     supervisor = Supervisor(
         jobs=[
@@ -616,7 +616,7 @@ async def test_two_jobs_cut_at_each_iteration_between_two_healthy_ones_open_thei
 @pytest.mark.asyncio
 async def test_a_stop_without_a_signal_cancels_every_job() -> None:
     events: list[str] = []
-    shutdown_request = FakeShutdownRequestStore()
+    shutdown_request = AsyncioShutdownRequestStore()
     search, status = _BlockedJob("search", events=events), _BlockedJob("status", events=events)
     supervision = asyncio.create_task(_supervise(shutdown_request, *_supervised(search, status)))
     await asyncio.wait_for(search.started.wait(), _START_BOUND_SECONDS)
@@ -635,7 +635,7 @@ async def test_a_wait_that_raises_escapes_as_an_exception_group() -> None:
     status = _BlockedJob("status", events=events)
 
     supervision = _supervise(
-        FakeShutdownRequestStore(), *_supervised(status, _JobWhoseWaitRaises())
+        AsyncioShutdownRequestStore(), *_supervised(status, _JobWhoseWaitRaises())
     )
 
     with pytest.RaisesGroup(pytest.RaisesExc(ValueError, match="a wait raised")):
@@ -646,7 +646,7 @@ async def test_a_wait_that_raises_escapes_as_an_exception_group() -> None:
 
 @pytest.mark.asyncio
 async def test_a_shutdown_requested_before_the_start_starts_no_iteration() -> None:
-    shutdown_request = FakeShutdownRequestStore()
+    shutdown_request = AsyncioShutdownRequestStore()
     shutdown_request.set_shutdown_requested()
     status = _BlockedJob("status", events=[])
 

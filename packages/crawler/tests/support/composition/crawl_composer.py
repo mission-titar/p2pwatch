@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.config.crawler_config import read_matcher_config, read_targets
 from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
@@ -35,7 +36,6 @@ from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
 from tests.fakes.adapters.driven.fake_notifier import FakeNotifier
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.fakes.adapters.driven.fake_webui_thread import FakeWebuiThread
 from tests.fakes.fake_amule_api import FakeAmuleApi
@@ -146,7 +146,7 @@ def build_crawl_composer(
     notifier: Notifier | None = None,
     last_sends_notifier: Notifier | None = None,
     open_alert_store: InMemoryOpenAlertStore | None = None,
-    shutdown_request: FakeShutdownRequestStore | None = None,
+    shutdown_request: AsyncioShutdownRequestStore | None = None,
 ) -> CrawlComposer:
     """The crawl over ``amule_client`` on ``loop``'s clocks, sending through ``notifier``, a
     ``FakeNotifier`` of one destination per audience by default, its last sends through another."""
@@ -170,7 +170,7 @@ def build_crawl_composer(
         status_reading_writer=InMemoryStatusReadingStore((AMULED,)),
         node_metric_writer=InMemoryNodeMetricStore(),
         open_alert_writer=open_alert_store or InMemoryOpenAlertStore(),
-        shutdown_request_reader=shutdown_request or FakeShutdownRequestStore(),
+        shutdown_request_reader=shutdown_request or AsyncioShutdownRequestStore(),
         loop_watchdog=FakeLoopWatchdog(on_step=_unread_step),
         notifier=notifier or FakeNotifier(),
         last_sends_notifier=last_sends_notifier or FakeNotifier(),

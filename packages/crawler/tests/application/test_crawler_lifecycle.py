@@ -9,6 +9,7 @@ import pytest
 from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
     AsyncioPendingNotificationStore,
 )
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_catalog_scan_reader import (
     SqliteCatalogScanReader,
 )
@@ -50,7 +51,6 @@ from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerato
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
 from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIENCE, FakeNotifier
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
 from tests.support.application.steps.node_health import build_node_health
@@ -147,7 +147,7 @@ class _Crawl:
         self.notifier = FakeNotifier()
         self.logger = FakeLogger()
         self.reports = FakeEventDispatcher()
-        self.shutdown_request = FakeShutdownRequestStore()
+        self.shutdown_request = AsyncioShutdownRequestStore()
         self.fake_time = FakeTime()
         self.backoff_state_store = FakeBackoffStateStore()
         self.backoff = BackoffRegistry(
