@@ -1,12 +1,12 @@
 """Leaf matchers of the matching engine (cf. spec §8.2)."""
 
 import re
-from collections.abc import Mapping
-from typing import Protocol
+from typing import assert_never
 
 from rapidfuzz import fuzz
 
 from p2pwatch.domain.matching.combinators import Matcher
+from p2pwatch.domain.matching.config import NumericAttribute
 from p2pwatch.domain.matching.models import FileCandidate
 from p2pwatch.domain.matching.normalization import fold, split_words
 
@@ -107,18 +107,6 @@ class CoverageMatcher(Matcher):
         return self.coverage(candidate) >= self._min_coverage
 
 
-class AttributeExtractor(Protocol):
-    def __call__(self, candidate: FileCandidate, /) -> float | None: ...
-
-
-# The closed set of FileCandidate numeric attributes attr_between reads (cf. spec §8.2).
-READERS_BY_ATTR: Mapping[str, AttributeExtractor] = {
-    "size_mib": lambda candidate: candidate.size_mib,
-    "duration_seconds": lambda candidate: candidate.duration_seconds,
-    "bitrate_kbps": lambda candidate: candidate.bitrate_kbps,
-}
-
-
 class AttributeBetweenMatcher(Matcher):
     """True if the numeric attribute is PRESENT and within ``[min_bound, max_bound]`` (§8.2).
 
@@ -127,23 +115,30 @@ class AttributeBetweenMatcher(Matcher):
 
     def __init__(
         self,
-        attr: str,
+        attr: NumericAttribute,
         *,
         min_bound: float | None = None,
         max_bound: float | None = None,
     ) -> None:
-        if attr not in READERS_BY_ATTR:
-            raise ValueError(
-                f"unknown attribute: {attr!r} (expected one of {sorted(READERS_BY_ATTR)})"
-            )
-        self._read_attr = READERS_BY_ATTR[attr]
+        self._attr = attr
         self._min_bound = min_bound
         self._max_bound = max_bound
 
     def matches(self, candidate: FileCandidate) -> bool:
-        attribute = self._read_attr(candidate)
+        attribute = self._attribute_of(candidate)
         return (
             attribute is not None
             and (self._min_bound is None or attribute >= self._min_bound)
             and (self._max_bound is None or attribute <= self._max_bound)
         )
+
+    def _attribute_of(self, candidate: FileCandidate) -> float | None:
+        match self._attr:
+            case "size_mib":
+                return candidate.size_mib
+            case "duration_seconds":
+                return candidate.duration_seconds
+            case "bitrate_kbps":
+                return candidate.bitrate_kbps
+            case _:  # pragma: no cover
+                assert_never(self._attr)

@@ -1,7 +1,9 @@
+from typing import get_args
+
 import pytest
 
+from p2pwatch.domain.matching.config import NumericAttribute
 from p2pwatch.domain.matching.matchers import (
-    READERS_BY_ATTR,
     AttributeBetweenMatcher,
     CoverageMatcher,
     KeywordMatcher,
@@ -115,26 +117,14 @@ def test_coverage_partial_fraction_below_min_does_not_match() -> None:
     assert matcher.matches(candidate) is False
 
 
-def test_each_attr_reads_its_candidate_field() -> None:
+@pytest.mark.parametrize("attr", get_args(NumericAttribute.__value__))
+def test_each_attr_reads_its_candidate_field(attr: NumericAttribute) -> None:
     candidate = FileCandidate(
         filename="x.avi", size_mib=1.0, duration_seconds=2.0, bitrate_kbps=3.0
     )
-    assert {attr: read(candidate) for attr, read in READERS_BY_ATTR.items()} == {
-        "size_mib": 1.0,
-        "duration_seconds": 2.0,
-        "bitrate_kbps": 3.0,
-    }
-
-
-def test_attr_between_unknown_attr_raises() -> None:
-    with pytest.raises(ValueError) as excinfo:
-        AttributeBetweenMatcher("codec", min_bound=1.0)
-    message = str(excinfo.value)
-    assert "codec" in message
-    # the message lists the valid attributes to guide the config author
-    assert "size_mib" in message
-    assert "duration_seconds" in message
-    assert "bitrate_kbps" in message
+    value = {"size_mib": 1.0, "duration_seconds": 2.0, "bitrate_kbps": 3.0}[attr]
+    matcher = AttributeBetweenMatcher(attr, min_bound=value, max_bound=value)
+    assert matcher.matches(candidate) is True
 
 
 def test_attr_between_absent_value_is_false() -> None:

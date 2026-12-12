@@ -46,11 +46,15 @@ class CoverageDefinition:
     min_similarity: float = DEFAULT_MIN_SIMILARITY
 
 
+# A candidate's numeric attributes, each named as its field of ``FileCandidate``.
+type NumericAttribute = Literal["size_mib", "duration_seconds", "bitrate_kbps"]
+
+
 @dataclass(kw_only=True, frozen=True)
 class AttributeBetweenDefinition:
     """``{ attr_between: size_mib, min: 30, max: 600 }``: bound on a numeric attribute."""
 
-    attr: str
+    attr: NumericAttribute
     min_bound: float | None = None
     max_bound: float | None = None
 

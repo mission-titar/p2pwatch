@@ -36,6 +36,7 @@ from p2pwatch.domain.matching.config import (
     KeywordDefinition,
     MatcherConfig,
     NotDefinition,
+    NumericAttribute,
     Operand,
     RegexDefinition,
     Rule,
@@ -116,11 +117,7 @@ def _refuse_renamed_attribute(attribute: object) -> object:
 
 
 class _AttributeBetweenSchema(StrictSchema):
-    # The engine's READERS_BY_ATTR, which its own tests compare.
-    attr_between: Annotated[
-        Literal["size_mib", "duration_seconds", "bitrate_kbps"],
-        BeforeValidator(_refuse_renamed_attribute),
-    ]
+    attr_between: Annotated[NumericAttribute, BeforeValidator(_refuse_renamed_attribute)]
     min: float | None = None
     max: float | None = None
 
