@@ -171,10 +171,10 @@ class ProcessComposer(AppScope):
             SqlitePreMigrationCopier(
                 self.wall_clock,
                 ticker=ticker,
-                free_bytes=lambda directory: ShutilFreeSpaceMeter().free_bytes(directory),
+                free_space_meter=ShutilFreeSpaceMeter(),
             ),
             ticker=ticker,
-            free_bytes=lambda directory: ShutilFreeSpaceMeter().free_bytes(directory),
+            free_space_meter=ShutilFreeSpaceMeter(),
             # None: the process's own symbols, the C library's included.
             memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
             is_shutdown_requested=self.posix_process.is_signalled,

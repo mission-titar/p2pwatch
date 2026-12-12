@@ -325,6 +325,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.coverage_reader",
   "p2pwatch.application.ports.driven.decision_reader",
   "p2pwatch.application.ports.driven.decision_writer",
+  "p2pwatch.application.ports.driven.free_space_meter",
   "p2pwatch.application.ports.driven.tracked_download_reader",
   "p2pwatch.application.ports.driven.tracked_download_writer",
   "p2pwatch.application.ports.driven.monotonic_clock",

@@ -28,9 +28,12 @@ from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.gigabytes import gigabytes
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
 from p2pwatch.domain.refused_database_error import RefusedDatabaseError
-from tests.fakes.adapters.driven.fake_free_bytes import FakeFreeBytes
+from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
 from tests.fakes.adapters.driven.fake_ticker import FakeTicker
+from tests.fakes.adapters.driven.fake_wal_measuring_free_space_meter import (
+    FakeWalMeasuringFreeSpaceMeter,
+)
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     catalog_scope_at,
@@ -805,9 +808,9 @@ def test_a_full_disk_during_the_block_rolls_it_back_and_raises_out_of_space(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "full.db"
-    free_bytes = FakeFreeBytes(123_000_000)
+    free_space_meter = FakeFreeSpaceMeter(123_000_000)
     connector = database_connector_setting(
-        "PRAGMA max_page_count = 8", free_bytes=free_bytes.free_bytes
+        "PRAGMA max_page_count = 8", free_space_meter=free_space_meter
     )
     fill = "INSERT INTO t VALUES (zeroblob(64 * 4096));"
     with (
@@ -825,7 +828,7 @@ def test_a_full_disk_during_the_block_rolls_it_back_and_raises_out_of_space(
         f"migrations of {path} (migration 2): out of space in {tmp_path}, 0.1 GB free; "
         "the database left at version 0"
     )
-    assert free_bytes.directories == [tmp_path]
+    assert free_space_meter.directories == [tmp_path]
     assert _version_and_tables(path) == (0, set())
 
 
@@ -850,7 +853,7 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
     path = directory / "full.db"
     connector = database_connector_preparing(
         _FillUpThenMoveAway(directory=directory, destination=tmp_path / "moved"),
-        free_bytes=lambda directory: ShutilFreeSpaceMeter().free_bytes(directory),
+        free_space_meter=ShutilFreeSpaceMeter(),
     )
     with (
         pytest.raises(RefusedDatabaseError) as refusal,
@@ -870,26 +873,15 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
     )
 
 
-@dataclass(frozen=True, kw_only=True)
-class _NoFreeByteMeasuringTheWal:
-    """No free byte, keeping in ``wal_bytes_measured`` the size of ``path``'s WAL at each call."""
-
-    path: Path
-    wal_bytes_measured: list[int]
-
-    def __call__(self, directory: Path) -> int:
-        self.wal_bytes_measured.append(Path(f"{self.path}-wal").stat().st_size)
-        return 0
-
-
 def test_the_free_space_after_a_full_disk_is_measured_once_the_wal_is_emptied(
     tmp_path: Path,
 ) -> None:
     """The rolled-back block's frames would count as used space the operator does not hold."""
     path = tmp_path / "full.db"
-    wal_bytes_measured: list[int] = []
-    free_bytes = _NoFreeByteMeasuringTheWal(path=path, wal_bytes_measured=wal_bytes_measured)
-    connector = database_connector_setting("PRAGMA max_page_count = 8", free_bytes=free_bytes)
+    free_space_meter = FakeWalMeasuringFreeSpaceMeter(path)
+    connector = database_connector_setting(
+        "PRAGMA max_page_count = 8", free_space_meter=free_space_meter
+    )
     fill = "PRAGMA cache_size = 1;\nINSERT INTO t VALUES (zeroblob(64 * 4096));"
     with (
         pytest.raises(OutOfSpaceError),
@@ -902,7 +894,7 @@ def test_the_free_space_after_a_full_disk_is_measured_once_the_wal_is_emptied(
         ),
     ):
         pass
-    assert wal_bytes_measured == [0]
+    assert free_space_meter.wal_bytes_measured == [0]
 
 
 def test_each_applied_script_logs_one_line_before_it_runs(
