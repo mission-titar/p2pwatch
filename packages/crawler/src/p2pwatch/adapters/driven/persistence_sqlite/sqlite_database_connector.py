@@ -1,7 +1,7 @@
 """Opens every SQLite connection: ``catalog.db`` and ``local.db``, each migrated to the code's
 version, the read-only readers, and an empty one in memory; each reads its rows by column name, the
-factory private here, and opens a URI, so that it can attach a database read-only. Each opening is
-a scope, which opens its connection at its entry and alone closes it, at its exit.
+factory private here, and opens a URI, so that it can attach a database read-only. Each kind of
+connection is a scope's class, which opens it at its entry and alone closes it, at its exit.
 
 Each connection is opened in REAL autocommit (``autocommit=True``, Python ≥ 3.12):
 transactions are EXPLICIT (``BEGIN``/``COMMIT``/``ROLLBACK`` written by the
@@ -18,12 +18,13 @@ copy.
 import logging
 import sqlite3
 import warnings
+from abc import ABC, abstractmethod
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from importlib import resources
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 from urllib.parse import quote
 
 from p2pwatch.adapters.driven.persistence_sqlite.errors import (
@@ -69,26 +70,24 @@ _BUSY_TIMEOUT_SECONDS = 5.0  # Python's default, which the crawler has always ha
 _SHUTDOWN_CHECK_INSTRUCTIONS = 1000
 
 
-# Opens a scope's connection, at its entry.
-class Opening(Protocol):
-    def __call__(self) -> sqlite3.Connection: ...
-
-
-class ConnectionScope:
-    """A connection ``opening`` opens at the entry, by ``with`` or ``async with``, and the exit
+class ConnectionScope(ABC):
+    """A connection its ``_open`` opens at the entry, by ``with`` or ``async with``, and the exit
     closes, however the block ends; never entered, it warns at its destruction."""
 
     # On the class: ``__del__`` also runs on a scope whose ``__init__`` never ended.
     _awaits_its_entry = False
 
-    def __init__(self, opening: Opening, *, opening_call: str) -> None:
-        self._opening = opening
+    def __init__(self, *, opening_call: str) -> None:
         self._opening_call = opening_call
         self._awaits_its_entry = True
 
+    @abstractmethod
+    def _open(self) -> sqlite3.Connection:
+        """The scope's connection, opened at its entry."""
+
     def __enter__(self) -> sqlite3.Connection:
         self._awaits_its_entry = False
-        self._connection = self._opening()
+        self._connection = self._open()
         return self._connection
 
     def __del__(self) -> None:
@@ -110,6 +109,145 @@ class ConnectionScope:
         self.__exit__()
 
 
+class MigratedReadWriteConnectionScope(ConnectionScope):
+    """A database read-write, brought to the schema of its ``scripts`` at its entry: the
+    connector's ``database``."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        scripts: tuple[Migration, ...],
+        exclusive: bool,
+        pre_migration_copier: SqlitePreMigrationCopier,
+        connector: CopyConnector,
+        ticker: Ticker,
+        free_space_meter: FreeSpaceMeter,
+        memory_releaser: MemoryReleaser,
+        shutdown_request_reader: ShutdownRequestReader,
+    ) -> None:
+        super().__init__(opening_call=f"database({path})")
+        self._path = path
+        self._scripts = scripts
+        self._exclusive = exclusive
+        self._pre_migration_copier = pre_migration_copier
+        self._connector = connector
+        self._ticker = ticker
+        self._free_space_meter = free_space_meter
+        self._memory_releaser = memory_releaser
+        self._shutdown_request_reader = shutdown_request_reader
+
+    def _open(self) -> sqlite3.Connection:
+        try:
+            return self._open_and_migrate()
+        except PersistenceError as error:
+            raise RefusedDatabaseError(str(error), path=self._path) from error
+
+    def _open_and_migrate(self) -> sqlite3.Connection:
+        failures = SqlFunctionFailures()
+        connection = self._connect(failures=failures)
+        try:
+            pending = _pending_migrations(connection, scripts=self._scripts)
+            self._pre_migration_copier.ensure_copy(
+                connection, path=self._path, pending=pending, connector=self._connector
+            )
+            self._stop_if_requested(version=pending.current_version)
+            with wrap_sqlite_errors():
+                # On disk: an in-memory sort is unbounded (+697 MB for one index at 11.5M rows), and
+                # VACUUM builds its whole copy in a temporary database.
+                connection.execute("PRAGMA temp_store=FILE")
+            _apply_migrations(
+                connection,
+                path=self._path,
+                pending=pending,
+                ticker=self._ticker,
+                free_space_meter=self._free_space_meter,
+                failures=failures,
+            )
+            if pending.migrations:
+                # Closed, it drops the memos, the page cache and the pragmas the scripts set.
+                connection.close()
+                connection = self._connect(failures=failures)
+                with wrap_sqlite_errors():
+                    connection.execute("PRAGMA temp_store=FILE")
+                self._stop_if_requested(version=pending.migrations[-1].version)
+            _reclaim(
+                connection,
+                path=self._path,
+                ticker=self._ticker,
+                free_space_meter=self._free_space_meter,
+            )
+            with wrap_sqlite_errors():
+                connection.execute("PRAGMA temp_store=DEFAULT")
+                remove_migration_sql_functions(connection)
+            if pending.migrations:
+                # The C library keeps what the closed connection freed: 280 MB after a 4.x upgrade.
+                self._memory_releaser.release()
+        except BaseException:
+            # Unconditional close: whatever fails, the connection must not leak.
+            connection.close()
+            raise
+        # Past the opening, a shutdown waits for the statement running.
+        connection.set_progress_handler(None, 0)
+        return connection
+
+    def _connect(self, *, failures: SqlFunctionFailures) -> sqlite3.Connection:
+        """``_connect``'s connection, a requested shutdown interrupting its statements."""
+        connection = _connect(self._path, exclusive=self._exclusive, failures=failures)
+        # The signal handler runs at the check's own call, inside the statement running.
+        connection.set_progress_handler(
+            self._shutdown_request_reader.is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS
+        )
+        return connection
+
+    def _stop_if_requested(self, *, version: int) -> None:
+        if self._shutdown_request_reader.is_shutdown_requested():
+            raise OpeningInterruptedError(
+                f"the opening of {self._path} stopped, the database at version {version}"
+            )
+
+
+class ReadOnlyConnectionScope(ConnectionScope):
+    """A database read-only: the connector's ``reader``."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(opening_call=f"reader({path})")
+        self._path = path
+
+    def _open(self) -> sqlite3.Connection:
+        return _connect_read_only(self._path)
+
+
+class InterruptibleReadOnlyConnectionScope(ConnectionScope):
+    """A database read-only, a requested shutdown interrupting its statements: the connector's
+    ``read_only``, which the pre-migration copier reads its copies through."""
+
+    def __init__(self, path: Path, *, shutdown_request_reader: ShutdownRequestReader) -> None:
+        super().__init__(opening_call=f"read_only({path})")
+        self._path = path
+        self._shutdown_request_reader = shutdown_request_reader
+
+    def _open(self) -> sqlite3.Connection:
+        connection = _connect_read_only(self._path)
+        connection.set_progress_handler(
+            self._shutdown_request_reader.is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS
+        )
+        return connection
+
+
+class InMemoryConnectionScope(ConnectionScope):
+    """An empty database in memory: the connector's ``in_memory``."""
+
+    def __init__(self) -> None:
+        super().__init__(opening_call="in_memory()")
+
+    def _open(self) -> sqlite3.Connection:
+        with wrap_sqlite_errors():
+            connection = sqlite3.connect(":memory:", autocommit=True, uri=True)
+        connection.row_factory = _build_named_row
+        return connection
+
+
 class SqliteDatabaseConnector(CopyConnector):
     """Opens a database and applies its pending migrations, the one way the code migrates one, or
     opens a reader of it."""
@@ -129,14 +267,14 @@ class SqliteDatabaseConnector(CopyConnector):
         self._free_space_meter = free_space_meter
         self._memory_releaser = memory_releaser
 
-    def catalog(self, path: Path, *, exclusive: bool = False) -> ConnectionScope:
+    def catalog(self, path: Path, *, exclusive: bool = False) -> MigratedReadWriteConnectionScope:
         """Opens/migrates ``catalog.db`` (the append-only triggers are part of the schema);
         ``exclusive``, see ``database``."""
         return self.database(
             path, scripts=load_scripts(_MIGRATIONS / "catalog"), exclusive=exclusive
         )
 
-    def local(self, path: Path) -> ConnectionScope:
+    def local(self, path: Path) -> MigratedReadWriteConnectionScope:
         """Opens/migrates ``local.db``."""
         return self.database(path, scripts=load_scripts(_MIGRATIONS / "local"))
 
@@ -146,7 +284,7 @@ class SqliteDatabaseConnector(CopyConnector):
 
     def database(
         self, path: Path, *, scripts: tuple[Migration, ...], exclusive: bool = False
-    ) -> ConnectionScope:
+    ) -> MigratedReadWriteConnectionScope:
         """Opens ``path`` and applies the ``scripts`` above its version, after its pre-migration
         copy, then opens it again and releases the memory the block took; gives back its free
         pages once they are a quarter of the file. A file SQLite cannot read, a database newer than
@@ -154,124 +292,46 @@ class SqliteDatabaseConnector(CopyConnector):
         ``OutOfSpaceError``, a requested shutdown ``OpeningInterruptedError`` during any of its
         steps or between them. ``exclusive``, each connection holds ``path`` until it closes, and
         another one raises ``HeldDatabaseError``, at the reopen too, the database then migrated."""
-        return ConnectionScope(
-            lambda: self._open_database(path, scripts=scripts, exclusive=exclusive),
-            opening_call=f"database({path})",
+        return MigratedReadWriteConnectionScope(
+            path,
+            scripts=scripts,
+            exclusive=exclusive,
+            pre_migration_copier=self._pre_migration_copier,
+            connector=self,
+            ticker=self._ticker,
+            free_space_meter=self._free_space_meter,
+            memory_releaser=self._memory_releaser,
+            shutdown_request_reader=self._shutdown_request_reader,
         )
 
-    def _open_database(
-        self, path: Path, *, scripts: tuple[Migration, ...], exclusive: bool
-    ) -> sqlite3.Connection:
-        try:
-            return self._open(path, scripts=scripts, exclusive=exclusive)
-        except PersistenceError as error:
-            raise RefusedDatabaseError(str(error), path=path) from error
-
-    def _open(
-        self, path: Path, *, scripts: tuple[Migration, ...], exclusive: bool
-    ) -> sqlite3.Connection:
-        failures = SqlFunctionFailures()
-        connection = self._connect(path, exclusive=exclusive, failures=failures)
-        try:
-            pending = _pending_migrations(connection, scripts=scripts)
-            self._pre_migration_copier.ensure_copy(
-                connection, path=path, pending=pending, connector=self
-            )
-            self._stop_if_requested(path, version=pending.current_version)
-            with wrap_sqlite_errors():
-                # On disk: an in-memory sort is unbounded (+697 MB for one index at 11.5M rows), and
-                # VACUUM builds its whole copy in a temporary database.
-                connection.execute("PRAGMA temp_store=FILE")
-            _apply_migrations(
-                connection,
-                path=path,
-                pending=pending,
-                ticker=self._ticker,
-                free_space_meter=self._free_space_meter,
-                failures=failures,
-            )
-            if pending.migrations:
-                # Closed, it drops the memos, the page cache and the pragmas the scripts set.
-                connection.close()
-                connection = self._connect(path, exclusive=exclusive, failures=failures)
-                with wrap_sqlite_errors():
-                    connection.execute("PRAGMA temp_store=FILE")
-                self._stop_if_requested(path, version=pending.migrations[-1].version)
-            _reclaim(
-                connection,
-                path=path,
-                ticker=self._ticker,
-                free_space_meter=self._free_space_meter,
-            )
-            with wrap_sqlite_errors():
-                connection.execute("PRAGMA temp_store=DEFAULT")
-                remove_migration_sql_functions(connection)
-            if pending.migrations:
-                # The C library keeps what the closed connection freed: 280 MB after a 4.x upgrade.
-                self._memory_releaser.release()
-        except BaseException:
-            # Unconditional close: whatever fails, the connection must not leak.
-            connection.close()
-            raise
-        # Past the opening, a shutdown waits for the statement running.
-        connection.set_progress_handler(None, 0)
-        return connection
-
-    def _connect(
-        self, path: Path, *, exclusive: bool, failures: SqlFunctionFailures
-    ) -> sqlite3.Connection:
-        """``_connect``'s connection, a requested shutdown interrupting its statements."""
-        connection = _connect(path, exclusive=exclusive, failures=failures)
-        # The signal handler runs at the check's own call, inside the statement running.
-        connection.set_progress_handler(
-            self._shutdown_request_reader.is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS
-        )
-        return connection
-
-    def read_only(self, path: Path) -> ConnectionScope:
+    def read_only(self, path: Path) -> InterruptibleReadOnlyConnectionScope:
         """``reader``'s scope, a requested shutdown interrupting its statements."""
-        return ConnectionScope(
-            lambda: self._open_copy_reader(path), opening_call=f"read_only({path})"
+        return InterruptibleReadOnlyConnectionScope(
+            path, shutdown_request_reader=self._shutdown_request_reader
         )
 
-    def _open_copy_reader(self, path: Path) -> sqlite3.Connection:
-        connection = self._open_reader(path)
-        connection.set_progress_handler(
-            self._shutdown_request_reader.is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS
-        )
-        return connection
-
-    def _stop_if_requested(self, path: Path, *, version: int) -> None:
-        if self._shutdown_request_reader.is_shutdown_requested():
-            raise OpeningInterruptedError(
-                f"the opening of {path} stopped, the database at version {version}"
-            )
-
-    def reader(self, path: Path) -> ConnectionScope:
+    def reader(self, path: Path) -> ReadOnlyConnectionScope:
         """Opens ``path`` read-only, ``query_only``, its rows read by column name, its temporary
         b-trees on disk, ``fold_for_search`` registered, for the thread that enters it alone."""
-        return ConnectionScope(lambda: self._open_reader(path), opening_call=f"reader({path})")
+        return ReadOnlyConnectionScope(path)
 
-    def _open_reader(self, path: Path) -> sqlite3.Connection:
-        with wrap_sqlite_errors():
-            connection = sqlite3.connect(read_only_uri(path), uri=True)
-            connection.row_factory = _build_named_row
-            connection.execute("PRAGMA query_only=ON")
-            connection.execute("PRAGMA temp_store=FILE")  # on disk: a sort in memory is unbounded
-            # Not register_sql_functions: its memoized ones grow unbounded on the console's reader.
-            connection.create_function("fold_for_search", 1, fold_for_search, deterministic=True)
-        return connection
-
-    def in_memory(self) -> ConnectionScope:
+    def in_memory(self) -> InMemoryConnectionScope:
         """Opens an empty database in memory, its rows read by column name, to attach the
         databases a check reads."""
-        return ConnectionScope(self._open_in_memory, opening_call="in_memory()")
+        return InMemoryConnectionScope()
 
-    def _open_in_memory(self) -> sqlite3.Connection:
-        with wrap_sqlite_errors():
-            connection = sqlite3.connect(":memory:", autocommit=True, uri=True)
+
+def _connect_read_only(path: Path) -> sqlite3.Connection:
+    """A read-only connection to ``path``, its rows read by column name, ``fold_for_search``
+    registered."""
+    with wrap_sqlite_errors():
+        connection = sqlite3.connect(read_only_uri(path), uri=True)
         connection.row_factory = _build_named_row
-        return connection
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("PRAGMA temp_store=FILE")  # on disk: a sort in memory is unbounded
+        # Not register_sql_functions: its memoized ones grow unbounded on the console's reader.
+        connection.create_function("fold_for_search", 1, fold_for_search, deterministic=True)
+    return connection
 
 
 def read_only_uri(path: Path) -> str:
