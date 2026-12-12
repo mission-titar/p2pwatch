@@ -9,30 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from p2pwatch.adapters.driven.persistence_sqlite.errors import PersistenceError
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    ConnectionScope,
     ReadOnlyConnectionScope,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     database_connector,
 )
-
-
-class _CountedScope(ConnectionScope):
-    """Opens a connection in memory at its entry, keeping each one it opened; ``refused``, it
-    raises as SQLite refusing a file."""
-
-    def __init__(self, *, refused: bool = False) -> None:
-        super().__init__(opening_call="reader(/data/catalog.db)")
-        self._refused = refused
-        self.opened: list[sqlite3.Connection] = []
-
-    def _open(self) -> sqlite3.Connection:
-        if self._refused:
-            raise sqlite3.OperationalError("unable to open database file")
-        connection = sqlite3.connect(":memory:")
-        self.opened.append(connection)
-        return connection
 
 
 def _resource_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
@@ -47,64 +30,68 @@ def _is_closed(connection: sqlite3.Connection) -> bool:
     return False
 
 
-def test_a_scope_opens_its_connection_at_its_entry() -> None:
-    scope = _CountedScope()
-    opened_before = len(scope.opened)
+def test_a_scope_opens_its_connection_at_its_entry(tmp_path: Path) -> None:
+    path = tmp_path / "catalog.db"
+    scope = database_connector().catalog(path)
+    created_before = path.exists()
 
-    with scope as connection:
-        assert (opened_before, scope.opened) == (0, [connection])
+    with scope:
+        assert (created_before, path.exists()) == (False, True)
 
 
 def test_a_with_closes_its_connection_at_its_end() -> None:
-    with _CountedScope() as connection:
+    with database_connector().in_memory() as connection:
         pass
 
     assert _is_closed(connection)
 
 
 def test_a_with_closes_its_connection_when_its_block_raises() -> None:
-    scope = _CountedScope()
-
-    with pytest.raises(ValueError, match="the block's"), scope:
+    with (
+        pytest.raises(ValueError, match="the block's"),
+        database_connector().in_memory() as connection,
+    ):
         raise ValueError("the block's")
 
-    assert [_is_closed(connection) for connection in scope.opened] == [True]
+    assert _is_closed(connection)
 
 
 @pytest.mark.asyncio
-async def test_an_async_with_opens_its_connection_at_its_entry_and_closes_it_at_its_end() -> None:
-    scope = _CountedScope()
-    opened_before = len(scope.opened)
+async def test_an_async_with_opens_its_connection_at_its_entry_and_closes_it_at_its_end(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "catalog.db"
+    scope = database_connector().catalog(path)
+    created_before = path.exists()
 
     async with scope as connection:
-        opened_inside = list(scope.opened)
+        created_inside = path.exists()
 
-    assert (opened_before, opened_inside, _is_closed(connection)) == (0, [connection], True)
+    assert (created_before, created_inside, _is_closed(connection)) == (False, True, True)
 
 
 @pytest.mark.asyncio
 async def test_a_cancel_inside_an_async_with_as_the_shutdown_deadline_s_closes_its_connection() -> (
     None
 ):
-    scope = _CountedScope()
-
     with pytest.raises(asyncio.CancelledError):
-        async with scope:
+        async with database_connector().in_memory() as connection:
             raise asyncio.CancelledError
 
-    assert [_is_closed(connection) for connection in scope.opened] == [True]
+    assert _is_closed(connection)
 
 
-def test_a_scope_never_entered_warns_at_its_destruction_naming_its_opening() -> None:
+def test_a_scope_never_entered_warns_at_its_destruction_naming_its_opening(tmp_path: Path) -> None:
+    path = tmp_path / "catalog.db"
+
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        scope = _CountedScope()
-        opened = scope.opened
+        scope = database_connector().catalog(path)
         del scope
 
-    assert (_resource_warnings(caught), opened) == (
-        ["the scope of reader(/data/catalog.db) was never entered, so it opened nothing"],
-        [],
+    assert (_resource_warnings(caught), path.exists()) == (
+        [f"the scope of database({path}) was never entered, so it opened nothing"],
+        False,
     )
 
 
@@ -114,13 +101,17 @@ def test_a_scope_never_entered_warns_at_its_destruction_naming_its_opening() -> 
     ids=["its block ends", "its block raises", "its opening raises"],
 )
 def test_a_scope_entered_warns_nothing_at_its_destruction(
-    *, refused: bool, block_raises: bool
+    *, tmp_path: Path, refused: bool, block_raises: bool
 ) -> None:
+    connector = database_connector()
+
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with suppress(ValueError, sqlite3.OperationalError), _CountedScope(refused=refused):
+        scope = connector.reader(tmp_path / "absent.db") if refused else connector.in_memory()
+        with suppress(ValueError, PersistenceError), scope:
             if block_raises:
                 raise ValueError("the block's")
+        del scope
         gc.collect()
 
     assert _resource_warnings(caught) == []

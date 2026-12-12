@@ -2,8 +2,7 @@ import errno
 import os
 import re
 import sqlite3
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -26,7 +25,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector impor
     SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
-    CopyConnector,
     Linker,
     SqlitePreMigrationCopier,
 )
@@ -41,6 +39,7 @@ from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     database_connector,
+    database_connector_with_shutdown,
 )
 
 _AMPLE_BYTES = 1 << 62
@@ -510,29 +509,6 @@ def test_a_copy_of_a_database_named_by_a_relative_path_is_reused(tmp_path: Path)
     assert _copy_names(path.parent) == [_COPY_NAME]
 
 
-@dataclass(frozen=True, kw_only=True)
-class _RecordingConnector(CopyConnector):
-    """``database_connector()``'s read-only scopes, keeping in ``opened`` each path it opens."""
-
-    opened: list[Path]
-
-    def read_only(self, path: Path) -> ConnectionScope:
-        self.opened.append(path)
-        return database_connector().read_only(path)
-
-
-def test_the_latest_copy_is_read_through_the_connector_given(tmp_path: Path) -> None:
-    scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
-    path = tmp_path / "data" / "catalog.db"
-    opened: list[Path] = []
-    connector = _RecordingConnector(opened=opened)
-    copier = _copier()
-    with _seeded(path, scripts=scripts) as connection:
-        copier.ensure_copy(connection, path=path, pending=_pending(scripts), connector=connector)
-        copier.ensure_copy(connection, path=path, pending=_pending(scripts), connector=connector)
-    assert opened == [path.parent / _COPY_NAME]
-
-
 _FAILING = _COPY_BEFORE + "DELETE FROM t;\nINSERT INTO absent VALUES (1);"
 
 
@@ -655,14 +631,11 @@ def test_a_copy_its_connection_interrupts_raises_opening_interrupted_error(tmp_p
     assert _copy_names(path.parent) == []
 
 
-class _InterruptingConnector(CopyConnector):
-    """``database_connector()``'s read-only scopes, each statement interrupted at once."""
-
-    @contextmanager
-    def read_only(self, path: Path) -> Iterator[sqlite3.Connection]:
-        with database_connector().read_only(path) as connection:
-            connection.set_progress_handler(_interrupting, 1)
-            yield connection
+# Its digest runs past the connector's 1000 instructions between two reads of the shutdown request.
+_TWENTY_THOUSAND_ROWS = (
+    "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r WHERE x < 20000)"
+    " INSERT INTO t SELECT x FROM r"
+)
 
 
 def test_a_comparison_its_candidate_interrupts_raises_opening_interrupted_error(
@@ -670,18 +643,20 @@ def test_a_comparison_its_candidate_interrupts_raises_opening_interrupted_error(
 ) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
+    shutdown = AsyncioShutdownRequestStore()
+    connector = database_connector_with_shutdown(shutdown)
 
     message = f"the pre-migration copy of {path} stopped, the database at version 2"
     with _seeded(path, scripts=scripts) as connection:
-        _copier().ensure_copy(
-            connection, path=path, pending=_pending(scripts), connector=database_connector()
-        )
+        connection.execute(_TWENTY_THOUSAND_ROWS)
+        _copier().ensure_copy(connection, path=path, pending=_pending(scripts), connector=connector)
+        shutdown.set_shutdown_requested()
         with (
             caplog.at_level("WARNING"),
             pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
         ):
             _copier().ensure_copy(
-                connection, path=path, pending=_pending(scripts), connector=_InterruptingConnector()
+                connection, path=path, pending=_pending(scripts), connector=connector
             )
     assert caplog.messages == []
     assert _copy_names(path.parent) == [_COPY_NAME]
