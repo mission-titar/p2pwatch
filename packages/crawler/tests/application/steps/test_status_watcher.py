@@ -7,6 +7,7 @@ from datetime import timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.application.ports.driven.status_client import StatusClient
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
@@ -39,7 +40,6 @@ from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_monotonic_clock import FakeLoopMonotonicClock
 from tests.fakes.adapters.driven.fake_loop_wall_clock import FakeLoopWallClock
 from tests.fakes.adapters.driven.fake_search_client import make_unreachable
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_status_client import FakeStatusClient
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.application.steps.node_health import build_node_health
@@ -466,7 +466,7 @@ async def test_a_password_refused_at_every_reading_alerts_once_and_the_node_runs
         channel_dependencies={},
         status_interval=_A_MINUTE,
     )
-    shutdown_request, logger = FakeShutdownRequestStore(), FakeLogger()
+    shutdown_request, logger = AsyncioShutdownRequestStore(), FakeLogger()
     loop.call_later(4 * 60.0 + 1.0, shutdown_request.set_shutdown_requested)
     supervisor = Supervisor(
         jobs=[SupervisedJob(job=watcher, time_limit=timedelta(hours=1))],

@@ -2,13 +2,13 @@
 
 from datetime import timedelta
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
 from tests.fakes.adapters.driven.fake_last_resort_exit import FakeLastResortExit
-from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 
 
 def test_a_shutdown_request_arms_the_last_resort_before_it_is_recorded() -> None:
-    shutdown_request = FakeShutdownRequestStore()
+    shutdown_request = AsyncioShutdownRequestStore()
     armings: list[tuple[timedelta, bool]] = []
     last_resort_exit = FakeLastResortExit(
         on_arming=lambda delay: armings.append((delay, shutdown_request.is_shutdown_requested()))
