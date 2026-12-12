@@ -10,6 +10,7 @@ from typing import assert_never
 from urllib.request import ProxyHandler, build_opener
 
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.config.filesystem_config_checker import FilesystemConfigChecker
 from p2pwatch.adapters.driven.filesystem_catalog_finder import FilesystemCatalogFinder
 from p2pwatch.adapters.driven.glibc_memory_releaser import GlibcMemoryReleaser
@@ -91,8 +92,8 @@ def main(
                         free_space_meter=ShutilFreeSpaceMeter(),
                         # None: the process's own symbols, the C library's included.
                         memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
-                        # A merge keeps Python's own Ctrl-C.
-                        is_shutdown_requested=lambda: False,
+                        # Nothing requests it: a merge keeps Python's own Ctrl-C.
+                        shutdown_request_reader=AsyncioShutdownRequestStore(),
                     )
                 ),
                 logger=StdlibLogger(MergeCatalogsService.__module__),

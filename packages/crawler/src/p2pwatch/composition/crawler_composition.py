@@ -1,7 +1,6 @@
 """Composition root: loads the config, enters in one ``async with`` the resources the process's
 composer builds, then runs the crawl its composer builds on them."""
 
-import asyncio
 import logging
 import sys
 from collections.abc import Mapping
@@ -71,7 +70,6 @@ class CrawlerComposition:
         _logger.info("p2pwatch version %s", version("p2pwatch"))
         composer = ProcessComposer(
             config,
-            loop=asyncio.get_running_loop(),
             webui_address=self._webui_address,
             amule_api_address=self._amule_api_address,
             amule_api_timeout_seconds=self._amule_api_timeout_seconds,

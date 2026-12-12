@@ -50,6 +50,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.variants import (
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.memory_releaser import MemoryReleaser
 from p2pwatch.application.ports.driven.progress import Progress
+from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
 from p2pwatch.application.ports.driven.ticker import Ticker
 from p2pwatch.domain.gigabytes import gigabytes
 from p2pwatch.domain.held_database_error import HeldDatabaseError
@@ -63,13 +64,8 @@ _MIGRATIONS = resources.files("p2pwatch.adapters.driven.persistence_sqlite") / "
 # Under a minute between two lines: a silent start is one an operator restarts.
 _PROGRESS_PERIOD = timedelta(seconds=30)
 _BUSY_TIMEOUT_SECONDS = 5.0  # Python's default, which the crawler has always had
-# How many SQLite VM steps the block runs between two reads of the shutdown check.
+# How many SQLite VM steps the block runs between two reads of the shutdown request.
 _SHUTDOWN_CHECK_INSTRUCTIONS = 1000
-
-
-# Whether the shutdown was requested, read on the opening's thread, in and between its steps.
-class ShutdownCheck(Protocol):
-    def __call__(self) -> bool: ...
 
 
 # Opens a scope's connection, at its entry.
@@ -124,10 +120,10 @@ class SqliteDatabaseConnector:
         ticker: Ticker,
         free_space_meter: FreeSpaceMeter,
         memory_releaser: MemoryReleaser,
-        is_shutdown_requested: ShutdownCheck,
+        shutdown_request_reader: ShutdownRequestReader,
     ) -> None:
         self._pre_migration_copier = pre_migration_copier
-        self._is_shutdown_requested = is_shutdown_requested
+        self._shutdown_request_reader = shutdown_request_reader
         self._ticker = ticker
         self._free_space_meter = free_space_meter
         self._memory_releaser = memory_releaser
@@ -226,7 +222,9 @@ class SqliteDatabaseConnector:
         """``_connect``'s connection, a requested shutdown interrupting its statements."""
         connection = _connect(path, exclusive=exclusive, failures=failures)
         # The signal handler runs at the check's own call, inside the statement running.
-        connection.set_progress_handler(self._is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS)
+        connection.set_progress_handler(
+            self._shutdown_request_reader.is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS
+        )
         return connection
 
     def _copy_reader(self, path: Path) -> ConnectionScope:
@@ -235,11 +233,13 @@ class SqliteDatabaseConnector:
 
     def _open_copy_reader(self, path: Path) -> sqlite3.Connection:
         connection = self._open_reader(path)
-        connection.set_progress_handler(self._is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS)
+        connection.set_progress_handler(
+            self._shutdown_request_reader.is_shutdown_requested, _SHUTDOWN_CHECK_INSTRUCTIONS
+        )
         return connection
 
     def _stop_if_requested(self, path: Path, *, version: int) -> None:
-        if self._is_shutdown_requested():
+        if self._shutdown_request_reader.is_shutdown_requested():
             raise OpeningInterruptedError(
                 f"the opening of {path} stopped, the database at version {version}"
             )

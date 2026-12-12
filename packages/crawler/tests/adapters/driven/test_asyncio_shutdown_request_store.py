@@ -1,22 +1,20 @@
-"""Tests for ``AsyncioShutdownRequestStore``, the shutdown request the webui makes from its own
-thread."""
+"""Tests for ``AsyncioShutdownRequestStore``, the shutdown request a signal's handler or the webui's
+thread makes."""
 
 import asyncio
 
 import pytest
-import pytest_asyncio
 
 from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from tests.contracts.application.ports.driven.shutdown_request_store_contract import (
     ShutdownRequestStoreContract,
 )
-from tests.fakes.adapters.driven.fake_recording_event_loop import FakeRecordingEventLoop
 
 
 class TestAsyncioShutdownRequestStore(ShutdownRequestStoreContract):
-    @pytest_asyncio.fixture
-    async def shutdown_request_store(self) -> AsyncioShutdownRequestStore:
-        return AsyncioShutdownRequestStore(loop=asyncio.get_running_loop())
+    @pytest.fixture
+    def shutdown_request_store(self) -> AsyncioShutdownRequestStore:
+        return AsyncioShutdownRequestStore()
 
     @pytest.fixture
     def writer(
@@ -31,14 +29,12 @@ class TestAsyncioShutdownRequestStore(ShutdownRequestStoreContract):
         return shutdown_request_store
 
 
-def test_a_change_is_deferred_to_the_loop_thread_via_call_soon_threadsafe() -> None:
-    """Nothing changes inline on the caller's thread: the change applies once the loop runs it."""
-    loop = FakeRecordingEventLoop()
-    shutdown_request = AsyncioShutdownRequestStore(
-        loop=loop,  # type: ignore[arg-type]  # fake loop, only call_soon_threadsafe is used
-    )
-    shutdown_request.set_shutdown_requested()
-    assert len(loop.callbacks) == 1
-    assert not shutdown_request.is_shutdown_requested()
-    loop.callbacks[0]()
-    assert shutdown_request.is_shutdown_requested()
+@pytest.mark.asyncio
+async def test_a_request_from_another_thread_wakes_the_wait() -> None:
+    shutdown_request = AsyncioShutdownRequestStore()
+    waiting = asyncio.create_task(shutdown_request.wait_until_shutdown_requested())
+    await asyncio.sleep(0)  # noqa: TID251
+
+    await asyncio.to_thread(shutdown_request.set_shutdown_requested)
+
+    await asyncio.wait_for(waiting, 1.0)
