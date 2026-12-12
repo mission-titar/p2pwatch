@@ -42,6 +42,7 @@ from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRe
 from p2pwatch.application.ports.driven.status_reading_writer import StatusReadingWriter
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
+from p2pwatch.application.ports.driven.webui_thread import WebuiThread
 from p2pwatch.application.steps.activity_progress import ActivityProgress
 from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRegistry
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
@@ -62,17 +63,9 @@ from p2pwatch.application.steps.source_watcher import SourceWatcher
 from p2pwatch.application.steps.stall_watch import StallWatch
 from p2pwatch.application.steps.status_watcher import StatusWatcher
 from p2pwatch.application.steps.supervisor import Supervisor
-from p2pwatch.application.steps.webui_thread_watch import (
-    WebuiRelaunch,
-    WebuiThreadAlive,
-    WebuiThreadWatch,
-)
+from p2pwatch.application.steps.webui_thread_watch import WebuiThreadWatch
 from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN, AmuleJobTimeLimits
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
-from p2pwatch.composition.served_webui import (
-    WEBUI_JOIN_TIMEOUT_SECONDS,
-    WEBUI_START_TIMEOUT_SECONDS,
-)
 from p2pwatch.domain.crawler_config import DownloadConfig, LoadedConfig
 from p2pwatch.domain.download.disk_space import download_disk_dependency
 from p2pwatch.domain.health.external_dependency import ExternalDependency
@@ -85,6 +78,9 @@ from p2pwatch.domain.watched_activity import WatchedCrawl, WatchedDownloads
 
 # One INFO progress line per this many files, so a long sweep visibly advances.
 _REEVALUATION_PROGRESS_EVERY_FILES = 200
+WEBUI_START_TIMEOUT_SECONDS = 5.0
+# uvicorn polls ``should_exit`` every 0.1 s, so the join normally returns well within its bound.
+WEBUI_JOIN_TIMEOUT_SECONDS = 5.0
 
 
 # Makes the logger named ``name``, such as ``StdlibLogger``.
@@ -104,8 +100,7 @@ class CrawlComposer:
         catalog: sqlite3.Connection,
         local: sqlite3.Connection,
         amule_client: AmuleApiClient,
-        webui_thread_alive: WebuiThreadAlive,
-        relaunch_webui: WebuiRelaunch,
+        webui_thread: WebuiThread,
         node_id: NodeId,
         wall_clock: WallClock,
         monotonic_clock: MonotonicClock,
@@ -127,8 +122,7 @@ class CrawlComposer:
         self._catalog = catalog
         self._local = local
         self._amule_client = amule_client
-        self._webui_thread_alive = webui_thread_alive
-        self._relaunch_webui = relaunch_webui
+        self._webui_thread = webui_thread
         self._node_id = node_id
         self._wall_clock = wall_clock
         self._monotonic_clock = monotonic_clock
@@ -308,8 +302,7 @@ class CrawlComposer:
     def _webui_thread_watch(self) -> SupervisedJob:
         return SupervisedJob(
             job=WebuiThreadWatch(
-                thread_alive=self._webui_thread_alive,
-                relaunch=self._relaunch_webui,
+                webui_thread=self._webui_thread,
                 monotonic_clock=self._monotonic_clock,
             ),
             # A relaunch: the latest thread's join, then a new one's start.

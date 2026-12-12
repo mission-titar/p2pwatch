@@ -30,7 +30,7 @@ these names. Every subcommand, page, log line's text, notification, alert and me
   other side implements, a driven port when the caller is the core; a state two adapters share goes through the
   core.** *Martin's dependency inversion and Cockburn's driven port, a driving adapter staying on its use cases (D6 of
   the hexagonal spec); the four such calls (the webui's thread, its app, the copier's reader, the shutdown during an
-  opening) become nominal, so the IDE lists who implements them.* Blocks 30, 70, 80.
+  opening) become nominal, so the IDE lists who implements them.* Blocks 30, 70, 80 (Corrected: 30, 35, 70, 80).
 - **D3. Dispatching an event is a driven port, `EventDispatcher`, and the dispatcher an adapter on three ports.**
   *An event is the core's output to the operator (log, metric, notification), so a step's test doubles it at that
   edge, reading typed events, as Khorikov's domain logger does; the tests' assertions on events stay as they are.*
@@ -89,7 +89,8 @@ checks that hold them: appendix B.
 | 10 | `refactor/pending-notification-store` | the outbox behind a store; the spec (Corrected: past the line bound, waived) | 400 lines, 16 files (Corrected: 613 lines, 16 files) |
 | 20 | `refactor/event-dispatcher-port` | the event port, the dispatcher an adapter; past the file bound | 480 lines, 44 files |
 | 25 | `refactor/steps-without-await-synchronous` | (Corrected: added in Act) the steps' methods left `async` without an await made synchronous | 238 lines, 18 files (the review's recount: about 280 lines, 19 files) |
-| 30 | `refactor/webui-thread-port` | the webui thread's port, its adapter, the app scope | 370 lines, 17 files |
+| 30 | `refactor/webui-app-scope` | (Corrected: split in Act) the webui's app scope, the server thread's package | 370 lines, 17 files with 35 (Corrected: 61 lines, 12 files) |
+| 35 | `refactor/webui-thread-port` | (Corrected: split in Act) the webui thread's port, its adapter; past the line bound, waived | (Corrected: 668 lines, 15 files, its two moves unpaired by git; 363 lines and 13 files once both paired, `-M10%`) |
 | 40 | `refactor/ticker-block` | the ticker's `with` block and its progress class | 240 lines, 14 files |
 | 50 | `refactor/free-space-meter-directory` | the free space meter takes the directory | 130 lines, 10 files |
 | 60 | `refactor/sqlite-free-space-meter` | the SQLite adapter measures through the meter | 130 lines, 10 files |
@@ -109,12 +110,12 @@ One stack from `main`. Block 10 comes first, so that the dispatcher, once an ada
 notifications through a port; blocks 40 to 75 come before 80, whose scopes take the ticker's block, the meter's
 directory and the shutdown request's reader; block 150 comes last in `src`, its rule failing until no callback
 `Protocol` is left outside an adapter. Two blocks pass a bound, each flagged on its row for the operator's waiver
-(Corrected: three, block 10 measured at 613 lines, its two moves, which git does not pair, counted twice; the operator's
-waiver, 2026-12-11): each is one operation, which the operator keeps whole past the bounds (the composition's wiring
-lot, 2026-12-07), a departure from `agents/workflow.md`, whose text waives a purely mechanical block alone. Block 20
-replaces one callback by a port at its 11 callers and their 19 test modules; moving the dispatcher first, the estimate's
-one piece without a transition, would move a file the next block renames. Block 110 replaces one helper of the tests in
-the 18 fixtures that return it. The estimates are a Sonnet agent's at `d050a7f0`
+(Corrected: four, block 10 measured at 613 lines and block 35 at 668, the moves git does not pair counted twice; the
+operator's waivers, 2026-12-11): each is one operation, which the operator keeps whole past the bounds (the
+composition's wiring lot, 2026-12-07), a departure from `agents/workflow.md`, whose text waives a purely mechanical
+block alone. Block 20 replaces one callback by a port at its 11 callers and their 19 test modules; moving the dispatcher
+first, the estimate's one piece without a transition, would move a file the next block renames. Block 110 replaces one
+helper of the tests in the 18 fixtures that return it. The estimates are a Sonnet agent's at `d050a7f0`
 (`.reviews/callback-protocols-estimates.md`), about 15 % either way, its blocks numbered otherwise (its 50a and 50b are
 50 and 60, 70 is 80, and this table's rows 70 and 75 its "Block 70, third design" and "Block 75", the virtual loop's
 module added to the latter, 80a and 80b are 90 and 100, 90 is 110, 100a to 100c are 120 to 140, 110 is 150); the closing
@@ -251,15 +252,16 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
 
 - Once the dispatch is synchronous (block 20), five methods of the steps stay `async` without awaiting anything, their
   only `await` having been the dispatch: `NodeHealth.open_alert` and `NodeHealth.end_alert`, `FileEvaluator.evaluate`,
-  `DownloadTracker._record_completion`, `SourceWatcher._alert_sources`. Each becomes synchronous, and its callers
-  lose their `await`; a method that thereby loses its last `await` follows, until no method of `application/` is
-  `async` without awaiting, but an abstract method's declaration, an `__aenter__` or `__aexit__`, which `async with`
-  requires, an implementation of an `async` abstract method, which its interface requires (`StallWatch.run_once`,
-  `Job`'s), and `WebuiRelaunch.__call__`, a `Protocol`'s stub, until block 30. At `e20e9b03` the cascade adds nine:
-  `NodeHealth.record`, `Cataloguer.catalog`, `DownloadTracker._handle_completions`, `DownloadTracker.track`,
-  `Supervisor._alert_on_bugs`, `SearchWorker._record_observations`, `KeywordSearch._record_searches_failed`,
-  `DownloadDecider.queue_new_candidates`, `StatusWatcher._read_channel` (`.reviews/callback-protocols-estimate-25.md`,
-  done on a scratch copy, the crawler's tests passing with coverage off; the gate runs in Verify).
+  `DownloadTracker._record_completion`, `SourceWatcher._alert_sources`. Each becomes synchronous, and its callers lose
+  their `await`; a method that thereby loses its last `await` follows, until no method of `application/` is `async`
+  without awaiting, but an abstract method's declaration, an `__aenter__` or `__aexit__`, which `async with` requires,
+  an implementation of an `async` abstract method, which its interface requires (`StallWatch.run_once`, `Job`'s), and
+  `WebuiRelaunch.__call__`, a `Protocol`'s stub, until block 35 (Corrected: 35, after the split). At `e20e9b03` the
+  cascade adds nine: `NodeHealth.record`, `Cataloguer.catalog`, `DownloadTracker._handle_completions`,
+  `DownloadTracker.track`, `Supervisor._alert_on_bugs`, `SearchWorker._record_observations`,
+  `KeywordSearch._record_searches_failed`, `DownloadDecider.queue_new_candidates`, `StatusWatcher._read_channel`
+  (`.reviews/callback-protocols-estimate-25.md`, done on a scratch copy, the crawler's tests passing with coverage off;
+  the gate runs in Verify).
 - **Tests**: their calls lose the `await`; a test left with nothing to await becomes synchronous (43 at `e20e9b03`, in
   `test_node_health.py`, `test_file_evaluator.py`, `test_cataloguer.py` and `test_describe_node_service.py`). A
   `test_nothing_is_awaited_*` whose write and event now sit in synchronous code is held by the type and goes:
@@ -273,12 +275,18 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
   read as a point where the iteration could be cut.
 - **Check**: an AST walk of `packages/*/src` listing the `async` functions whose own body awaits nothing (no `await`,
   `async for`, `async with`, `yield`), skipping a method decorated `@abstractmethod`, prints under `application/` 8
-  lines at `e20e9b03` (the five methods, `LastResortAtRunEnd.__aenter__` and `__aexit__`, `WebuiRelaunch.__call__`),
-  4 at block 25's tip (`StallWatch.run_once` joining the three that stay) and 3 at block 30's. Nothing holds it after
-  the lot: section 6.
+  lines at `e20e9b03` (the five methods, `LastResortAtRunEnd.__aenter__` and `__aexit__`, `WebuiRelaunch.__call__`), 4
+  at block 25's tip (`StallWatch.run_once` joining the three that stay) and 3 at block 35's (Corrected: 35, after the
+  split; 4 at block 30's). Nothing holds it after the lot: section 6.
 
-### Block 30, the webui's thread (D2)
+### Blocks 30 and 35, the webui's thread (D2)
 
+- (Corrected: **the cut**, made in Act with the operator's agreement, 2026-12-11, the block measuring 710 lines and 21
+  files (`de8ab9eb`, the unsplit commit), two of its moves unpaired by git: block 30 the app scope, an abstract class
+  `ProcessComposer` implements, and `UvicornServerThread` with its tests moved to `adapters/driven/uvicorn_webui/`, the
+  composition still serving through `ServedWebui`; block 35 the port, `UvicornWebuiThread`, the watch, the composers and
+  `test_served_webui.py`'s move. Two operations, two of D2's calls, the webui's app and its thread, with no transition
+  between them.)
 - `WebuiThread` (`application/ports/driven/webui_thread.py`): `is_alive() -> bool` and `async relaunch() -> None`,
   replacing `WebuiThreadAlive` and `WebuiRelaunch`. `WebuiThreadWatch` and `CrawlComposer` take
   `webui_thread: WebuiThread`.
