@@ -1,7 +1,10 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Protocol
 
-from p2pwatch.application.ports.driven.ticker import Operation, Tick, Ticker
+from p2pwatch.application.ports.driven.progress import Progress
+from p2pwatch.application.ports.driven.ticker import Ticker
 
 
 class ShutdownRequest(Protocol):
@@ -9,11 +12,12 @@ class ShutdownRequest(Protocol):
 
 
 class FakeShutdownRequestingTicker(Ticker):
-    """Calls ``request_shutdown`` as each run starts, then runs it, never ticking."""
+    """Calls ``request_shutdown`` as each block is entered, then runs it, never ticking."""
 
     def __init__(self, request_shutdown: ShutdownRequest) -> None:
         self._request_shutdown = request_shutdown
 
-    def run[T](self, operation: Operation[T], *, tick: Tick, period: timedelta) -> T:
+    @contextmanager
+    def ticking(self, progress: Progress, *, period: timedelta) -> Iterator[None]:
         self._request_shutdown()
-        return operation()
+        yield

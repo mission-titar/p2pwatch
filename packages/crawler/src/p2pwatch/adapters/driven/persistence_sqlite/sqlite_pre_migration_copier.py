@@ -21,6 +21,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
 )
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
 from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
+from p2pwatch.application.ports.driven.progress import Progress
 from p2pwatch.application.ports.driven.ticker import Ticker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.domain.gigabytes import gigabytes
@@ -105,12 +106,12 @@ class SqlitePreMigrationCopier:
                 gigabytes(live_bytes),
                 partial,
             )
-            self._ticker.run(
-                # Outside any transaction, which VACUUM INTO refuses.
-                lambda: connection.execute("VACUUM INTO ?", (str(partial),)),
-                tick=_CopyProgress(path=path, partial=partial, live_bytes=live_bytes),
+            with self._ticker.ticking(
+                _CopyProgress(path=path, partial=partial, live_bytes=live_bytes),
                 period=_PROGRESS_PERIOD,
-            )
+            ):
+                # Outside any transaction, which VACUUM INTO refuses.
+                connection.execute("VACUUM INTO ?", (str(partial),))
         stamp = self._wall_clock.now().astimezone(UTC).strftime("%Y-%m-%d_%H-%M-%S")
         _rename_without_replacing(partial, final=path.with_name(f"{prefix}.{stamp}_UTC"))
 
@@ -149,11 +150,9 @@ class SqlitePreMigrationCopier:
             path,
             latest,
         )
-        if not self._ticker.run(
-            lambda: _same_content(connection, copy=latest, reader_connector=reader_connector),
-            tick=_ComparisonProgress(path=path),
-            period=_PROGRESS_PERIOD,
-        ):
+        with self._ticker.ticking(_ComparisonProgress(path=path), period=_PROGRESS_PERIOD):
+            same = _same_content(connection, copy=latest, reader_connector=reader_connector)
+        if not same:
             return False
         _logger.info("pre-migration copy of %s: reusing %s", path, latest)
         return True
@@ -176,14 +175,14 @@ def _same_content(
 
 
 @dataclass(frozen=True, kw_only=True)
-class _CopyProgress:
+class _CopyProgress(Progress):
     """The copy's progress line, the bytes ``partial`` holds of the database's ``live_bytes``."""
 
     path: Path
     partial: Path
     live_bytes: int
 
-    def __call__(self, *, elapsed: timedelta) -> None:
+    def report(self, *, elapsed: timedelta) -> None:
         written_bytes = _size_or_zero(self.partial)
         _logger.info(
             "pre-migration copy of %s: %s of %s written (%d %%)",
@@ -195,12 +194,12 @@ class _CopyProgress:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _ComparisonProgress:
+class _ComparisonProgress(Progress):
     """The comparison's progress line, with the latest copy an earlier start made."""
 
     path: Path
 
-    def __call__(self, *, elapsed: timedelta) -> None:
+    def report(self, *, elapsed: timedelta) -> None:
         _logger.info(
             "pre-migration copy of %s: comparing, %d s elapsed",
             self.path,
