@@ -10,7 +10,7 @@ from p2pwatch.application.ports.driven.node_id_writer import NodeIdWriter
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.store_error import StoreError
 from tests.support.draws import draw_instant, draw_text
-from tests.support.refused_writes import RefuseWrites, draw_long_text
+from tests.support.refused_writes import WriteRefusal, draw_long_text
 
 
 class NodeIdStoreContract(ABC):
@@ -26,8 +26,8 @@ class NodeIdStoreContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def refuse_writes(self) -> RefuseWrites:
-        """Makes the writer's store refuse every write."""
+    def write_refusal(self) -> WriteRefusal:
+        """What makes the writer's store refuse every write."""
 
     def test_a_node_id_its_store_refuses_raises_store_error_and_is_not_recorded(
         self,
@@ -35,9 +35,9 @@ class NodeIdStoreContract(ABC):
         randomness: Random,
         writer: NodeIdWriter,
         reader: NodeIdReader,
-        refuse_writes: RefuseWrites,
+        write_refusal: WriteRefusal,
     ) -> None:
-        refuse_writes()
+        write_refusal.refuse_writes()
         with pytest.raises(StoreError):
             writer.record_node_id(
                 NodeId(draw_long_text(randomness)), created_at=draw_instant(randomness)

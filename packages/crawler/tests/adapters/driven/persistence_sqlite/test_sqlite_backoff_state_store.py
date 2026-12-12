@@ -16,11 +16,10 @@ from tests.contracts.application.ports.driven.backoff_state_store_contract impor
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
+    SqliteWriteRefusal,
     StorageRefusal,
-    refusing,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import local_scope
-from tests.support.refused_writes import RefuseWrites
 
 _STARTED_AT = datetime(2026, 6, 12, 10, 0, 0, 123456, tzinfo=UTC)
 _BACKOFF = {
@@ -58,10 +57,10 @@ class TestSqliteBackoffStateStore(BackoffStateStoreContract):
         return backoff_state_store
 
     @pytest.fixture(params=list(StorageRefusal), ids=str)
-    def refuse_writes(
+    def write_refusal(
         self, *, request: pytest.FixtureRequest, connection: sqlite3.Connection
-    ) -> RefuseWrites:
-        return refusing(connection, refusal=request.param)
+    ) -> SqliteWriteRefusal:
+        return SqliteWriteRefusal(connection=connection, refusal=request.param)
 
 
 def test_the_backoff_states_saved_are_read_back_by_any_later_instance(

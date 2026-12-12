@@ -8,16 +8,16 @@ from tests.contracts.application.ports.driven.search_start_store_contract import
     SearchStartStoreContract,
 )
 from tests.fakes.adapters.driven.fake_search_start_store import FakeSearchStartStore
-from tests.support.refused_writes import RefuseWrites
+from tests.support.refused_writes import WriteRefusal
 
 
 @dataclass(frozen=True, kw_only=True)
-class _WritesFail:
+class _WritesFail(WriteRefusal):
     """Has ``search_start_store`` fail every write from then on."""
 
     search_start_store: FakeSearchStartStore
 
-    def __call__(self) -> None:
+    def refuse_writes(self) -> None:
         self.search_start_store.writes_fail = True
 
 
@@ -35,7 +35,7 @@ class TestFakeSearchStartStore(SearchStartStoreContract):
         return search_start_store
 
     @pytest.fixture
-    def refuse_writes(self, search_start_store: FakeSearchStartStore) -> RefuseWrites:
+    def write_refusal(self, search_start_store: FakeSearchStartStore) -> _WritesFail:
         return _WritesFail(search_start_store=search_start_store)
 
 

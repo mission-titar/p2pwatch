@@ -12,7 +12,7 @@ from p2pwatch.domain.identifiers import Channel, ClientName
 from p2pwatch.domain.search.latest_search_start import LatestSearchStart
 from p2pwatch.domain.store_error import StoreError
 from tests.support.draws import draw_instant, draw_text
-from tests.support.refused_writes import RefuseWrites, draw_long_text
+from tests.support.refused_writes import WriteRefusal, draw_long_text
 
 
 def _draw_start(
@@ -44,8 +44,8 @@ class SearchStartStoreContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def refuse_writes(self) -> RefuseWrites:
-        """Makes the writer's store refuse every write."""
+    def write_refusal(self) -> WriteRefusal:
+        """What makes the writer's store refuse every write."""
 
     def test_a_start_its_store_refuses_raises_store_error_and_keeps_none(
         self,
@@ -53,10 +53,10 @@ class SearchStartStoreContract(ABC):
         randomness: Random,
         writer: SearchStartWriter,
         reader: SearchStartReader,
-        refuse_writes: RefuseWrites,
+        write_refusal: WriteRefusal,
     ) -> None:
         client_name = ClientName(draw_long_text(randomness))
-        refuse_writes()
+        write_refusal.refuse_writes()
 
         with pytest.raises(StoreError):
             writer.set_latest_start(client_name, start=_draw_start(randomness))

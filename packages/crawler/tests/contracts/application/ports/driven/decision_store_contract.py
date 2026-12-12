@@ -22,7 +22,7 @@ from tests.support.domain.file_target_decision import (
 )
 from tests.support.domain.observation import draw_file, record_drawn_observation
 from tests.support.draws import draw_instants
-from tests.support.refused_writes import RefuseWrites, draw_long_text
+from tests.support.refused_writes import WriteRefusal, draw_long_text
 
 
 class DecisionStoreContract(ABC):
@@ -43,8 +43,8 @@ class DecisionStoreContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def refuse_writes(self) -> RefuseWrites:
-        """Makes the writer's catalog refuse every write."""
+    def write_refusal(self) -> WriteRefusal:
+        """What makes the writer's catalog refuse every write."""
 
     def test_decisions_their_catalog_refuses_raise_store_error_and_are_none_written(
         self,
@@ -53,10 +53,10 @@ class DecisionStoreContract(ABC):
         observation_writer: ObservationWriter,
         writer: DecisionWriter,
         reader: DecisionReader,
-        refuse_writes: RefuseWrites,
+        write_refusal: WriteRefusal,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
-        refuse_writes()
+        write_refusal.refuse_writes()
         record = DecisionRecord(
             target_id=draw_target_id(randomness),
             rule_name=draw_long_text(randomness),
