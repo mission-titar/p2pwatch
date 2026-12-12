@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePath
 
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store import (
     SqliteTrackedDownloadStore,
@@ -43,6 +44,7 @@ HASH_A = "a" * 32
 HASH_B = "b" * 32
 HASH_C = "c" * 32
 SEEN_AT = datetime(2026, 6, 12, tzinfo=UTC)
+OUTPUT_DIRECTORY = PurePath("/data/downloads")
 
 TARGETS = (
     TargetSegment(
@@ -172,6 +174,7 @@ def build_cycle(
         download_tracker=download_tracker,
         download_decider=DownloadDecider(
             free_space_meter=free_space_meter or FakeFreeSpaceMeter(free),
+            output_directory=OUTPUT_DIRECTORY,
             min_free_bytes=min_free,
             decision_reader=decision_reader,
             observation_reader=observation_reader,

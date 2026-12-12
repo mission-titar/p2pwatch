@@ -1,6 +1,7 @@
 """The promise of the ``FreeSpaceMeter`` port."""
 
 from abc import ABC, abstractmethod
+from pathlib import PurePath
 
 import pytest
 
@@ -12,18 +13,25 @@ class FreeSpaceMeterContract(ABC):
     @pytest.fixture
     @abstractmethod
     def free_space_meter(self) -> FreeSpaceMeter:
-        """A meter of a directory that exists."""
+        """The meter under test."""
 
     @pytest.fixture
     @abstractmethod
-    def inaccessible_free_space_meter(self) -> FreeSpaceMeter:
-        """A meter of a directory the filesystem refuses to examine."""
+    def directory(self) -> PurePath:
+        """A directory that exists."""
 
-    def test_the_free_bytes_are_a_count(self, free_space_meter: FreeSpaceMeter) -> None:
-        assert free_space_meter.free_bytes() >= 0
+    @pytest.fixture
+    @abstractmethod
+    def inaccessible_directory(self) -> PurePath:
+        """A directory the filesystem refuses to examine."""
+
+    def test_the_free_bytes_are_a_count(
+        self, *, free_space_meter: FreeSpaceMeter, directory: PurePath
+    ) -> None:
+        assert free_space_meter.free_bytes(directory) >= 0
 
     def test_a_directory_it_cannot_examine_raises_inaccessible_path_error(
-        self, inaccessible_free_space_meter: FreeSpaceMeter
+        self, *, free_space_meter: FreeSpaceMeter, inaccessible_directory: PurePath
     ) -> None:
         with pytest.raises(InaccessiblePathError):
-            inaccessible_free_space_meter.free_bytes()
+            free_space_meter.free_bytes(inaccessible_directory)

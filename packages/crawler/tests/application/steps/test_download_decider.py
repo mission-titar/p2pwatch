@@ -22,6 +22,7 @@ from tests.support.application.steps.download_cycle import (
     HASH_A,
     HASH_B,
     NODE_ID,
+    OUTPUT_DIRECTORY,
     build_cycle,
     candidate,
     key,
@@ -310,6 +311,18 @@ async def test_each_cycle_reports_the_measured_free_space() -> None:
     )
     await cycle.run_once()
     assert dispatch.events == [FreeSpaceSampled(free_bytes=4_242)]
+
+
+@pytest.mark.asyncio
+async def test_each_cycle_measures_the_output_directory() -> None:
+    free_space_meter = FakeFreeSpaceMeter(4_242)
+    cycle = build_cycle(
+        client=FakeDownloadClient(),
+        tracked_download_store=FakeTrackedDownloadStore(),
+        free_space_meter=free_space_meter,
+    )
+    await cycle.run_once()
+    assert free_space_meter.directories == [OUTPUT_DIRECTORY]
 
 
 _GIB = 2**30
