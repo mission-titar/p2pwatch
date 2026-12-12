@@ -1,13 +1,5 @@
-"""``AsyncioShutdownRequestStore``: the shutdown request on the crawler loop's events, made from
-any thread.
-
-The webui handlers run on the webui thread + loop; the store's ``asyncio.Event``s belong to the
-crawler's MAIN loop. The load-bearing primitive is ``loop.call_soon_threadsafe``:
-``asyncio.Event.set()``/``.clear()`` are NOT safe to call directly from another thread (they may
-need to wake waiters scheduled on the crawler loop, and the events are affine to that loop), so
-every change is SCHEDULED to run ON the crawler loop thread. The call returns immediately; the
-change happens on the next crawler loop tick.
-"""
+"""``AsyncioShutdownRequestStore``: the shutdown request, set at once from a signal's handler or
+any thread, its wait on the crawler's loop."""
 
 import asyncio
 
@@ -16,21 +8,26 @@ from p2pwatch.application.ports.driven.shutdown_request_writer import ShutdownRe
 
 
 class AsyncioShutdownRequestStore(ShutdownRequestWriter, ShutdownRequestReader):
-    """Forwards each change onto the crawler loop via ``call_soon_threadsafe``.
+    """A plain attribute the request sets at once, then an ``asyncio.Event`` set on the loop a wait
+    runs on; no lock, which a signal's handler could wait on in the thread holding it."""
 
-    ``shutdown_requested`` is the graceful-shutdown signal, clear at start.
-    """
-
-    def __init__(self, *, loop: asyncio.AbstractEventLoop) -> None:
-        self._loop = loop
-        self._shutdown_requested = asyncio.Event()
+    def __init__(self) -> None:
+        self._requested = False
+        self._waiting_loop: asyncio.AbstractEventLoop | None = None
+        self._requested_on_the_loop = asyncio.Event()
 
     def set_shutdown_requested(self) -> None:
-        self._loop.call_soon_threadsafe(self._shutdown_requested.set)
+        self._requested = True
+        waiting_loop = self._waiting_loop
+        if waiting_loop is not None:
+            waiting_loop.call_soon_threadsafe(self._requested_on_the_loop.set)
 
     def is_shutdown_requested(self) -> bool:
-        """A read, safe from another thread: ``is_set`` only returns a flag."""
-        return self._shutdown_requested.is_set()
+        return self._requested
 
     async def wait_until_shutdown_requested(self) -> None:
-        await self._shutdown_requested.wait()
+        self._waiting_loop = asyncio.get_running_loop()
+        # Each side writes its own attribute before reading the other's: no wake is lost.
+        if self._requested:
+            return
+        await self._requested_on_the_loop.wait()

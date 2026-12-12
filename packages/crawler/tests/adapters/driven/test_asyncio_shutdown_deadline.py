@@ -16,7 +16,7 @@ _WAIT_SECONDS = 5.0
 
 @pytest.mark.asyncio
 async def test_a_timeout_error_of_its_body_passes_through_as_it_is() -> None:
-    shutdown_request = AsyncioShutdownRequestStore(loop=asyncio.get_running_loop())
+    shutdown_request = AsyncioShutdownRequestStore()
 
     with pytest.raises(TimeoutError, match="an amuleapi bug"):
         async with AsyncioShutdownDeadline(
@@ -27,7 +27,7 @@ async def test_a_timeout_error_of_its_body_passes_through_as_it_is() -> None:
 
 @pytest.mark.asyncio
 async def test_its_deadline_armed_at_the_request_cuts_the_body() -> None:
-    shutdown_request = AsyncioShutdownRequestStore(loop=asyncio.get_running_loop())
+    shutdown_request = AsyncioShutdownRequestStore()
 
     with pytest.raises(ShutdownDeadlineError, match=r"cut after 0\.01 s"):
         async with AsyncioShutdownDeadline(
@@ -39,7 +39,7 @@ async def test_its_deadline_armed_at_the_request_cuts_the_body() -> None:
 
 @pytest.mark.asyncio
 async def test_a_timeout_error_its_body_raises_once_cut_ends_as_the_deadline() -> None:
-    shutdown_request = AsyncioShutdownRequestStore(loop=asyncio.get_running_loop())
+    shutdown_request = AsyncioShutdownRequestStore()
 
     with pytest.raises(ShutdownDeadlineError, match=r"cut after 0\.01 s"):
         async with AsyncioShutdownDeadline(

@@ -8,8 +8,8 @@ from p2pwatch.application.ports.driving.request_shutdown_use_case import Request
 
 
 class RequestShutdownService(RequestShutdownUseCase):
-    """Bounds the stop from the request: the last resort is armed before the call returns, the
-    shutdown request set on the crawler's loop after it."""
+    """Bounds the stop from the request: the last resort is armed, then the shutdown requested,
+    both before the call returns."""
 
     def __init__(
         self,

@@ -1,7 +1,6 @@
 """``ProcessComposer``: what lives as long as the process, every adapter a test replaces by a double
 among them, each piece built once, at its first read."""
 
-import asyncio
 import ctypes
 import faulthandler
 import sqlite3
@@ -89,21 +88,19 @@ def _dump_traceback_to_stderr_later(timeout: float, *, exit: bool) -> None:
 
 
 class ProcessComposer(AppScope):
-    """Builds what the node keeps from its start to its exit, from its config files and the
-    crawler's loop: its clocks, its databases' connector, its webui's threads, its client."""
+    """Builds what the node keeps from its start to its exit, from its config files: its clocks,
+    its databases' connector, its webui's threads, its client."""
 
     def __init__(
         self,
         config: LoadedConfig,
         *,
-        loop: asyncio.AbstractEventLoop,
         webui_address: tuple[str, int],
         amule_api_address: tuple[str, int],
         amule_api_timeout_seconds: float,
     ) -> None:
         self._config = config
         self._crawler_config = config.crawler_config
-        self._loop = loop
         self._webui_address = webui_address
         self._amule_api_address = amule_api_address
         self._amule_api_timeout_seconds = amule_api_timeout_seconds
@@ -147,8 +144,7 @@ class ProcessComposer(AppScope):
 
     @LockedCachedProperty
     def shutdown_request_store(self) -> AsyncioShutdownRequestStore:
-        """On the crawler's own loop, so that the webui's thread changes it thread-safely."""
-        return AsyncioShutdownRequestStore(loop=self._loop)
+        return AsyncioShutdownRequestStore()
 
     @LockedCachedProperty
     def request_shutdown_service(self) -> RequestShutdownService:
@@ -177,7 +173,7 @@ class ProcessComposer(AppScope):
             free_space_meter=ShutilFreeSpaceMeter(),
             # None: the process's own symbols, the C library's included.
             memory_releaser=GlibcMemoryReleaser(ctypes.CDLL(None)),
-            is_shutdown_requested=self.posix_process.is_signalled,
+            shutdown_request_reader=self.shutdown_request_store,
         )
 
     @LockedCachedProperty

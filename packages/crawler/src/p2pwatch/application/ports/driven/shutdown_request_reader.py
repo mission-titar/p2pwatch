@@ -12,8 +12,9 @@ class ShutdownRequestReader(ABC):
 
     @abstractmethod
     def is_shutdown_requested(self) -> bool:
-        """Whether the crawler's graceful shutdown was requested."""
+        """Whether the crawler's graceful shutdown was requested, true from the request's call, on
+        any thread."""
 
     @abstractmethod
     async def wait_until_shutdown_requested(self) -> None:
-        """Returns once the crawler's shutdown is requested, at once if it was."""
+        """Returns once the request reaches the crawler's loop, at once if it was made before."""

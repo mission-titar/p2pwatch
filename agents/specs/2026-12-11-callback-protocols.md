@@ -94,7 +94,7 @@ checks that hold them: appendix B.
 | 40 | `refactor/ticker-block` | the ticker's `with` block and its progress class | 240 lines, 14 files |
 | 50 | `refactor/free-space-meter-directory` | the free space meter takes the directory | 130 lines, 10 files |
 | 60 | `refactor/sqlite-free-space-meter` | the SQLite adapter measures through the meter | 130 lines, 10 files |
-| 70 | `refactor/shutdown-request-at-once` | the shutdown request's predicate set at once, read by the connector | 210 lines, 16 files |
+| 70 | `refactor/shutdown-request-at-once` | the shutdown request's predicate set at once, read by the connector (Corrected: past the file bound, waived) | 210 lines, 16 files (Corrected: 21 files planned, `ProcessComposer`'s dead `loop` removed) |
 | 75 | `test/fake-shutdown-request-store-removed` | the tests take the shutdown request's store, its fake goes | 110 lines, 15 files |
 | 80 | `refactor/connection-scope-subclasses` | a scope class per kind of connection, the copier's reader | 360 lines, 17 files |
 | 90 | `refactor/matcher-config-command-line-callbacks` | the matcher's attributes, the config's reads, the command lines' paths | 170 lines, 9 files |
@@ -111,15 +111,15 @@ notifications through a port; blocks 40 to 75 come before 80, whose scopes take 
 directory and the shutdown request's reader; block 150 comes last in `src`, its rule failing until no callback
 `Protocol` is left outside an adapter. Two blocks pass a bound, each flagged on its row for the operator's waiver
 (Corrected: four, block 10 measured at 613 lines and block 35 at 668, the moves git does not pair counted twice; the
-operator's waivers, 2026-12-11): each is one operation, which the operator keeps whole past the bounds (the
-composition's wiring lot, 2026-12-07), a departure from `agents/workflow.md`, whose text waives a purely mechanical
-block alone. Block 20 replaces one callback by a port at its 11 callers and their 19 test modules; moving the dispatcher
-first, the estimate's one piece without a transition, would move a file the next block renames. Block 110 replaces one
-helper of the tests in the 18 fixtures that return it. The estimates are a Sonnet agent's at `d050a7f0`
-(`.reviews/callback-protocols-estimates.md`), about 15 % either way, its blocks numbered otherwise (its 50a and 50b are
-50 and 60, 70 is 80, and this table's rows 70 and 75 its "Block 70, third design" and "Block 75", the virtual loop's
-module added to the latter, 80a and 80b are 90 and 100, 90 is 110, 100a to 100c are 120 to 140, 110 is 150); the closing
-block's is the previous lot's, 117 lines and 19 files.
+operator's waivers, 2026-12-11; and block 70 past the file bound, 2026-12-12): each is one operation, which the operator
+keeps whole past the bounds (the composition's wiring lot, 2026-12-07), a departure from `agents/workflow.md`, whose
+text waives a purely mechanical block alone. Block 20 replaces one callback by a port at its 11 callers and their 19
+test modules; moving the dispatcher first, the estimate's one piece without a transition, would move a file the next
+block renames. Block 110 replaces one helper of the tests in the 18 fixtures that return it. The estimates are a Sonnet
+agent's at `d050a7f0` (`.reviews/callback-protocols-estimates.md`), about 15 % either way, its blocks numbered otherwise
+(its 50a and 50b are 50 and 60, 70 is 80, and this table's rows 70 and 75 its "Block 70, third design" and "Block 75",
+the virtual loop's module added to the latter, 80a and 80b are 90 and 100, 90 is 110, 100a to 100c are 120 to 140, 110
+is 150); the closing block's is the previous lot's, 117 lines and 19 files.
 
 ## 6. Limits and scope
 
@@ -376,10 +376,12 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
   `ShutdownRequestReader`'s docstrings say so: the predicate true from the request's call, on any thread; the wait on
   the crawler's loop, returning once the request reaches it. The module's docstring follows.
 - `ShutdownCheck` goes: the connector takes `shutdown_request_reader: ShutdownRequestReader` and hands
-  `set_progress_handler` its bound `is_shutdown_requested` (SQLite calls us); `ProcessComposer` builds the store
-  without its loop and gives it to the connector. `PosixProcess.is_signalled`, read by nothing once the connector
-  reads the store, goes; its count stays, for the second signal's exit. `RequestShutdownService` is unchanged: the
-  process's handler already calls it.
+  `set_progress_handler` its bound `is_shutdown_requested` (SQLite calls us); `ProcessComposer` builds the store without
+  its loop and gives it to the connector. (Corrected: `ProcessComposer` loses its `loop` parameter, which nothing reads
+  once the store takes none, `crawler_composition.py` and `test_process_composer.py` following; an adjacent defect fixed
+  in the block past the file bound, the operator's waiver, 2026-12-12.) `PosixProcess.is_signalled`, read by nothing
+  once the connector reads the store, goes; its count stays, for the second signal's exit. `RequestShutdownService` is
+  unchanged: the process's handler already calls it.
 - `main`'s merge gives its connector an `AsyncioShutdownRequestStore()` that nothing writes nor waits on, for
   `lambda: False`: the merge keeps Python's own Ctrl-C.
 - `tach.toml`: the SQLite adapter gains the reader's port; `p2pwatch.adapters.driving.process` keeps its one
