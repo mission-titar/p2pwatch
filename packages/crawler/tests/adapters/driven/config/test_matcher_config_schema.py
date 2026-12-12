@@ -14,12 +14,12 @@ from p2pwatch.domain.matching.config import (
     KeywordDefinition,
     MatcherConfig,
     NotDefinition,
+    NumericAttribute,
     RegexDefinition,
     Rule,
     Scope,
 )
 from p2pwatch.domain.matching.decision_tier import DecisionTier
-from p2pwatch.domain.matching.matchers import READERS_BY_ATTR
 
 _FILE = PurePath("/srv/matcher.yml")
 
@@ -232,9 +232,8 @@ def test_a_wrong_leaf_value_is_refused_by_its_key(
     assert _condition_problems(condition) == [(key, message)]
 
 
-# The refusal of an unknown attribute lists the accepted ones: together, exactly the engine's.
-@pytest.mark.parametrize("attribute", sorted(READERS_BY_ATTR))
-def test_every_attribute_the_engine_reads_is_accepted(attribute: str) -> None:
+@pytest.mark.parametrize("attribute", get_args(NumericAttribute.__value__))
+def test_every_attribute_the_engine_reads_is_accepted(attribute: NumericAttribute) -> None:
     condition = {"attr_between": attribute, "max": 1}
     config = matcher_config_from_document({"conditions": {"t": condition}}, file_path=_FILE)
     assert config.conditions["t"] == AttributeBetweenDefinition(attr=attribute, max_bound=1.0)
