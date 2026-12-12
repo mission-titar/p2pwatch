@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol
 from weakref import finalize
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
 from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
@@ -28,24 +29,6 @@ from tests.fakes.adapters.driven.fake_ticker import FakeTicker
 from tests.fakes.adapters.driven.fake_time import FakeTime
 
 _AMPLE_BYTES = 1 << 62
-
-
-def _never_requested() -> bool:
-    return False
-
-
-class ShutdownFlag:
-    """A shutdown a test requests, from Python or by ``SELECT request_shutdown();`` in a
-    migration script."""
-
-    def __init__(self) -> None:
-        self._requested = False
-
-    def request(self) -> None:
-        self._requested = True
-
-    def is_requested(self) -> bool:
-        return self._requested
 
 
 class _Preparation(Protocol):
@@ -94,7 +77,7 @@ def database_connector(
         ticker=FakeTicker(),
         free_space_meter=free_space_meter,
         memory_releaser=memory_releaser or FakeMemoryReleaser(),
-        is_shutdown_requested=_never_requested,
+        shutdown_request_reader=AsyncioShutdownRequestStore(),
     )
 
 
@@ -116,7 +99,7 @@ def database_connector_preparing(
         ticker=FakeTicker(),
         free_space_meter=free_space_meter or FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
-        is_shutdown_requested=_never_requested,
+        shutdown_request_reader=AsyncioShutdownRequestStore(),
     )
 
 
@@ -127,7 +110,7 @@ def database_connector_ticked_by(ticker: FakeTicker) -> SqliteDatabaseConnector:
         ticker=ticker,
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
-        is_shutdown_requested=_never_requested,
+        shutdown_request_reader=AsyncioShutdownRequestStore(),
     )
 
 
@@ -139,7 +122,7 @@ def database_connector_ticked_by_progress(ticker: FakeTicker) -> SqliteDatabaseC
         ticker=ticker,
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
-        is_shutdown_requested=_never_requested,
+        shutdown_request_reader=AsyncioShutdownRequestStore(),
     )
 
 
@@ -151,12 +134,12 @@ def database_connector_registering(function_name: str) -> SqliteDatabaseConnecto
         ticker=FakeTicker(),
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
-        is_shutdown_requested=_never_requested,
+        shutdown_request_reader=AsyncioShutdownRequestStore(),
     )
 
 
 def database_connector_with_shutdown(
-    shutdown: ShutdownFlag,
+    shutdown: AsyncioShutdownRequestStore,
     *,
     requested_by_the_copier: bool = False,
     requested_by_the_connector: bool = False,
@@ -166,17 +149,19 @@ def database_connector_with_shutdown(
     the copy) is entered, or of the connector (the migrations, the reclaim)."""
     return SqliteDatabaseConnector(
         _PreparingCopier(
-            lambda connection: connection.create_function("request_shutdown", 0, shutdown.request),
-            ticker=FakeShutdownRequestingTicker(shutdown.request)
+            lambda connection: connection.create_function(
+                "request_shutdown", 0, shutdown.set_shutdown_requested
+            ),
+            ticker=FakeShutdownRequestingTicker(shutdown.set_shutdown_requested)
             if requested_by_the_copier
             else None,
         ),
-        ticker=FakeShutdownRequestingTicker(shutdown.request)
+        ticker=FakeShutdownRequestingTicker(shutdown.set_shutdown_requested)
         if requested_by_the_connector
         else FakeTicker(),
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
-        is_shutdown_requested=shutdown.is_requested,
+        shutdown_request_reader=shutdown,
     )
 
 
@@ -221,7 +206,7 @@ def database_connector_held_at_reopen(
         ticker=FakeTicker(),
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
-        is_shutdown_requested=_never_requested,
+        shutdown_request_reader=AsyncioShutdownRequestStore(),
     )
 
 

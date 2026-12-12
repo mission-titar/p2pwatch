@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.persistence_sqlite import observation_read
 from p2pwatch.adapters.driven.persistence_sqlite.errors import (
     OpeningInterruptedError,
@@ -40,7 +41,6 @@ from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     local_scope_at,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
-    ShutdownFlag,
     catalog_scope,
     database_connector,
     database_connector_preparing,
@@ -666,7 +666,9 @@ def test_a_shutdown_requested_during_a_migration_rolls_the_whole_block_back(
     message = f"the migrations of {path} rolled back at migration 3, the database left at version 1"
     with (
         pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
-        database_connector_with_shutdown(ShutdownFlag()).database(path, scripts=scripts),
+        database_connector_with_shutdown(AsyncioShutdownRequestStore()).database(
+            path, scripts=scripts
+        ),
     ):
         pass
     assert _version_and_tables(path) == (1, {"a"})
@@ -682,8 +684,8 @@ def test_a_shutdown_requested_before_the_migrations_stops_the_opening_at_its_ver
     )
     with _open(path, scripts=scripts[:1]):
         pass
-    shutdown = ShutdownFlag()
-    shutdown.request()
+    shutdown = AsyncioShutdownRequestStore()
+    shutdown.set_shutdown_requested()
     message = f"the opening of {path} stopped, the database at version 1"
     with (
         pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
@@ -706,7 +708,9 @@ def test_a_shutdown_requested_during_the_pre_migration_copy_stops_it_at_its_vers
     scripts = (Migration(version=1, script=_A_HOLDING_ROWS), _COPIED_AFTER)
     with _open(path, scripts=scripts[:1]):
         pass
-    connector = database_connector_with_shutdown(ShutdownFlag(), requested_by_the_copier=True)
+    connector = database_connector_with_shutdown(
+        AsyncioShutdownRequestStore(), requested_by_the_copier=True
+    )
     message = f"the pre-migration copy of {path} stopped, the database at version 1"
     with (
         pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
@@ -728,7 +732,9 @@ def test_a_shutdown_requested_during_the_comparison_with_an_earlier_copy_stops_i
     # Its digest alone meets the check: the database's own is too short to.
     with closing(sqlite3.connect(earlier, autocommit=True)) as candidate:
         candidate.executescript(_A_HOLDING_ROWS)
-    connector = database_connector_with_shutdown(ShutdownFlag(), requested_by_the_copier=True)
+    connector = database_connector_with_shutdown(
+        AsyncioShutdownRequestStore(), requested_by_the_copier=True
+    )
     message = f"the pre-migration copy of {path} stopped, the database at version 1"
     with (
         caplog.at_level("INFO"),
@@ -751,7 +757,9 @@ def test_a_shutdown_requested_during_the_reclaim_stops_it_its_free_pages_kept(
         connection.execute("PRAGMA journal_mode=WAL")
         connection.executescript(f"{_A_HOLDING_ROWS}\nDELETE FROM a WHERE x > 5000;")
     free_pages = _page_and_free_counts(path)[1]
-    connector = database_connector_with_shutdown(ShutdownFlag(), requested_by_the_connector=True)
+    connector = database_connector_with_shutdown(
+        AsyncioShutdownRequestStore(), requested_by_the_connector=True
+    )
     message = (
         f"the reclaim of {path} stopped, the database at version 0, its free pages not given back"
     )
@@ -771,10 +779,10 @@ def test_a_shutdown_requested_during_the_reclaim_stops_it_its_free_pages_kept(
 def test_a_shutdown_requested_once_opened_interrupts_no_statement(
     *, tmp_path: Path, scripts: tuple[Migration, ...]
 ) -> None:
-    shutdown = ShutdownFlag()
+    shutdown = AsyncioShutdownRequestStore()
     connector = database_connector_with_shutdown(shutdown)
     with connector.database(tmp_path / "opened.db", scripts=scripts) as connection:
-        shutdown.request()
+        shutdown.set_shutdown_requested()
         assert rows(connection, sql=f"{_TWENTY_THOUSAND} SELECT count(*) AS n FROM r") == [
             {"n": 20000}
         ]
@@ -1091,7 +1099,9 @@ def test_a_shutdown_requested_as_the_block_commits_stops_the_opening_before_the_
     message = f"the opening of {path} stopped, the database at version 4"
     with (
         pytest.raises(OpeningInterruptedError, match=f"^{re.escape(message)}$"),
-        database_connector_with_shutdown(ShutdownFlag()).database(path, scripts=scripts),
+        database_connector_with_shutdown(AsyncioShutdownRequestStore()).database(
+            path, scripts=scripts
+        ),
     ):
         pass
     assert _version_and_tables(path)[0] == 4

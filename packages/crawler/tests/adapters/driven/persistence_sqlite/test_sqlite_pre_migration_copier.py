@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.persistence_sqlite.errors import (
     MigrationError,
     OpeningInterruptedError,
@@ -526,7 +527,7 @@ def _open(path: Path, *, scripts: tuple[Migration, ...], copier: SqlitePreMigrat
         ticker=FakeTicker(),
         free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
-        is_shutdown_requested=lambda: False,
+        shutdown_request_reader=AsyncioShutdownRequestStore(),
     )
     with connector.database(path, scripts=scripts):
         pass

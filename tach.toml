@@ -336,6 +336,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.observation_writer",
   "p2pwatch.application.ports.driven.search_start_reader",
   "p2pwatch.application.ports.driven.search_start_writer",
+  "p2pwatch.application.ports.driven.shutdown_request_reader",
   "p2pwatch.application.ports.driven.source_observation_reader",
   "p2pwatch.application.ports.driven.source_observation_writer",
   "p2pwatch.application.ports.driven.source_reader",

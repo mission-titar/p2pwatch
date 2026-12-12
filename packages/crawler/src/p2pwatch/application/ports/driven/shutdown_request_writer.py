@@ -4,7 +4,8 @@ from abc import ABC, abstractmethod
 
 
 class ShutdownRequestWriter(ABC):
-    """Requests the shutdown from any thread: each call returns at once, the request follows."""
+    """Requests the shutdown from any thread, a signal's handler included: its reader sees it from
+    the call on."""
 
     @abstractmethod
     def set_shutdown_requested(self) -> None:

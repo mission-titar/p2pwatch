@@ -1069,9 +1069,9 @@ le notifieur étant gelé lui aussi : « node online », puis `alerts reset`, su
 **Un signal est traité à sa réception.** `PosixProcess` (`adapters/driving/process/posix_process.py`)
 pose pour tout le run un seul gestionnaire simple de SIGINT et de SIGTERM, que CPython exécute à la
 prochaine instruction du thread principal, quoi que tienne la boucle ; une requête SQLite le retarde
-jusqu'à son prochain contrôle ou sa fin. Le premier signal écrit sa ligne et demande l'arrêt : le
-dernier recours est armé dans le gestionnaire même, la demande d'arrêt est posée au tour suivant de
-la boucle. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le
+jusqu'à son prochain contrôle ou sa fin. Le premier signal écrit sa ligne et demande l'arrêt dans le
+gestionnaire même : le dernier recours est armé, puis la demande d'arrêt posée, que l'ouverture des
+bases lit aussitôt ; son attente suit au tour suivant de la boucle. Le second écrit `Forced shutdown.` et programme la sortie 1 sur la boucle. Le
 gestionnaire ne lève rien, sa ligne perdue quand stderr n'a plus de lecteur : `sqlite3` avale une
 exception levée dans un gestionnaire de progression, et une levée à n'importe quelle instruction
 couperait une fonction synchrone en pleine écriture.

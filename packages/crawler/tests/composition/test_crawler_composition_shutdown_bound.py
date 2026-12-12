@@ -65,7 +65,7 @@ def _child_exit_timer() -> FaulthandlerExitTimer:
 
 
 def _child_shutdown_request() -> AsyncioShutdownRequestStore:
-    return AsyncioShutdownRequestStore(loop=asyncio.get_running_loop())
+    return AsyncioShutdownRequestStore()
 
 
 def _child_request_shutdown_service(

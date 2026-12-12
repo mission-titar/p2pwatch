@@ -65,13 +65,11 @@ def _config(tmp_path: Path) -> LoadedConfig:
 def _composer(
     tmp_path: Path,
     *,
-    loop: asyncio.AbstractEventLoop,
     amule_api_address: tuple[str, int] = ("127.0.0.1", 9),
     webui_address: tuple[str, int] = ("127.0.0.1", 0),
 ) -> ProcessComposer:
     return ProcessComposer(
         _config(tmp_path),
-        loop=loop,
         webui_address=webui_address,
         amule_api_address=amule_api_address,
         amule_api_timeout_seconds=_WAIT_SECONDS,
@@ -99,7 +97,7 @@ def _request_the_shutdown(composer: ProcessComposer) -> None:
 async def test_the_last_resort_is_set_its_margin_past_the_shutdown_deadline(
     tmp_path: Path,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     delay = composer.last_resort_delay
 
@@ -110,7 +108,7 @@ async def test_the_last_resort_is_set_its_margin_past_the_shutdown_deadline(
 async def test_a_shutdown_requested_on_another_thread_is_read_on_the_run_s_loop(
     tmp_path: Path,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     await asyncio.to_thread(_request_the_shutdown, composer)
     with suppress(TimeoutError):
@@ -125,7 +123,7 @@ async def test_a_shutdown_requested_on_another_thread_is_read_on_the_run_s_loop(
 async def test_a_sigterm_to_the_entered_process_interrupts_an_opening_of_the_connector(
     tmp_path: Path,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
     default_sigterm = signal.getsignal(signal.SIGTERM)
 
     async with composer.posix_process:
@@ -142,7 +140,7 @@ async def test_a_sigterm_to_the_entered_process_interrupts_an_opening_of_the_con
 async def test_the_connector_copies_an_older_catalog_before_its_migrations(tmp_path: Path) -> None:
     with catalog_scope_at(tmp_path / "catalog.db", version=5):
         pass
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     with composer.connector.catalog(tmp_path / "catalog.db"):
         pass
@@ -152,7 +150,7 @@ async def test_the_connector_copies_an_older_catalog_before_its_migrations(tmp_p
 
 @pytest.mark.asyncio
 async def test_the_engine_never_matches_a_filename_past_4096_characters(tmp_path: Path) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
     padding = "x" * (4096 - len("keroro N°062B.avi"))
 
     at_most, past = [
@@ -167,7 +165,7 @@ async def test_the_engine_never_matches_a_filename_past_4096_characters(tmp_path
 async def test_each_notifier_is_a_new_one_sending_to_each_destination_the_config_lists(
     tmp_path: Path,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     first, second = composer.notifier(), composer.notifier()
 
@@ -186,9 +184,7 @@ async def test_the_client_logs_in_to_amuled_at_its_address_with_the_config_s_pas
     api = FakeAmuleApi()
 
     with FakeAmuleApiServer(api) as server:
-        composer = _composer(
-            tmp_path, loop=asyncio.get_running_loop(), amule_api_address=(server.host, server.port)
-        )
+        composer = _composer(tmp_path, amule_api_address=(server.host, server.port))
         async with composer.amule_client(local_connection) as client:
             request_bound = client.request_bound
 
@@ -199,7 +195,7 @@ async def test_the_client_logs_in_to_amuled_at_its_address_with_the_config_s_pas
 async def test_the_node_s_id_is_written_at_its_first_start_and_read_at_the_next(
     *, tmp_path: Path, local_connection: sqlite3.Connection
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     first, next_start = (composer.resolve_node_id(local_connection) for _ in range(2))
 
@@ -216,7 +212,7 @@ async def test_each_webui_thread_is_a_new_one_serving_the_webui_at_its_address(
     with socket.socket() as probe:  # once closed, nothing listens on its port
         probe.bind(("127.0.0.1", 0))
         host, port = probe.getsockname()
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop(), webui_address=(host, port))
+    composer = _composer(tmp_path, webui_address=(host, port))
     webui_thread = composer.webui_thread()
 
     async with webui_thread, httpx.AsyncClient() as http:
@@ -249,7 +245,7 @@ async def test_the_reading_app_reads_both_databases_on_connections_the_entering_
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
     SqliteNodeIdStore(local_connection).record_node_id(
         NodeId("reading-node"), created_at=datetime(2026, 6, 12, tzinfo=UTC)
     )
@@ -269,7 +265,7 @@ async def test_both_read_connections_close_at_the_reading_app_s_exit(
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     with composer.open_app() as app:
         pass
@@ -286,7 +282,7 @@ async def test_both_read_connections_close_at_the_reading_app_s_exit_on_an_error
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     with pytest.raises(RuntimeError), composer.open_app() as app:
         raise RuntimeError("a page failed")
@@ -300,7 +296,7 @@ async def test_both_read_connections_close_at_the_reading_app_s_exit_on_an_error
 async def test_a_database_the_thread_cannot_open_fails_the_reading_app_s_entry(
     *, tmp_path: Path, catalog_connection: sqlite3.Connection
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     # local.db is missing.
     with pytest.raises(StoreError, match="unable to open database file"), composer.open_app():
@@ -314,7 +310,7 @@ async def test_the_crawl_s_composer_builds_the_jobs_over_the_client_and_the_conf
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
-    composer = _composer(tmp_path, loop=asyncio.get_running_loop())
+    composer = _composer(tmp_path)
 
     async with composer.webui_thread() as webui_thread:
         crawl = composer.crawl(

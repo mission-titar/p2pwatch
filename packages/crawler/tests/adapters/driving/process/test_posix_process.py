@@ -1,5 +1,5 @@
-"""A first signal requests the shutdown, a second exits; while the start holds the event loop, a
-flag says it at once; on exit, the signals are given back."""
+"""A first signal requests the shutdown, a second exits; while the start holds the event loop, the
+request is made at once; on exit, the signals are given back."""
 
 import asyncio
 import os
@@ -49,14 +49,14 @@ async def test_a_first_signal_requests_the_shutdown_and_says_how_to_force(
 async def test_a_signal_is_handled_at_once_while_the_main_thread_holds_the_loop() -> None:
     request_shutdown_use_case = FakeRequestShutdownUseCase()
 
-    async with PosixProcess(request_shutdown_use_case) as process:
+    async with PosixProcess(request_shutdown_use_case):
         await _let_the_loop_run()  # past the loop's first turn
-        assert not process.is_signalled()
+        assert request_shutdown_use_case.calls == []
         signal.raise_signal(signal.SIGTERM)
         # Read before any await, the main thread still holding the loop.
-        requested_at_once = (process.is_signalled(), list(request_shutdown_use_case.calls))
+        requested_at_once = list(request_shutdown_use_case.calls)
 
-    assert requested_at_once == (True, ["request_shutdown"])
+    assert requested_at_once == ["request_shutdown"]
 
 
 @contextmanager
