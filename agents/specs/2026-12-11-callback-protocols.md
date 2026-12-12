@@ -325,8 +325,11 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
 - `application/ports/driven/ticker.py`: `Operation` and `Tick` go; `Ticker.run(operation, *, tick, period)` becomes
   `Ticker.ticking(progress, *, period) -> AbstractContextManager[None]`, "calls `progress.report` a period or more
   after the previous call, with the time since the block began, while the block runs; never once it has exited".
-- Same module: `Progress(ABC)`, `report(self, *, elapsed: timedelta) -> None`, the ticker's interface to its caller's
-  progress line; the gate reads every class of `application/ports/` as a port, so its doubles sit in the fakes.
+- `Progress(ABC)`, `report(self, *, elapsed: timedelta) -> None`, the ticker's interface to its caller's progress
+  line, in its own module, `application/ports/driven/progress.py` (Corrected: not beside `Ticker`, since
+  `tests/test_port_files.py` holds one abstract class per file of `application/ports/`, named after it; a `tach.toml`
+  entry, which the ticker's port, `threading_ticker` and `persistence_sqlite` depend on); the gate reads every class of
+  `application/ports/` as a port, so its doubles sit in the fakes.
 - `ThreadingTicker.ticking`: a `contextmanager` starting its thread at the entry, ending and joining it in its
   `finally`.
 - The SQLite adapter's `_MigrationsProgress`, `_ReclaimProgress`, `_CopyProgress` and `_ComparisonProgress` subclass
@@ -335,7 +338,9 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
 - **Tests**: `ticker_contract.py` writes its operations in the block; its `_Ticks` and `test_threading_ticker.py`'s
   `_TickRecordingItsThread` become one spy, `FakeProgress` (`tests/fakes/adapters/driven/fake_progress.py`), keeping
   each report's elapsed time and thread; no contract, a spy. `test_run_returns_what_its_operation_returns` goes, a
-  block returning nothing. `test_threading_ticker.py`,
+  block returning nothing (Corrected: and the contract's three other tests naming `run` take the block's wording:
+  `test_run_raises_what_its_operation_raises`, `test_no_tick_comes_once_run_has_returned`,
+  `test_run_returns_without_waiting_for_its_period`). `test_threading_ticker.py`,
   `FakeTicker` and `FakeShutdownRequestingTicker` follow (the latter's `ShutdownRequest` hook stays, D6).
 - **Why**: the operation is our code, which a block runs in place; the progress line varies by caller, four
   implementations, so an abstract class. Precedent: `LoopWatchdog.exit_if_the_loop_freezes`.
