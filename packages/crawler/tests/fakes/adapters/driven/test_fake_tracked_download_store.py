@@ -4,7 +4,7 @@ from tests.contracts.application.ports.driven.tracked_download_store_contract im
     TrackedDownloadStoreContract,
 )
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
-from tests.support.refused_writes import RefuseWrites
+from tests.support.refused_writes import WriteRefusal
 
 
 class TestFakeTrackedDownloadStore(TrackedDownloadStoreContract):
@@ -21,5 +21,5 @@ class TestFakeTrackedDownloadStore(TrackedDownloadStoreContract):
         return tracked_download_store
 
     @pytest.fixture
-    def refuse_writes(self) -> RefuseWrites:
+    def write_refusal(self) -> WriteRefusal:
         pytest.skip("a fake's memory refuses no write")

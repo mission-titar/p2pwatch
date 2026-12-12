@@ -4,7 +4,7 @@ import sqlite3
 from dataclasses import dataclass
 from enum import StrEnum
 
-from tests.support.refused_writes import RefuseWrites
+from tests.support.refused_writes import WriteRefusal
 
 
 class StorageRefusal(StrEnum):
@@ -19,15 +19,12 @@ _PRAGMA_BY_REFUSAL = {
 }
 
 
-def refusing(connection: sqlite3.Connection, *, refusal: StorageRefusal) -> RefuseWrites:
-    """What makes ``connection``'s database refuse every write as ``refusal`` says."""
-    return _RefusingWrites(connection=connection, refusal=refusal)
-
-
 @dataclass(frozen=True, kw_only=True)
-class _RefusingWrites:
+class SqliteWriteRefusal(WriteRefusal):
+    """What makes ``connection``'s database refuse every write as ``refusal`` says."""
+
     connection: sqlite3.Connection
     refusal: StorageRefusal
 
-    def __call__(self) -> None:
+    def refuse_writes(self) -> None:
         self.connection.execute(_PRAGMA_BY_REFUSAL[self.refusal])

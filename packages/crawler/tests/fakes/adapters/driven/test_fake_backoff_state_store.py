@@ -4,7 +4,7 @@ from tests.contracts.application.ports.driven.backoff_state_store_contract impor
     BackoffStateStoreContract,
 )
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
-from tests.support.refused_writes import RefuseWrites
+from tests.support.refused_writes import WriteRefusal
 
 
 class TestFakeBackoffStateStore(BackoffStateStoreContract):
@@ -21,5 +21,5 @@ class TestFakeBackoffStateStore(BackoffStateStoreContract):
         return backoff_state_store
 
     @pytest.fixture
-    def refuse_writes(self) -> RefuseWrites:
+    def write_refusal(self) -> WriteRefusal:
         pytest.skip("a fake's memory refuses no write")

@@ -22,12 +22,11 @@ from tests.contracts.application.ports.driven.decision_store_contract import (
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
+    SqliteWriteRefusal,
     StorageRefusal,
-    refusing,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import insert_decision, insert_file
-from tests.support.refused_writes import RefuseWrites
 
 _HASH = "31d6cfe0d16ae931b73c59d7e0c089c0"
 _KEY = FileKey(network=Network.ED2K, native_id=_HASH)
@@ -84,10 +83,10 @@ class TestSqliteDecisionStore(DecisionStoreContract):
         return decision_store
 
     @pytest.fixture(params=list(StorageRefusal), ids=str)
-    def refuse_writes(
+    def write_refusal(
         self, *, request: pytest.FixtureRequest, connection: sqlite3.Connection
-    ) -> RefuseWrites:
-        return refusing(connection, refusal=request.param)
+    ) -> SqliteWriteRefusal:
+        return SqliteWriteRefusal(connection=connection, refusal=request.param)
 
 
 def test_record_decision_round_trip(

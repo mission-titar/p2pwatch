@@ -16,7 +16,7 @@ from tests.support.domain.download.status import draw_download_status
 from tests.support.domain.file_target_decision import draw_target_id
 from tests.support.domain.observation import draw_file
 from tests.support.draws import draw_instant, draw_instants
-from tests.support.refused_writes import RefuseWrites, draw_long_text
+from tests.support.refused_writes import WriteRefusal, draw_long_text
 
 
 def _queue_drawn_file(
@@ -45,8 +45,8 @@ class TrackedDownloadStoreContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def refuse_writes(self) -> RefuseWrites:
-        """Makes the writer's store refuse every write."""
+    def write_refusal(self) -> WriteRefusal:
+        """What makes the writer's store refuse every write."""
 
     def test_a_download_its_store_refuses_raises_store_error_and_is_not_tracked(
         self,
@@ -54,9 +54,9 @@ class TrackedDownloadStoreContract(ABC):
         randomness: Random,
         writer: TrackedDownloadWriter,
         reader: TrackedDownloadReader,
-        refuse_writes: RefuseWrites,
+        write_refusal: WriteRefusal,
     ) -> None:
-        refuse_writes()
+        write_refusal.refuse_writes()
         with pytest.raises(StoreError):
             writer.record_queued(
                 draw_file(randomness),

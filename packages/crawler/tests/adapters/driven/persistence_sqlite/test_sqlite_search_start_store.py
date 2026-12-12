@@ -16,11 +16,10 @@ from tests.contracts.application.ports.driven.search_start_store_contract import
 )
 from tests.support.adapters.driven.persistence_sqlite.named_row import rows
 from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
+    SqliteWriteRefusal,
     StorageRefusal,
-    refusing,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import local_scope
-from tests.support.refused_writes import RefuseWrites
 
 _START = LatestSearchStart(
     channel=Channel("kad"),
@@ -50,10 +49,10 @@ class TestSqliteSearchStartStore(SearchStartStoreContract):
         return search_start_store
 
     @pytest.fixture(params=list(StorageRefusal), ids=str)
-    def refuse_writes(
+    def write_refusal(
         self, *, request: pytest.FixtureRequest, connection: sqlite3.Connection
-    ) -> RefuseWrites:
-        return refusing(connection, refusal=request.param)
+    ) -> SqliteWriteRefusal:
+        return SqliteWriteRefusal(connection=connection, refusal=request.param)
 
 
 def test_the_starts_written_are_read_by_a_store_built_later_on_the_same_database(

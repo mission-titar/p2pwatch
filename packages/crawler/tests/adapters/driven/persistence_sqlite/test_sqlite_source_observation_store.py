@@ -24,8 +24,8 @@ from tests.contracts.application.ports.driven.source_observation_store_contract 
     SourceObservationStoreContract,
 )
 from tests.support.adapters.driven.persistence_sqlite.refused_writes import (
+    SqliteWriteRefusal,
     StorageRefusal,
-    refusing,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import catalog_scope
 from tests.support.catalog_rows import (
@@ -35,7 +35,6 @@ from tests.support.catalog_rows import (
     insert_source_observation,
     insert_source_variant,
 )
-from tests.support.refused_writes import RefuseWrites
 
 _FILE, _OTHER_FILE = "a" * 32, "b" * 32
 _USER, _OTHER_USER = "1f2e" * 8, "c" * 32
@@ -105,10 +104,10 @@ class TestSqliteSourceObservationStore(SourceObservationStoreContract):
         return source_observation_store
 
     @pytest.fixture(params=list(StorageRefusal), ids=str)
-    def refuse_writes(
+    def write_refusal(
         self, *, request: pytest.FixtureRequest, connection: sqlite3.Connection
-    ) -> RefuseWrites:
-        return refusing(connection, refusal=request.param)
+    ) -> SqliteWriteRefusal:
+        return SqliteWriteRefusal(connection=connection, refusal=request.param)
 
 
 def _passing() -> SourceReading:

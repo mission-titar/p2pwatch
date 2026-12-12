@@ -12,7 +12,7 @@ from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from p2pwatch.domain.store_error import StoreError
 from tests.support.domain.search.backoff import draw_backoff_key, draw_backoff_state
-from tests.support.refused_writes import RefuseWrites, draw_long_text
+from tests.support.refused_writes import WriteRefusal, draw_long_text
 
 
 def _draw_client_backoff(
@@ -39,8 +39,8 @@ class BackoffStateStoreContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def refuse_writes(self) -> RefuseWrites:
-        """Makes the writer's store refuse every write."""
+    def write_refusal(self) -> WriteRefusal:
+        """What makes the writer's store refuse every write."""
 
     def test_a_save_its_store_refuses_raises_store_error_and_keeps_none(
         self,
@@ -48,12 +48,12 @@ class BackoffStateStoreContract(ABC):
         randomness: Random,
         writer: BackoffStateWriter,
         reader: BackoffStateReader,
-        refuse_writes: RefuseWrites,
+        write_refusal: WriteRefusal,
     ) -> None:
         key = draw_backoff_key(
             randomness, has_channel=False, client_name=ClientName(draw_long_text(randomness))
         )
-        refuse_writes()
+        write_refusal.refuse_writes()
         with pytest.raises(StoreError):
             writer.set_backoff_states({key: draw_backoff_state(randomness)})
         assert reader.read_backoff_states() == {}

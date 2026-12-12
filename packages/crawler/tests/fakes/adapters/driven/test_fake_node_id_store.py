@@ -2,7 +2,7 @@ import pytest
 
 from tests.contracts.application.ports.driven.node_id_store_contract import NodeIdStoreContract
 from tests.fakes.adapters.driven.fake_node_id_store import FakeNodeIdStore
-from tests.support.refused_writes import RefuseWrites
+from tests.support.refused_writes import WriteRefusal
 
 
 class TestFakeNodeIdStore(NodeIdStoreContract):
@@ -19,5 +19,5 @@ class TestFakeNodeIdStore(NodeIdStoreContract):
         return node_id_store
 
     @pytest.fixture
-    def refuse_writes(self) -> RefuseWrites:
+    def write_refusal(self) -> WriteRefusal:
         pytest.skip("a fake's memory refuses no write")

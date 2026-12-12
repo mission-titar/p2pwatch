@@ -11,7 +11,7 @@ from p2pwatch.application.ports.driven.observation_writer import ObservationWrit
 from p2pwatch.domain.store_error import StoreError
 from tests.support.domain.observation import draw_file, draw_file_observation
 from tests.support.draws import draw_instants, draw_quantities, draw_quantity, draw_text
-from tests.support.refused_writes import RefuseWrites, draw_long_text
+from tests.support.refused_writes import WriteRefusal, draw_long_text
 
 
 class ObservationStoreContract(ABC):
@@ -27,8 +27,8 @@ class ObservationStoreContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def refuse_writes(self) -> RefuseWrites:
-        """Makes the writer's catalog refuse every write."""
+    def write_refusal(self) -> WriteRefusal:
+        """What makes the writer's catalog refuse every write."""
 
     def test_an_observation_its_catalog_refuses_raises_store_error_and_is_not_written(
         self,
@@ -36,10 +36,10 @@ class ObservationStoreContract(ABC):
         randomness: Random,
         writer: ObservationWriter,
         reader: ObservationReader,
-        refuse_writes: RefuseWrites,
+        write_refusal: WriteRefusal,
     ) -> None:
         file = draw_file(randomness)
-        refuse_writes()
+        write_refusal.refuse_writes()
         with pytest.raises(StoreError):
             writer.record_observation(
                 draw_file_observation(

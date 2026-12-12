@@ -20,7 +20,7 @@ from tests.support.domain.source import (
     draw_source_reading,
 )
 from tests.support.draws import draw_instants
-from tests.support.refused_writes import RefuseWrites, draw_long_text
+from tests.support.refused_writes import WriteRefusal, draw_long_text
 
 
 def _latest_source_observation(source_observation: SourceObservation) -> LatestSourceObservation:
@@ -58,8 +58,8 @@ class SourceObservationStoreContract(ABC):
 
     @pytest.fixture
     @abstractmethod
-    def refuse_writes(self) -> RefuseWrites:
-        """Makes the writer's catalog refuse every write."""
+    def write_refusal(self) -> WriteRefusal:
+        """What makes the writer's catalog refuse every write."""
 
     def test_observations_their_catalog_refuses_raise_store_error_and_are_none_written(
         self,
@@ -68,7 +68,7 @@ class SourceObservationStoreContract(ABC):
         observation_writer: ObservationWriter,
         writer: SourceObservationWriter,
         reader: SourceObservationReader,
-        refuse_writes: RefuseWrites,
+        write_refusal: WriteRefusal,
     ) -> None:
         file = record_drawn_observation(randomness, observation_writer=observation_writer)
         source = draw_source_key(randomness)
@@ -81,7 +81,7 @@ class SourceObservationStoreContract(ABC):
             observed_at=observed_at,
             source_name=draw_long_text(randomness),
         )
-        refuse_writes()
+        write_refusal.refuse_writes()
         with pytest.raises(StoreError):
             writer.record_source_observations([source_observation])
         assert (
