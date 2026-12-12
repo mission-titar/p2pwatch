@@ -8,7 +8,7 @@ import subprocess
 import sys
 from importlib.metadata import version
 from pathlib import Path
-from typing import Protocol
+from typing import Literal
 
 import pytest
 import yaml
@@ -66,41 +66,45 @@ def _crawl_in_a_child(directory: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-class _Spoiler(Protocol):
-    def __call__(self, path: Path, /) -> None: ...
-
-
-def _newer_than_the_code(path: Path) -> None:
-    stamp_user_version(path, version=999)
+type _Spoiler = Literal[
+    "newer than the code", "random bytes", "random bytes beside a current catalog"
+]
 
 
 def _random_bytes(path: Path) -> None:
     path.write_bytes(random.Random(0).randbytes(4096))
 
 
-def _random_bytes_beside_a_current_catalog(path: Path) -> None:
-    make_catalog(path.parent / "catalog.db", content={})  # a new one would log its migrations
-    _random_bytes(path)
+def _spoil(path: Path, *, spoiler: _Spoiler) -> None:
+    """Spoils the database at ``path`` as ``spoiler`` names."""
+    match spoiler:
+        case "newer than the code":
+            stamp_user_version(path, version=999)
+        case "random bytes":
+            _random_bytes(path)
+        case "random bytes beside a current catalog":
+            make_catalog(path.parent / "catalog.db", content={})  # a new one logs its migrations
+            _random_bytes(path)
 
 
 @pytest.mark.parametrize(
-    ("filename", "spoil", "reason"),
+    ("filename", "spoiler", "reason"),
     [
         (
             "catalog.db",
-            _newer_than_the_code,
+            "newer than the code",
             f"db at version 999, code at version {database_connector().catalog_version()}: "
             "db newer than the code",
         ),
-        ("catalog.db", _random_bytes, "file is not a database"),
-        ("local.db", _random_bytes_beside_a_current_catalog, "file is not a database"),
+        ("catalog.db", "random bytes", "file is not a database"),
+        ("local.db", "random bytes beside a current catalog", "file is not a database"),
     ],
     ids=["catalog-newer-than-the-code", "catalog-of-random-bytes", "local-of-random-bytes"],
 )
 def test_a_database_the_start_cannot_open_refuses_it_in_one_line_naming_the_file(
-    *, tmp_path: Path, filename: str, spoil: _Spoiler, reason: str
+    *, tmp_path: Path, filename: str, spoiler: _Spoiler, reason: str
 ) -> None:
-    spoil(tmp_path / filename)
+    _spoil(tmp_path / filename, spoiler=spoiler)
 
     child = _crawl_in_a_child(tmp_path)
 

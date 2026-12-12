@@ -1,10 +1,10 @@
 """Every health alert's event and the reading it opens and ends at, from the status readings and
 the free-space readings."""
 
-from collections.abc import Awaitable, Sequence
+from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Protocol
 
 import pytest
 
@@ -64,9 +64,12 @@ _OFF = (False, None)  # off its network, so aMule cannot tell whether it is conn
 _ALL_UP = _status(ed2k=_UP, kad=_UP)
 
 
-# One reading the node takes, such as a status reading.
-class _Reading(Protocol):
-    def __call__(self) -> Awaitable[None]: ...
+class _Reading(ABC):
+    """One reading the node takes, such as a status reading."""
+
+    @abstractmethod
+    async def take(self) -> None:
+        """Runs the step that takes it."""
 
 
 async def _alerts(
@@ -75,11 +78,21 @@ async def _alerts(
     """Takes each reading in turn and keeps each alert event dispatched at it, with its number,
     the first one 1."""
     alerts: list[tuple[int, Event]] = []
-    for number, take_reading in enumerate(readings, start=1):
+    for number, reading in enumerate(readings, start=1):
         dispatched = len(alert_dispatch.events)
-        await take_reading()
+        await reading.take()
         alerts += [(number, event) for event in alert_dispatch.events[dispatched:]]
     return alerts
+
+
+@dataclass(frozen=True, kw_only=True)
+class _StatusWatcherReading(_Reading):
+    """Runs ``watcher`` once, which reads its client's next status."""
+
+    watcher: StatusWatcher
+
+    async def take(self) -> None:
+        await self.watcher.run_once()
 
 
 async def _status_alerts(*readings: _StatusReading) -> list[tuple[int, Event]]:
@@ -101,18 +114,20 @@ async def _status_alerts(*readings: _StatusReading) -> list[tuple[int, Event]]:
         },
         status_interval=_A_MINUTE,
     )
-    return await _alerts([watcher.run_once] * len(readings), alert_dispatch=alert_dispatch)
+    return await _alerts(
+        [_StatusWatcherReading(watcher=watcher)] * len(readings), alert_dispatch=alert_dispatch
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
-class _FreeSpaceReading:
+class _FreeSpaceReading(_Reading):
     """Has ``meter`` measure ``free`` bytes, then runs ``cycle`` once."""
 
     free: int
     meter: FakeFreeSpaceMeter
     cycle: DownloadCycle
 
-    async def __call__(self) -> None:
+    async def take(self) -> None:
         self.meter.free = self.free
         await self.cycle.run_once()
 

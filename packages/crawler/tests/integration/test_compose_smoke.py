@@ -51,11 +51,12 @@ import tempfile
 import time
 import tomllib
 import uuid
+from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 import pytest
 import yaml
@@ -203,32 +204,34 @@ def _exec(service: str, *command: str, files: tuple[Path, ...]) -> str:
     return compose_run.stdout.strip()
 
 
+class ReadinessProbe(ABC):
+    @abstractmethod
+    def read(self) -> str:
+        """What `_wait_for` compares with its target: a state, a command's output, a failure's."""
+
+
 @dataclass(frozen=True, kw_only=True)
-class _PsFieldProbe:
+class _PsFieldProbe(ReadinessProbe):
     """A readiness probe reading one field of the service's `ps` entry."""
 
     service: str
     field: str
     files: tuple[Path, ...]
 
-    def __call__(self) -> str:
+    def read(self) -> str:
         return _ps_field(self.service, field=self.field, files=self.files)
 
 
 @dataclass(frozen=True, kw_only=True)
-class _ExecProbe:
+class _ExecProbe(ReadinessProbe):
     """A readiness probe running a command in `service`."""
 
     service: str
     command: tuple[str, ...]
     files: tuple[Path, ...]
 
-    def __call__(self) -> str:
+    def read(self) -> str:
         return _exec(self.service, *self.command, files=self.files)
-
-
-class ReadinessProbe(Protocol):
-    def __call__(self) -> str: ...
 
 
 def _wait_for(
@@ -248,7 +251,7 @@ def _wait_for(
     """
     last = "<never ran>"
     for _ in range(attempts):
-        last = probe()
+        last = probe.read()
         if last == target:
             return
         time.sleep(delay)  # noqa: TID251
@@ -354,12 +357,8 @@ def _up_until_ed2k_is_healthy(
     compose_run = _run("up", "-d", *_BUILD_FLAGS, files=files, timeout=1800, env=env)
     assert compose_run.returncode == 0, compose_run.stderr
     # `healthy` means amuleapi answers and reports its link to amuled.
-    _wait_for(
-        "health",
-        probe=lambda: _ps_field(_AMULE, field="Health", files=files),
-        target="healthy",
-        files=files,
-    )
+    health = _PsFieldProbe(service=_AMULE, field="Health", files=files)
+    _wait_for("health", probe=health, target="healthy", files=files)
 
 
 def test_the_two_containers_work_together(project_files: tuple[Path, ...]) -> None:
@@ -372,32 +371,36 @@ def test_the_two_containers_work_together(project_files: tuple[Path, ...]) -> No
     # Polled from the other container, so no host port is needed.
     _wait_for(
         "webui /metrics from ed2k",
-        probe=lambda: _exec(_AMULE, "python3", "-c", _WEBUI_METRICS_FROM_ED2K, files=project_files),
+        probe=_ExecProbe(
+            service=_AMULE, command=("python3", "-c", _WEBUI_METRICS_FROM_ED2K), files=project_files
+        ),
         target="200",
         files=project_files,
     )
-    _wait_for(
-        f"{_CORE} health",
-        probe=lambda: _ps_field(_CORE, field="Health", files=project_files),
-        target="healthy",
-        files=project_files,
-    )
+    health = _PsFieldProbe(service=_CORE, field="Health", files=project_files)
+    _wait_for(f"{_CORE} health", probe=health, target="healthy", files=project_files)
     _wait_for(
         "node metrics on 8080",
-        probe=lambda: _exec(_CORE, "python", "-c", _METRICS_ON_8080, files=project_files),
+        probe=_ExecProbe(
+            service=_CORE, command=("python", "-c", _METRICS_ON_8080), files=project_files
+        ),
         target="200",
         files=project_files,
     )
     assert _exec(_CORE, "python", "-c", _NO_METRICS_SERVER_ON_9090, files=project_files) == "True"
     _wait_for(
         "amuleapi /health",
-        probe=lambda: _exec(_CORE, "python", "-c", _AMULEAPI_HEALTH, files=project_files),
+        probe=_ExecProbe(
+            service=_CORE, command=("python", "-c", _AMULEAPI_HEALTH), files=project_files
+        ),
         target="200",
         files=project_files,
     )
     _wait_for(
         "dashboard reading of amuled",
-        probe=lambda: _exec(_CORE, "python", "-c", _DASHBOARD_READS_AMULED, files=project_files),
+        probe=_ExecProbe(
+            service=_CORE, command=("python", "-c", _DASHBOARD_READS_AMULED), files=project_files
+        ),
         target="True",
         files=project_files,
         attempts=60,
@@ -456,6 +459,17 @@ def _forwarded_port_requests(files: tuple[Path, ...]) -> int:
     return int(count) if count.isdigit() else 0
 
 
+@dataclass(frozen=True, kw_only=True)
+class _ForwardedPortRequestsProbe(ReadinessProbe):
+    """A readiness probe reading whether the stand-in served `/v1/portforward` `at_least` times."""
+
+    at_least: int
+    files: tuple[Path, ...]
+
+    def read(self) -> str:
+        return str(_forwarded_port_requests(self.files) >= self.at_least)
+
+
 def _listen_ports(files: tuple[Path, ...]) -> str:
     """amule.conf's `Port` and `UDPPort`, read in `ed2k`."""
     return _exec(_AMULE, "python3", "-c", _AMULE_CONF_LISTEN_PORTS, files=files)
@@ -508,7 +522,7 @@ def test_port_sync_sets_the_forwarded_port_live_only_when_it_moved(
     # One round runs at a time: a second request means the first round has finished.
     _wait_for(
         "two rounds of port-sync",
-        probe=lambda: str(_forwarded_port_requests(project_files) >= 2),
+        probe=_ForwardedPortRequestsProbe(at_least=2, files=project_files),
         target="True",
         files=project_files,
     )
@@ -556,16 +570,24 @@ def _pids(argv_prefix: tuple[str, ...], *, files: tuple[Path, ...]) -> str:
     return _exec(_AMULE, "python3", "-c", _PIDS_BY_ARGV_PREFIX, *argv_prefix, files=files)
 
 
+@dataclass(frozen=True, kw_only=True)
+class _OneProcessProbe(ReadinessProbe):
+    """A readiness probe reading whether one process of `ed2k` has an argv starting with
+    `argv_prefix`."""
+
+    argv_prefix: tuple[str, ...]
+    files: tuple[Path, ...]
+
+    def read(self) -> str:
+        return str(_pids(self.argv_prefix, files=self.files).isdigit())
+
+
 def _signal_the_one_process(
     signal: str, *, argv_prefix: tuple[str, ...], files: tuple[Path, ...]
 ) -> None:
     """Send `signal` to the one process of `ed2k` whose argv starts with `argv_prefix`."""
-    _wait_for(
-        f"one process {argv_prefix}",
-        probe=lambda: str(_pids(argv_prefix, files=files).isdigit()),
-        target="True",
-        files=files,
-    )
+    one_process = _OneProcessProbe(argv_prefix=argv_prefix, files=files)
+    _wait_for(f"one process {argv_prefix}", probe=one_process, target="True", files=files)
     pid = _pids(argv_prefix, files=files)
     # The image has no kill binary: the shell's builtin.
     assert _exec(_AMULE, "sh", "-c", f"kill -{signal} {pid}", files=files) == ""
@@ -663,7 +685,9 @@ def _up_until_the_core_reads_amuled(files: tuple[Path, ...]) -> None:
     _up_until_ed2k_is_healthy(files)
     _wait_for(
         "dashboard reading of amuled",
-        probe=lambda: _exec(_CORE, "python", "-c", _DASHBOARD_READS_AMULED, files=files),
+        probe=_ExecProbe(
+            service=_CORE, command=("python", "-c", _DASHBOARD_READS_AMULED), files=files
+        ),
         target="True",
         files=files,
         attempts=60,
@@ -684,33 +708,29 @@ def _restart_from_the_webui(files: tuple[Path, ...]) -> None:
     _run("wait", _CORE, files=files, timeout=120)
 
 
-class CoreStop(Protocol):
-    """Stops the core, returning once it has exited."""
-
-    def __call__(self, files: tuple[Path, ...]) -> None: ...
-
-
-@dataclass(frozen=True, kw_only=True)
+@dataclass(kw_only=True)
 class _StoppedCore:
-    seconds: float
-    state_and_exit_code: tuple[str, str]
-    log: str
+    """Read at the end of `_timed`'s block: unset inside it, so a read there raises."""
+
+    seconds: float = field(init=False)
+    state_and_exit_code: tuple[str, str] = field(init=False)
+    log: str = field(init=False)
 
 
-def _timed(stop: CoreStop, *, files: tuple[Path, ...]) -> _StoppedCore:
-    """`stop` timed, then the core's state, its exit code and its log."""
+@contextmanager
+def _timed(files: tuple[Path, ...]) -> Iterator[_StoppedCore]:
+    """Its body, which stops the core and returns once it has exited, timed; then the core's
+    state, its exit code and its log."""
+    stop = _StoppedCore()
     start = time.monotonic()  # noqa: TID251
-    stop(files)
-    seconds = time.monotonic() - start  # noqa: TID251
-    return _StoppedCore(
-        seconds=seconds,
-        # A running container's exit code is 0 too.
-        state_and_exit_code=(
-            _ps_field(_CORE, field="State", files=files),
-            _ps_field(_CORE, field="ExitCode", files=files),
-        ),
-        log=_run("logs", "--no-color", _CORE, files=files, timeout=60).stdout,
+    yield stop
+    stop.seconds = time.monotonic() - start  # noqa: TID251
+    # A running container's exit code is 0 too.
+    stop.state_and_exit_code = (
+        _ps_field(_CORE, field="State", files=files),
+        _ps_field(_CORE, field="ExitCode", files=files),
     )
+    stop.log = _run("logs", "--no-color", _CORE, files=files, timeout=60).stdout
 
 
 def test_a_compose_stop_of_the_core_exits_0_before_its_deadline(
@@ -718,7 +738,8 @@ def test_a_compose_stop_of_the_core_exits_0_before_its_deadline(
 ) -> None:
     _up_until_the_core_reads_amuled(project_files)
 
-    stop = _timed(_compose_stop_of_the_core, files=project_files)
+    with _timed(project_files) as stop:
+        _compose_stop_of_the_core(project_files)
 
     assert stop.state_and_exit_code == ("exited", "0"), stop.log[-4000:]
     assert "Databases closed: exiting." in stop.log, stop.log[-4000:]
@@ -732,7 +753,8 @@ def test_a_compose_stop_with_ed2k_frozen_exits_0_once_the_deadline_cuts_the_logo
     assert _run("pause", _AMULE, files=project_files, timeout=60).returncode == 0
 
     try:
-        stop = _timed(_compose_stop_of_the_core, files=project_files)
+        with _timed(project_files) as stop:
+            _compose_stop_of_the_core(project_files)
     finally:
         _run("unpause", _AMULE, files=project_files, timeout=60)
 
@@ -746,7 +768,8 @@ def test_the_webui_s_restart_exits_the_core_0_before_its_deadline(
 ) -> None:
     _up_until_the_core_reads_amuled(project_files)
 
-    stop = _timed(_restart_from_the_webui, files=project_files)
+    with _timed(project_files) as stop:
+        _restart_from_the_webui(project_files)
 
     assert stop.state_and_exit_code == ("exited", "0"), stop.log[-4000:]
     assert "Databases closed: exiting." in stop.log, stop.log[-4000:]
@@ -1015,7 +1038,9 @@ def test_a_file_amuled_shares_is_recorded_completed(project_files: tuple[Path, .
     _up_until_ed2k_is_healthy(project_files)
     _wait_for(
         "webui /health",
-        probe=lambda: _exec(_CORE, "python", "-c", _WEBUI_HEALTH, files=project_files),
+        probe=_ExecProbe(
+            service=_CORE, command=("python", "-c", _WEBUI_HEALTH), files=project_files
+        ),
         target="200",
         files=project_files,
     )
@@ -1042,7 +1067,9 @@ def test_a_file_amuled_shares_is_recorded_completed(project_files: tuple[Path, .
     _exec_python(_SEED_ROW, native_id, files=project_files)
     _wait_for(
         f"download {native_id}",
-        probe=lambda: _exec(_CORE, "python", "-c", _READ_ROW, native_id, files=project_files),
+        probe=_ExecProbe(
+            service=_CORE, command=("python", "-c", _READ_ROW, native_id), files=project_files
+        ),
         target="completed True",
         files=project_files,
     )
@@ -1151,14 +1178,14 @@ def _received(first_line: str, *, after: int, files: tuple[Path, ...]) -> str:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _ReceivedProbe:
+class _ReceivedProbe(ReadinessProbe):
     """A readiness probe waiting for a message gotify received after the message `after`."""
 
     first_line: str
     after: int
     files: tuple[Path, ...]
 
-    def __call__(self) -> str:
+    def read(self) -> str:
         return _received(self.first_line, after=self.after, files=self.files)
 
 
@@ -1171,13 +1198,13 @@ def _health_lists(check: str, *, files: tuple[Path, ...]) -> str:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _HealthListsProbe:
+class _HealthListsProbe(ReadinessProbe):
     """A readiness probe reading whether the core's /health names `check` among its failing ones."""
 
     check: str
     files: tuple[Path, ...]
 
-    def __call__(self) -> str:
+    def read(self) -> str:
         return _health_lists(self.check, files=self.files)
 
 
@@ -1197,7 +1224,9 @@ def test_amuled_stopped_then_started_is_alerted_then_ended(
     _up_with_gotify(fault_files)
     _wait_for(
         "dashboard reading of amuled",
-        probe=lambda: _exec(_CORE, "python", "-c", _DASHBOARD_READS_AMULED, files=fault_files),
+        probe=_ExecProbe(
+            service=_CORE, command=("python", "-c", _DASHBOARD_READS_AMULED), files=fault_files
+        ),
         target="True",
         files=fault_files,
         attempts=60,
