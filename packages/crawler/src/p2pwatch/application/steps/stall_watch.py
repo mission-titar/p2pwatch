@@ -61,9 +61,9 @@ class StallWatch(Job):
                 self._activity_progress.time_without_progress(activity)
                 >= self._no_progress_alert_after
             ):
-                await self._node_health.open_alert(alert)
+                self._node_health.open_alert(alert)
             else:
-                await self._node_health.end_alert(alert)
+                self._node_health.end_alert(alert)
 
     def _stall_alert(self, activity: WatchedActivity) -> HealthAlert:
         return HealthAlert(

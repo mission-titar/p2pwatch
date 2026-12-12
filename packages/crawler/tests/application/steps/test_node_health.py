@@ -1,7 +1,5 @@
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.domain.download.disk_space import DISK_SPACE_LOW, download_disk_dependency
@@ -19,8 +17,6 @@ from p2pwatch.domain.status_reading import CLIENT_UNREACHABLE, client_dependency
 from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_time import FakeTime
-
-pytestmark = pytest.mark.asyncio
 
 _NODE_ID = NodeId("titar-node-1")
 
@@ -43,9 +39,9 @@ class _AmuleHealth:
             wall_clock=self.time.wall,
         )
 
-    async def check(self, *, detected: bool, times: int) -> None:
+    def check(self, *, detected: bool, times: int) -> None:
         for _ in range(times):
-            await self.node_health.record(on=self.amule, rule=CLIENT_UNREACHABLE, detected=detected)
+            self.node_health.record(on=self.amule, rule=CLIENT_UNREACHABLE, detected=detected)
 
 
 _AMULED = ClientName("amuled")
@@ -66,62 +62,49 @@ _TWO_CLIENTS = (ClientName("amuled"), ClientName("amuled 2"))
 _FLOOR = 10 * 2**30
 
 
-async def test_the_client_turning_failing_is_logged_as_one_warning() -> None:
+def test_the_client_turning_failing_is_logged_as_one_warning() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.check(detected=True, times=3)
+    amule_health.check(detected=True, times=3)
     assert amule_health.logger.lines == [
         LoggedLine(level="warning", message="client amuled, unreachable: healthy to failing")
     ]
 
 
-async def test_the_client_turning_healthy_again_is_logged_as_one_info_line() -> None:
+def test_the_client_turning_healthy_again_is_logged_as_one_info_line() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.check(detected=True, times=3)
-    await amule_health.check(detected=False, times=3)
+    amule_health.check(detected=True, times=3)
+    amule_health.check(detected=False, times=3)
     assert amule_health.logger.lines[1:] == [
         LoggedLine(level="info", message="client amuled, unreachable: failing to healthy")
     ]
 
 
-async def test_the_client_turning_failing_then_healthy_again_sends_its_alert_then_its_end() -> None:
+def test_the_client_turning_failing_then_healthy_again_sends_its_alert_then_its_end() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.check(detected=True, times=3)
-    await amule_health.check(detected=False, times=3)
+    amule_health.check(detected=True, times=3)
+    amule_health.check(detected=False, times=3)
     assert amule_health.dispatch.events == [_UNREACHABLE, _REACHABLE_AGAIN]
 
 
-async def test_the_client_healthy_from_its_first_checks_logs_and_sends_nothing() -> None:
+def test_the_client_healthy_from_its_first_checks_logs_and_sends_nothing() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.check(detected=False, times=3)
+    amule_health.check(detected=False, times=3)
     assert amule_health.logger.lines == []
     assert amule_health.dispatch.events == []
 
 
-async def test_a_check_that_changes_nothing_is_neither_logged_nor_alerted() -> None:
+def test_a_check_that_changes_nothing_is_neither_logged_nor_alerted() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.check(detected=False, times=2)
+    amule_health.check(detected=False, times=2)
     assert amule_health.logger.lines == []
     assert amule_health.dispatch.events == []
 
 
-async def test_nothing_is_awaited_between_a_rule_turning_failing_and_its_alert() -> None:
-    # The rule is already failing once its alert is dispatched: an iteration cut between would lose
-    # it.
-    amule_health = _AmuleHealth()
-    await amule_health.check(detected=True, times=2)
-    amule_health.dispatch.watch_for_a_suspension()
-
-    await amule_health.check(detected=True, times=1)
-
-    assert amule_health.dispatch.events == [_UNREACHABLE]
-    assert amule_health.dispatch.suspended_before_each_event == [False]
-
-
-async def test_the_download_disks_of_two_clients_both_low_keep_an_alert_each() -> None:
+def test_the_download_disks_of_two_clients_both_low_keep_an_alert_each() -> None:
     amule_health = _AmuleHealth()
     for client_name in _TWO_CLIENTS:
         disk = download_disk_dependency(client_name, min_free_bytes=_FLOOR, node_id=_NODE_ID)
-        await amule_health.node_health.record(on=disk, rule=DISK_SPACE_LOW, detected=True)
+        amule_health.node_health.record(on=disk, rule=DISK_SPACE_LOW, detected=True)
     open_alerts = amule_health.open_alerts.read_open_alerts()
     assert [open_alert.alert.when_failing for open_alert in open_alerts] == [
         DiskSpaceLowAlert(client_name=client_name, min_free_bytes=_FLOOR, node_id=_NODE_ID)
@@ -129,74 +112,74 @@ async def test_the_download_disks_of_two_clients_both_low_keep_an_alert_each() -
     ]
 
 
-async def test_an_alert_opened_dispatches_its_opening() -> None:
+def test_an_alert_opened_dispatches_its_opening() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
     assert amule_health.dispatch.events == [_WORK_BUGS_OPENED]
 
 
-async def test_an_alert_opened_again_while_open_dispatches_nothing_more() -> None:
+def test_an_alert_opened_again_while_open_dispatches_nothing_more() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_WORK_BUGS)
-    await amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
     assert amule_health.dispatch.events == [_WORK_BUGS_OPENED]
 
 
-async def test_an_alert_ended_dispatches_the_end_of_the_one_opened() -> None:
+def test_an_alert_ended_dispatches_the_end_of_the_one_opened() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_WORK_BUGS)
-    await amule_health.node_health.end_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.end_alert(_WORK_BUGS)
     assert amule_health.dispatch.events == [_WORK_BUGS_OPENED, _WORK_BUGS_ENDED]
 
 
-async def test_an_alert_ended_again_once_ended_dispatches_nothing_more() -> None:
+def test_an_alert_ended_again_once_ended_dispatches_nothing_more() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_WORK_BUGS)
-    await amule_health.node_health.end_alert(_WORK_BUGS)
-    await amule_health.node_health.end_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.end_alert(_WORK_BUGS)
+    amule_health.node_health.end_alert(_WORK_BUGS)
     assert amule_health.dispatch.events == [_WORK_BUGS_OPENED, _WORK_BUGS_ENDED]
 
 
-async def test_an_alert_ended_opens_again_with_its_opening() -> None:
+def test_an_alert_ended_opens_again_with_its_opening() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_WORK_BUGS)
-    await amule_health.node_health.end_alert(_WORK_BUGS)
-    await amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.end_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
     assert amule_health.dispatch.events == [_WORK_BUGS_OPENED, _WORK_BUGS_ENDED, _WORK_BUGS_OPENED]
 
 
-async def test_an_alert_opened_is_set_open_after_the_ones_opened_before() -> None:
+def test_an_alert_opened_is_set_open_after_the_ones_opened_before() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.check(detected=True, times=3)
-    await amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.check(detected=True, times=3)
+    amule_health.node_health.open_alert(_WORK_BUGS)
     open_alerts = amule_health.open_alerts.read_open_alerts()
     assert [open_alert.alert for open_alert in open_alerts] == [_UNREACHABLE_ALERT, _WORK_BUGS]
 
 
-async def test_an_alert_ended_is_set_open_no_more() -> None:
+def test_an_alert_ended_is_set_open_no_more() -> None:
     amule_health = _AmuleHealth()
-    await amule_health.node_health.open_alert(_WORK_BUGS)
-    await amule_health.check(detected=True, times=3)
-    await amule_health.check(detected=False, times=3)
+    amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.check(detected=True, times=3)
+    amule_health.check(detected=False, times=3)
     open_alerts = amule_health.open_alerts.read_open_alerts()
     assert [open_alert.alert for open_alert in open_alerts] == [_WORK_BUGS]
 
 
-async def test_an_alert_opened_is_set_open_since_the_wall_clock_s_instant_at_its_opening() -> None:
+def test_an_alert_opened_is_set_open_since_the_wall_clock_s_instant_at_its_opening() -> None:
     amule_health = _AmuleHealth()
     amule_health.time.advance(timedelta(minutes=2))
-    await amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
     assert amule_health.open_alerts.read_open_alerts() == (
         OpenAlert(alert=_WORK_BUGS, opened_at=datetime(2026, 6, 12, 0, 2, tzinfo=UTC)),
     )
 
 
-async def test_an_alert_opened_again_while_open_keeps_the_instant_of_its_first_opening() -> None:
+def test_an_alert_opened_again_while_open_keeps_the_instant_of_its_first_opening() -> None:
     amule_health = _AmuleHealth()
     amule_health.time.advance(timedelta(minutes=2))
-    await amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
     amule_health.time.advance(timedelta(minutes=2))
-    await amule_health.node_health.open_alert(_WORK_BUGS)
+    amule_health.node_health.open_alert(_WORK_BUGS)
     assert amule_health.open_alerts.read_open_alerts() == (
         OpenAlert(alert=_WORK_BUGS, opened_at=datetime(2026, 6, 12, 0, 2, tzinfo=UTC)),
     )

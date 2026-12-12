@@ -131,7 +131,7 @@ class SourceWatcher(Job):
                     status.file, readings=readings, read_at=read_at
                 )
                 self._source_observation_writer.record_source_observations(source_observations)
-                await self._alert_sources(
+                self._alert_sources(
                     status.file, source_observations=source_observations, round_=round_
                 )
             except StoreError as error:
@@ -179,7 +179,7 @@ class SourceWatcher(Job):
         )
         return carried_role(latest, reading=reading)
 
-    async def _alert_sources(
+    def _alert_sources(
         self,
         file: FileKey,
         *,

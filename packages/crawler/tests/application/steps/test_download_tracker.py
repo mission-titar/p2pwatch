@@ -191,30 +191,6 @@ async def test_already_completed_shared_hash_is_not_recompleted() -> None:
 
 
 @pytest.mark.asyncio
-async def test_nothing_is_awaited_between_a_completion_s_write_and_its_notification() -> None:
-    # A completed download is never notified again, so an iteration cut between the two would lose
-    # it.
-    tracked_download_store = FakeTrackedDownloadStore()
-    tracked_download_store.states[HASH_A] = DownloadState.DOWNLOADING
-    dispatch = FakeEventDispatcher()
-    cycle = build_cycle(
-        client=FakeDownloadClient(listed=[(status(HASH_A, completed=True),)]),
-        tracked_download_store=tracked_download_store,
-        event_dispatcher=dispatch,
-    )
-    dispatch.watch_for_a_suspension()
-
-    await cycle.run_once()
-
-    assert tracked_download_store.states[HASH_A] is DownloadState.COMPLETED
-    dispatched = zip(dispatch.events, dispatch.suspended_before_each_event, strict=True)
-    suspended_at_completion = [
-        suspended for event, suspended in dispatched if isinstance(event, DownloadCompleted)
-    ]
-    assert suspended_at_completion == [False]
-
-
-@pytest.mark.asyncio
 async def test_failed_shared_hash_is_resurrected_and_notified() -> None:
     # The TTL can condemn a download that had in fact completed and been moved out of
     # IncomingDir. Finding it shared afterwards is amuled saying it exists: complete + notify.

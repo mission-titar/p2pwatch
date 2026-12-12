@@ -140,10 +140,10 @@ class DownloadCycle(Job):
             max(status.size_bytes - status.bytes_done, 0) for status in listed_statuses
         )
         # Steps 1, 2 and 2b - STATES, COMPLETIONS, PRESENCE + LOSS: only StoreError, isolated.
-        done = await self._download_tracker.track(listed_statuses)
+        done = self._download_tracker.track(listed_statuses)
         # Step 3 - CANDIDATES: no client I/O; a refused measure admits nothing, the cycle goes on.
         try:
-            await self._download_decider.queue_new_candidates(outstanding_bytes)
+            self._download_decider.queue_new_candidates(outstanding_bytes)
         except StoreError as error:
             self._logger.error(
                 "download candidates store failure (%s): step skipped, continues", error

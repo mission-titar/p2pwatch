@@ -62,13 +62,13 @@ class KeywordSearch(Job):
             with self._backoff_saver.saving():
                 progressed = await self._search_worker.search(self._keyword, channel=self._channel)
         except SearchFailedError:
-            await self._record_searches_failed(detected=True)
+            self._record_searches_failed(detected=True)
             raise
-        await self._record_searches_failed(detected=False)
+        self._record_searches_failed(detected=False)
         if progressed:
             self._activity_progress.record_progress(self._activity)
 
-    async def _record_searches_failed(self, *, detected: bool) -> None:
-        await self._node_health.record(
+    def _record_searches_failed(self, *, detected: bool) -> None:
+        self._node_health.record(
             on=self._channel_dependency, rule=SEARCHES_FAILED, detected=detected
         )
