@@ -7,7 +7,6 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import PurePath
-from typing import Protocol
 
 from p2pwatch.application.ports.driving.check_health_use_case import CheckHealthUseCase
 from p2pwatch.application.ports.driving.merge_catalogs_use_case import (
@@ -33,16 +32,6 @@ _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 _logger = logging.getLogger(__name__)
 
 
-class CwdResolver(Protocol):
-    def __call__(self, path: str | PurePath, /) -> PurePath: ...
-
-
-def _add_config_options(parser: argparse.ArgumentParser, *, under_cwd: CwdResolver) -> None:
-    parser.add_argument("--config", type=under_cwd, default=under_cwd(DEFAULT_CONFIG_PATH))
-    parser.add_argument("--targets", type=under_cwd, default=under_cwd(DEFAULT_TARGETS_PATH))
-    parser.add_argument("--matcher", type=under_cwd, default=under_cwd(DEFAULT_MATCHER_PATH))
-
-
 def _configure_logging(root_logger: logging.Logger) -> None:
     """``logging.basicConfig`` on ``root_logger``: left as it is once it has a handler."""
     if root_logger.handlers:
@@ -51,33 +40,6 @@ def _configure_logging(root_logger: logging.Logger) -> None:
     handler.setFormatter(logging.Formatter(_LOG_FORMAT))
     root_logger.addHandler(handler)
     root_logger.setLevel(logging.INFO)
-
-
-def _add_merge_options(parser: argparse.ArgumentParser, *, under_cwd: CwdResolver) -> None:
-    parser.add_argument(
-        "source_catalogs",
-        metavar="CATALOG",
-        nargs="+",
-        type=under_cwd,
-        help="1..N catalog.db files to merge (≥ 1).",
-    )
-    destination = parser.add_mutually_exclusive_group(required=True)
-    destination.add_argument(
-        "--output",
-        "-o",
-        type=under_cwd,
-        help="FRESH output file (refused if it exists, unless --force).",
-    )
-    destination.add_argument(
-        "--into",
-        type=under_cwd,
-        help="Destination = one of the listed source catalogs (merged into it).",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="Allow an existing --output (idempotent append, never truncate).",
-    )
 
 
 def _problem_line(problem: ConfigProblem) -> str:
@@ -141,23 +103,20 @@ class ArgparseCommandLine:
         """The subcommand ``argv`` names, with its arguments; argparse exits on a refused one."""
         parser = argparse.ArgumentParser(prog="p2pwatch", description="eMule crawler")
         subparsers = parser.add_subparsers(dest="command", required=True)
-        _add_config_options(
-            subparsers.add_parser("crawl", help="crawl the eMule network until stopped"),
-            under_cwd=self._under_cwd,
+        self._add_config_options(
+            subparsers.add_parser("crawl", help="crawl the eMule network until stopped")
         )
-        _add_config_options(
+        self._add_config_options(
             subparsers.add_parser(
                 "validate-config", help="load and check the config, start nothing"
-            ),
-            under_cwd=self._under_cwd,
+            )
         )
-        _add_merge_options(
+        self._add_merge_options(
             subparsers.add_parser(
                 "merge",
                 help="merge catalogs into one",
                 description="Merge N catalog.db into one (idempotent, append-only preserved).",
-            ),
-            under_cwd=self._under_cwd,
+            )
         )
         subparsers.add_parser("health", help="exit 0 when the webui's /health answers 200, else 1")
         args = parser.parse_args(argv)
@@ -181,6 +140,43 @@ class ArgparseCommandLine:
     def _under_cwd(self, path: str | PurePath) -> PurePath:
         """``path`` under ``cwd``, or as it is when absolute."""
         return self._cwd / path
+
+    def _add_config_options(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            "--config", type=self._under_cwd, default=self._under_cwd(DEFAULT_CONFIG_PATH)
+        )
+        parser.add_argument(
+            "--targets", type=self._under_cwd, default=self._under_cwd(DEFAULT_TARGETS_PATH)
+        )
+        parser.add_argument(
+            "--matcher", type=self._under_cwd, default=self._under_cwd(DEFAULT_MATCHER_PATH)
+        )
+
+    def _add_merge_options(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            "source_catalogs",
+            metavar="CATALOG",
+            nargs="+",
+            type=self._under_cwd,
+            help="1..N catalog.db files to merge (≥ 1).",
+        )
+        destination = parser.add_mutually_exclusive_group(required=True)
+        destination.add_argument(
+            "--output",
+            "-o",
+            type=self._under_cwd,
+            help="FRESH output file (refused if it exists, unless --force).",
+        )
+        destination.add_argument(
+            "--into",
+            type=self._under_cwd,
+            help="Destination = one of the listed source catalogs (merged into it).",
+        )
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="Allow an existing --output (idempotent append, never truncate).",
+        )
 
     @contextmanager
     def exit_status_of_crawl(self) -> Iterator[ExitStatus]:

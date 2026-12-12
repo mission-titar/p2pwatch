@@ -5,7 +5,6 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
-from typing import Protocol
 
 from vex_checks.application.ports.driving.check_applied_claims_use_case import (
     CheckAppliedClaimsUseCase,
@@ -16,22 +15,6 @@ from vex_checks.application.ports.driving.check_claim_coverage_use_case import (
 from vex_checks.application.ports.driving.check_image_claims_use_case import CheckImageClaimsUseCase
 from vex_checks.domain.broken_input_error import BrokenInputError
 from vex_checks.domain.claim_problem import ClaimProblem
-
-
-class CwdResolver(Protocol):
-    def __call__(self, path: str, /) -> PurePath: ...
-
-
-def _add_image_options(parser: argparse.ArgumentParser, *, under_cwd: CwdResolver) -> None:
-    parser.add_argument(
-        "--sbom", type=under_cwd, required=True, help="Syft JSON SBOM of the built image"
-    )
-    parser.add_argument(
-        "--vex", type=under_cwd, required=True, help="OpenVEX document authored for the image"
-    )
-    parser.add_argument(
-        "--sarif", type=under_cwd, help="write the problems as SARIF there instead of printing them"
-    )
 
 
 def _print_problems(
@@ -86,11 +69,11 @@ class ArgparseCommandLine:
         image_claims = subparsers.add_parser(
             "image-claims", help="check the image claims against the image's SBOM"
         )
-        _add_image_options(image_claims, under_cwd=self._under_cwd)
+        self._add_image_options(image_claims)
         applied_claims = subparsers.add_parser(
             "applied-claims", help="flag the claims Grype does not report or apply for the image"
         )
-        _add_image_options(applied_claims, under_cwd=self._under_cwd)
+        self._add_image_options(applied_claims)
         subparsers.add_parser(
             "claim-coverage",
             help="check that every claim maps to one image premise or code rule, and back",
@@ -158,3 +141,19 @@ class ArgparseCommandLine:
     def _under_cwd(self, path: str) -> PurePath:
         """``path`` under ``cwd``, or as it is when absolute."""
         return self._cwd / path
+
+    def _add_image_options(self, parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            "--sbom", type=self._under_cwd, required=True, help="Syft JSON SBOM of the built image"
+        )
+        parser.add_argument(
+            "--vex",
+            type=self._under_cwd,
+            required=True,
+            help="OpenVEX document authored for the image",
+        )
+        parser.add_argument(
+            "--sarif",
+            type=self._under_cwd,
+            help="write the problems as SARIF there instead of printing them",
+        )
