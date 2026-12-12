@@ -7,7 +7,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, get_args
 
 import pytest
 
@@ -235,22 +235,20 @@ def test_latest_obs_seeks_per_file_instead_of_scanning_observations(
     assert not any(step.startswith("SCAN o") for step in plan), f"{label} scans: {plan}"
 
 
-class FileCounter(Protocol):
-    def __call__(
-        self, reader: SqliteCatalogFileReader, /, *, search_text: str | None
-    ) -> object: ...
+type _Counter = Literal["read_file_count_by_tier", "read_matched_and_total_file_counts"]
 
 
-_COUNTERS: dict[str, FileCounter] = {
-    "read_matched_and_total_file_counts": lambda reader, search_text: (
-        reader.read_matched_and_total_file_counts(
-            target_id=None, tier=None, search_text=search_text
-        )
-    ),
-    "read_file_count_by_tier": lambda reader, search_text: reader.read_file_count_by_tier(
-        target_id=None, search_text=search_text
-    ),
-}
+def _count(
+    counter: _Counter, *, reader: SqliteCatalogFileReader, search_text: str | None
+) -> object:
+    """``reader``'s count ``counter`` names, of the files ``search_text`` finds."""
+    match counter:
+        case "read_file_count_by_tier":
+            return reader.read_file_count_by_tier(target_id=None, search_text=search_text)
+        case "read_matched_and_total_file_counts":
+            return reader.read_matched_and_total_file_counts(
+                target_id=None, tier=None, search_text=search_text
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -265,16 +263,16 @@ class _TablesRead:
         return sqlite3.SQLITE_OK
 
 
-@pytest.mark.parametrize("counter", sorted(_COUNTERS))
+@pytest.mark.parametrize("counter", get_args(_Counter.__value__))
 @pytest.mark.parametrize("search_text", [None, "keroro"])
 def test_counters_read_observations_only_for_a_name_filter(
-    *, catalog_db: Path, counter: str, search_text: str | None
+    *, catalog_db: Path, counter: _Counter, search_text: str | None
 ) -> None:
     """The default /files page counts without a per-file latest observation (D18)."""
     tables: set[str] = set()
     with reader_scope(catalog_db) as read_connection:
         read_connection.set_authorizer(_TablesRead(tables=tables))
-        _COUNTERS[counter](SqliteCatalogFileReader(read_connection), search_text=search_text)
+        _count(counter, reader=SqliteCatalogFileReader(read_connection), search_text=search_text)
     assert ("observations" in tables) is (search_text is not None)
 
 

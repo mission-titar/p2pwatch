@@ -41,6 +41,7 @@ from tests.support.adapters.driven.persistence_sqlite.older_catalog import (
     local_scope_at,
 )
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    ConnectionPreparation,
     catalog_scope,
     database_connector,
     database_connector_preparing,
@@ -852,13 +853,13 @@ def test_a_full_disk_during_the_block_rolls_it_back_and_raises_out_of_space(
 
 
 @dataclass(frozen=True, kw_only=True)
-class _FillUpThenMoveAway:
+class _FillUpThenMoveAway(ConnectionPreparation):
     """Bounds the connection's database to 8 pages, then moves ``directory`` to ``destination``."""
 
     directory: Path
     destination: Path
 
-    def __call__(self, connection: sqlite3.Connection) -> None:
+    def prepare(self, connection: sqlite3.Connection) -> None:
         connection.execute("PRAGMA max_page_count = 8")
         self.directory.rename(self.destination)
 
