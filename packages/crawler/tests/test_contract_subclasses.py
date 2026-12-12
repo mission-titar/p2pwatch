@@ -46,7 +46,7 @@ _EXEMPTIONS: dict[str, str] = {
     "crawler/tests/fakes/adapters/driven/fake_broken_free_space_meter.py"
     "::FakeBrokenFreeSpaceMeter": "a stub: it refuses every measure",
     "crawler/tests/fakes/adapters/driven/fake_shutdown_requesting_ticker.py"
-    "::FakeShutdownRequestingTicker": "a stub requesting the shutdown as each run starts",
+    "::FakeShutdownRequestingTicker": "a stub requesting the shutdown as each block is entered",
     "crawler/tests/fakes/adapters/driven/fake_raising_notifier.py"
     "::FakeRaisingNotifier": "a stub: it raises its test's error at every send, a bug included",
     "crawler/tests/fakes/adapters/driven/fake_held_notifier.py"
