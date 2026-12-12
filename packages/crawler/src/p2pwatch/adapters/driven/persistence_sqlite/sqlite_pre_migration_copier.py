@@ -4,8 +4,9 @@ import errno
 import logging
 import os
 import sqlite3
+from abc import ABC, abstractmethod
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, timedelta
 from glob import escape
@@ -20,7 +21,6 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
     wrap_sqlite_errors,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
-from p2pwatch.adapters.driven.persistence_sqlite.reader_connector import ReaderConnector
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.progress import Progress
 from p2pwatch.application.ports.driven.ticker import Ticker
@@ -32,6 +32,14 @@ from p2pwatch.domain.out_of_space_error import OutOfSpaceError
 _logger = logging.getLogger(__name__)
 # Under a minute between two lines: a silent start is one an operator restarts.
 _PROGRESS_PERIOD = timedelta(seconds=30)
+
+
+class CopyConnector(ABC):
+    """Opens the copies the copier compares: ``SqliteDatabaseConnector``, which imports it."""
+
+    @abstractmethod
+    def read_only(self, path: Path) -> AbstractContextManager[sqlite3.Connection]:
+        """``path`` opened read-only, a requested shutdown interrupting its statements."""
 
 
 class Linker(Protocol):
@@ -59,18 +67,16 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         pending: PendingMigrations,
-        reader_connector: ReaderConnector,
+        connector: CopyConnector,
     ) -> None:
         """On return, a pre-migration copy matching ``path``'s content exists, reused or made, or
         none was needed: no pending migration is marked ``copy-before``, or the database is new.
-        The latest copy is read through ``reader_connector``. Short of free space, it raises
+        The latest copy is read through ``connector``. Short of free space, it raises
         ``OutOfSpaceError`` before writing anything; a file it cannot read or write,
         ``MigrationError``; a statement interrupted by the connection's progress handler, the
         comparison's or the copy's, ``OpeningInterruptedError``."""
         try:
-            self._ensure_copy(
-                connection, path=path, pending=pending, reader_connector=reader_connector
-            )
+            self._ensure_copy(connection, path=path, pending=pending, connector=connector)
         except (OSError, InaccessiblePathError) as error:
             raise MigrationError(f"pre-migration copy of {path} failed: {error}") from error
 
@@ -80,7 +86,7 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         pending: PendingMigrations,
-        reader_connector: ReaderConnector,
+        connector: CopyConnector,
     ) -> None:
         _delete_leftovers(path)
         if pending.current_version == 0 or not any(
@@ -90,7 +96,7 @@ class SqlitePreMigrationCopier:
         prefix = f"{path.name}.pre-{pending.migrations[0].version:04d}"
         with wrap_sqlite_errors(), _interruption_as_a_stop(path, version=pending.current_version):
             if self._matches_its_latest_copy(
-                connection, path=path, prefix=prefix, reader_connector=reader_connector
+                connection, path=path, prefix=prefix, connector=connector
             ):
                 return
             live_bytes = _live_bytes(connection)
@@ -133,7 +139,7 @@ class SqlitePreMigrationCopier:
         *,
         path: Path,
         prefix: str,
-        reader_connector: ReaderConnector,
+        connector: CopyConnector,
     ) -> bool:
         """Whether the most recent ``<prefix>.*_UTC`` holds the database's content."""
         candidates = sorted(path.parent.glob(escape(prefix) + ".*_UTC"))
@@ -147,20 +153,18 @@ class SqlitePreMigrationCopier:
             latest,
         )
         with self._ticker.ticking(_ComparisonProgress(path=path), period=_PROGRESS_PERIOD):
-            same = _same_content(connection, copy=latest, reader_connector=reader_connector)
+            same = _same_content(connection, copy=latest, connector=connector)
         if not same:
             return False
         _logger.info("pre-migration copy of %s: reusing %s", path, latest)
         return True
 
 
-def _same_content(
-    connection: sqlite3.Connection, *, copy: Path, reader_connector: ReaderConnector
-) -> bool:
+def _same_content(connection: sqlite3.Connection, *, copy: Path, connector: CopyConnector) -> bool:
     """Whether ``copy`` holds the content of ``connection``'s database; a copy that cannot be read
     matches nothing and is left alone."""
     try:
-        with reader_connector(copy) as candidate:
+        with connector.read_only(copy) as candidate:
             candidate_digest = database_digest(candidate)
     except (sqlite3.Error, PersistenceError) as error:
         if isinstance(error, sqlite3.Error) and error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:

@@ -40,6 +40,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import (
 from p2pwatch.adapters.driven.persistence_sqlite.named_row import NamedRow
 from p2pwatch.adapters.driven.persistence_sqlite.search_fold import fold_for_search
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
+    CopyConnector,
     SqlitePreMigrationCopier,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.variants import (
@@ -109,7 +110,7 @@ class ConnectionScope:
         self.__exit__()
 
 
-class SqliteDatabaseConnector:
+class SqliteDatabaseConnector(CopyConnector):
     """Opens a database and applies its pending migrations, the one way the code migrates one, or
     opens a reader of it."""
 
@@ -174,7 +175,7 @@ class SqliteDatabaseConnector:
         try:
             pending = _pending_migrations(connection, scripts=scripts)
             self._pre_migration_copier.ensure_copy(
-                connection, path=path, pending=pending, reader_connector=self._copy_reader
+                connection, path=path, pending=pending, connector=self
             )
             self._stop_if_requested(path, version=pending.current_version)
             with wrap_sqlite_errors():
@@ -227,9 +228,11 @@ class SqliteDatabaseConnector:
         )
         return connection
 
-    def _copy_reader(self, path: Path) -> ConnectionScope:
+    def read_only(self, path: Path) -> ConnectionScope:
         """``reader``'s scope, a requested shutdown interrupting its statements."""
-        return ConnectionScope(lambda: self._open_copy_reader(path), opening_call=f"reader({path})")
+        return ConnectionScope(
+            lambda: self._open_copy_reader(path), opening_call=f"read_only({path})"
+        )
 
     def _open_copy_reader(self, path: Path) -> sqlite3.Connection:
         connection = self._open_reader(path)

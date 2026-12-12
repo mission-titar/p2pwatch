@@ -749,6 +749,17 @@ def test_a_shutdown_requested_during_the_comparison_with_an_earlier_copy_stops_i
     assert _copy_names(tmp_path) == [earlier.name]
 
 
+def test_a_shutdown_requested_interrupts_a_read_only_scope_s_statement(tmp_path: Path) -> None:
+    path = _seeded_catalog(tmp_path / "catalog.db")
+    shutdown = AsyncioShutdownRequestStore()
+    with database_connector_with_shutdown(shutdown).read_only(path) as connection:
+        before = rows(connection, sql="SELECT native_id FROM files")
+        shutdown.set_shutdown_requested()
+        with pytest.raises(sqlite3.OperationalError, match="^interrupted$"):
+            connection.execute(f"{_TWENTY_THOUSAND} SELECT count(*) FROM r").fetchone()
+    assert before == [{"native_id": _CANONICAL_HASH}]
+
+
 def test_a_shutdown_requested_during_the_reclaim_stops_it_its_free_pages_kept(
     tmp_path: Path,
 ) -> None:

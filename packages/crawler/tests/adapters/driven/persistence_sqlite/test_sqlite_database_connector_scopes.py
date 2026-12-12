@@ -153,15 +153,17 @@ def test_each_opening_s_scope_never_entered_names_the_opening_and_its_path(tmp_p
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        catalog, reader, in_memory = (
+        catalog, reader, read_only, in_memory = (
             connector.catalog(path),
             connector.reader(path),
+            connector.read_only(path),
             connector.in_memory(),
         )
-        del catalog, reader, in_memory
+        del catalog, reader, read_only, in_memory
 
     assert _resource_warnings(caught) == [
         f"the scope of database({path}) was never entered, so it opened nothing",
         f"the scope of reader({path}) was never entered, so it opened nothing",
+        f"the scope of read_only({path}) was never entered, so it opened nothing",
         "the scope of in_memory() was never entered, so it opened nothing",
     ]
