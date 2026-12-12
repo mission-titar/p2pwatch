@@ -28,10 +28,11 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier imp
     SqlitePreMigrationCopier,
     _rename_without_replacing,
 )
-from p2pwatch.domain.inaccessible_path_error import InaccessiblePathError
+from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
 from p2pwatch.domain.refused_database_error import RefusedDatabaseError
-from tests.fakes.adapters.driven.fake_free_bytes import FakeFreeBytes
+from tests.fakes.adapters.driven.fake_broken_free_space_meter import FakeBrokenFreeSpaceMeter
+from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
 from tests.fakes.adapters.driven.fake_ticker import FakeTicker
 from tests.fakes.adapters.driven.fake_time import FakeTime
@@ -67,14 +68,15 @@ def _pending(scripts: tuple[Migration, ...]) -> PendingMigrations:
 
 
 def _copier(
-    free_bytes: FakeFreeBytes | None = None,
+    free_space_meter: FreeSpaceMeter | None = None,
     *,
     time: FakeTime | None = None,
     ticker: FakeTicker | None = None,
 ) -> SqlitePreMigrationCopier:
-    free_bytes = free_bytes or FakeFreeBytes(_AMPLE_BYTES)
     return SqlitePreMigrationCopier(
-        (time or FakeTime()).wall, ticker=ticker or FakeTicker(), free_bytes=free_bytes.free_bytes
+        (time or FakeTime()).wall,
+        ticker=ticker or FakeTicker(),
+        free_space_meter=free_space_meter or FakeFreeSpaceMeter(_AMPLE_BYTES),
     )
 
 
@@ -311,9 +313,9 @@ def test_one_byte_short_refuses_before_any_write(tmp_path: Path) -> None:
         closing(_keep_a_wal_with_free_pages(path)),
     ):
         need_bytes = _need_bytes(connection, path=path)
-        free_bytes = FakeFreeBytes(need_bytes - 1)
+        free_space_meter = FakeFreeSpaceMeter(need_bytes - 1)
         with pytest.raises(OutOfSpaceError) as refusal:
-            _copier(free_bytes).ensure_copy(
+            _copier(free_space_meter).ensure_copy(
                 connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
             )
         assert str(refusal.value) == str(
@@ -327,20 +329,14 @@ def test_one_byte_short_refuses_before_any_write(tmp_path: Path) -> None:
         )
         assert rows(connection, sql="PRAGMA user_version") == [{"user_version": 2}]
     assert _copy_names(path.parent) == []
-    assert free_bytes.directories == [path.parent]
+    assert free_space_meter.directories == [path.parent]
 
 
 # A stub: past the stat of the database and its -wal, statvfs of their directory succeeds.
-def _unmeasurable(directory: Path) -> int:
-    raise InaccessiblePathError(f"free space of {directory} unknown")
-
-
 def test_a_free_space_that_cannot_be_measured_raises_a_migration_error(tmp_path: Path) -> None:
     scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
     path = tmp_path / "data" / "catalog.db"
-    copier = SqlitePreMigrationCopier(
-        FakeTime().wall, ticker=FakeTicker(), free_bytes=_unmeasurable
-    )
+    copier = _copier(FakeBrokenFreeSpaceMeter())
     with _seeded(path, scripts=scripts) as connection:
         with pytest.raises(MigrationError) as refusal:
             copier.ensure_copy(
@@ -359,8 +355,8 @@ def test_exactly_the_free_space_needed_copies(tmp_path: Path) -> None:
         _seeded(path, scripts=scripts) as connection,
         closing(_keep_a_wal_with_free_pages(path)),
     ):
-        free_bytes = FakeFreeBytes(_need_bytes(connection, path=path))
-        _copier(free_bytes).ensure_copy(
+        free_space_meter = FakeFreeSpaceMeter(_need_bytes(connection, path=path))
+        _copier(free_space_meter).ensure_copy(
             connection, path=path, pending=_pending(scripts), reader_connector=reader_scope
         )
     assert _copy_names(path.parent) == [_COPY_NAME]
@@ -528,7 +524,7 @@ def _open(path: Path, *, scripts: tuple[Migration, ...], copier: SqlitePreMigrat
     connector = SqliteDatabaseConnector(
         copier,
         ticker=FakeTicker(),
-        free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+        free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=lambda: False,
     )

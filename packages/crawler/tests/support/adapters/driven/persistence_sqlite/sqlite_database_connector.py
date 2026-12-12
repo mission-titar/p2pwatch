@@ -14,12 +14,12 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector impor
     SqliteDatabaseConnector,
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
-    FreeBytesMeter,
     SqlitePreMigrationCopier,
 )
+from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.memory_releaser import MemoryReleaser
 from p2pwatch.application.ports.driven.ticker import Ticker
-from tests.fakes.adapters.driven.fake_free_bytes import FakeFreeBytes
+from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
 from tests.fakes.adapters.driven.fake_shutdown_requesting_ticker import (
     FakeShutdownRequestingTicker,
@@ -60,7 +60,7 @@ class _PreparingCopier(SqlitePreMigrationCopier):
         super().__init__(
             FakeTime().wall,
             ticker=ticker or FakeTicker(),
-            free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+            free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         )
         self._prepare = prepare
 
@@ -79,38 +79,42 @@ class _PreparingCopier(SqlitePreMigrationCopier):
 
 
 def database_connector(
-    *, free_bytes: FreeBytesMeter | None = None, memory_releaser: MemoryReleaser | None = None
+    *,
+    free_space_meter: FreeSpaceMeter | None = None,
+    memory_releaser: MemoryReleaser | None = None,
 ) -> SqliteDatabaseConnector:
     """A connector whose pre-migration copies are named from a ``FakeTime``, ticked by a
-    ``FakeTicker`` and never short of space, unless ``free_bytes`` measures otherwise, releasing
-    memory through a ``FakeMemoryReleaser`` unless ``memory_releaser`` is given."""
-    free_bytes = free_bytes or FakeFreeBytes(_AMPLE_BYTES).free_bytes
+    ``FakeTicker`` and never short of space, unless ``free_space_meter`` measures otherwise,
+    releasing memory through a ``FakeMemoryReleaser`` unless ``memory_releaser`` is given."""
+    free_space_meter = free_space_meter or FakeFreeSpaceMeter(_AMPLE_BYTES)
     return SqliteDatabaseConnector(
-        SqlitePreMigrationCopier(FakeTime().wall, ticker=FakeTicker(), free_bytes=free_bytes),
+        SqlitePreMigrationCopier(
+            FakeTime().wall, ticker=FakeTicker(), free_space_meter=free_space_meter
+        ),
         ticker=FakeTicker(),
-        free_bytes=free_bytes,
+        free_space_meter=free_space_meter,
         memory_releaser=memory_releaser or FakeMemoryReleaser(),
         is_shutdown_requested=_never_requested,
     )
 
 
 def database_connector_setting(
-    pragma: str, *, free_bytes: FreeBytesMeter | None = None
+    pragma: str, *, free_space_meter: FreeSpaceMeter | None = None
 ) -> SqliteDatabaseConnector:
     """The same, ``pragma`` run on each connection before its migrations."""
     return database_connector_preparing(
-        lambda connection: connection.execute(pragma), free_bytes=free_bytes
+        lambda connection: connection.execute(pragma), free_space_meter=free_space_meter
     )
 
 
 def database_connector_preparing(
-    prepare: _Preparation, *, free_bytes: FreeBytesMeter | None = None
+    prepare: _Preparation, *, free_space_meter: FreeSpaceMeter | None = None
 ) -> SqliteDatabaseConnector:
     """The same, ``prepare`` called on each connection before its migrations."""
     return SqliteDatabaseConnector(
         _PreparingCopier(prepare),
         ticker=FakeTicker(),
-        free_bytes=free_bytes or FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+        free_space_meter=free_space_meter or FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=_never_requested,
     )
@@ -121,7 +125,7 @@ def database_connector_ticked_by(ticker: FakeTicker) -> SqliteDatabaseConnector:
     return SqliteDatabaseConnector(
         _PreparingCopier(lambda connection: connection.create_function("tick", 0, ticker.tick)),
         ticker=ticker,
-        free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+        free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=_never_requested,
     )
@@ -133,7 +137,7 @@ def database_connector_ticked_by_progress(ticker: FakeTicker) -> SqliteDatabaseC
     return SqliteDatabaseConnector(
         _PreparingCopier(lambda connection: connection.set_progress_handler(ticker.tick, 1)),
         ticker=ticker,
-        free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+        free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=_never_requested,
     )
@@ -145,7 +149,7 @@ def database_connector_registering(function_name: str) -> SqliteDatabaseConnecto
     return SqliteDatabaseConnector(
         _PreparingCopier(lambda connection: connection.create_function(function_name, 0, int)),
         ticker=FakeTicker(),
-        free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+        free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=_never_requested,
     )
@@ -170,7 +174,7 @@ def database_connector_with_shutdown(
         ticker=FakeShutdownRequestingTicker(shutdown.request)
         if requested_by_the_connector
         else FakeTicker(),
-        free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+        free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=shutdown.is_requested,
     )
@@ -215,7 +219,7 @@ def database_connector_held_at_reopen(
             )
         ),
         ticker=FakeTicker(),
-        free_bytes=FakeFreeBytes(_AMPLE_BYTES).free_bytes,
+        free_space_meter=FakeFreeSpaceMeter(_AMPLE_BYTES),
         memory_releaser=FakeMemoryReleaser(),
         is_shutdown_requested=_never_requested,
     )
