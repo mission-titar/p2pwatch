@@ -2,9 +2,11 @@
 directory."""
 
 import importlib.util
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import Protocol
 
 import pytest
 from coverage import Coverage
@@ -19,14 +21,21 @@ def is_short(size):
 """
 
 
-class MeasuredModuleCall(Protocol):
-    def __call__(self, module: ModuleType, /) -> object: ...
+@dataclass(frozen=True, kw_only=True)
+class _SizesMeasurement:
+    coverage: Coverage
+    sizes: ModuleType
+
+    @contextmanager
+    def in_context(self, context: str) -> Iterator[ModuleType]:
+        """Records its body under ``context``, as pytest-cov's per-test contexts; yields `sizes`."""
+        self.coverage.switch_context(context)
+        yield self.sizes
 
 
-def _measure_sizes(
-    package_directory: Path, *, calls_by_context: dict[str, MeasuredModuleCall]
-) -> None:
-    """Writes `src/pkg/sizes.py` and records its run as pytest-cov's per-test contexts do."""
+@contextmanager
+def _measured_sizes(package_directory: Path) -> Iterator[_SizesMeasurement]:
+    """Writes `src/pkg/sizes.py`, imports it, then records its body to the package's `.coverage`."""
     module = package_directory / "src" / "pkg" / "sizes.py"
     module.parent.mkdir(parents=True)
     module.write_text(SIZES)
@@ -43,9 +52,7 @@ def _measure_sizes(
         assert spec is not None and spec.loader is not None
         sizes = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(sizes)
-        for context, call in calls_by_context.items():
-            coverage.switch_context(context)
-            call(sizes)
+        yield _SizesMeasurement(coverage=coverage, sizes=sizes)
     finally:
         coverage.stop()
     coverage.save()
@@ -57,13 +64,11 @@ def test_unit_coverage_checks_the_package_in_the_cwd_and_names_it_in_the_summary
     cwd, temporary_directory = tmp_path / "pkg", tmp_path / "tmp"
     (cwd / "tests").mkdir(parents=True)
     (cwd / "tests" / "test_sizes.py").write_text("")
-    _measure_sizes(
-        cwd,
-        calls_by_context={
-            "tests/test_sizes.py::test_short|run": lambda sizes: sizes.is_short(3),
-            "tests/test_sizes.py::test_long|run": lambda sizes: sizes.is_short(30),
-        },
-    )
+    with _measured_sizes(cwd) as measurement:
+        with measurement.in_context("tests/test_sizes.py::test_short|run") as sizes:
+            sizes.is_short(3)
+        with measurement.in_context("tests/test_sizes.py::test_long|run") as sizes:
+            sizes.is_short(30)
     temporary_directory.mkdir()
 
     exit_code = main(["unit-coverage"], cwd=cwd, temporary_directory=temporary_directory)
