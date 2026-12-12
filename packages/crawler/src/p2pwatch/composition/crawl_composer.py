@@ -4,6 +4,7 @@ included, each piece built once, at its first read."""
 import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
+from pathlib import PurePath
 from typing import Protocol
 
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
@@ -357,7 +358,8 @@ class CrawlComposer:
                     download_client=self._amule_client,
                     download_tracker=tracker,
                     download_decider=DownloadDecider(
-                        free_space_meter=ShutilFreeSpaceMeter(download.output_directory),
+                        free_space_meter=ShutilFreeSpaceMeter(),
+                        output_directory=PurePath(download.output_directory),
                         min_free_bytes=download.min_free_bytes,
                         decision_reader=self.decision_store,
                         observation_reader=self.observation_store,

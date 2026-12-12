@@ -1,4 +1,4 @@
-"""``FreeSpaceMeter`` port: free space on the filesystem amuled writes to (disk-cap spec §1).
+"""``FreeSpaceMeter`` port: free space on the filesystem holding a directory (disk-cap spec §1).
 
 PORTS layer. The admission rule needs a MEASURED free-space figure, and ``statvfs`` is I/O:
 the pure ``decide_download`` receives the number, it never reads it. Reading filesystem
@@ -7,12 +7,14 @@ invariant holds, and the mount that backs this is read-only.
 """
 
 from abc import ABC, abstractmethod
+from pathlib import PurePath
 
 
 class FreeSpaceMeter(ABC):
-    """Measures the free space the download job admits a download against."""
+    """Measures the free space left on the filesystem holding a directory, such as the download
+    job's output directory."""
 
     @abstractmethod
-    def free_bytes(self) -> int:
-        """The free bytes of the filesystem the client writes to; a directory the filesystem
+    def free_bytes(self, directory: PurePath) -> int:
+        """The free bytes of the filesystem holding ``directory``; a directory the filesystem
         refuses to examine raises ``InaccessiblePathError``."""

@@ -850,7 +850,7 @@ def test_a_full_disk_whose_free_space_cannot_be_measured_refuses_the_database(
     path = directory / "full.db"
     connector = database_connector_preparing(
         _FillUpThenMoveAway(directory=directory, destination=tmp_path / "moved"),
-        free_bytes=lambda directory: ShutilFreeSpaceMeter(directory).free_bytes(),
+        free_bytes=lambda directory: ShutilFreeSpaceMeter().free_bytes(directory),
     )
     with (
         pytest.raises(RefusedDatabaseError) as refusal,
