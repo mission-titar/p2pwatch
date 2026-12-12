@@ -446,7 +446,11 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
   (`os.link`), and its tests pass theirs to the copier.
 - `.claude/rules/persistence.md`: the connector opens every connection through its scopes.
 - **Tests**: the connector's and the executor's tests build the scopes through the connector, as today; the copier's
-  tests pass `database_connector()` as its `CopyConnector` and `link=os.link`.
+  tests pass `database_connector()` as its `CopyConnector` and `link=os.link`. (Corrected: the scopes' tests and the
+  copier's go through the real connector, no test subclass of `ConnectionScope` or `CopyConnector`, the operator's
+  choice, 2026-12-12: a scope never entered is seen by its file still absent, the copier's interruption by the real
+  connector on a shutdown requested over a copy past 1000 instructions, and
+  `test_the_latest_copy_is_read_through_the_reader_connector_given` goes, which that test now holds.)
 - **Why**: the operator's choice (2026-12-11), each opening a method of its class; the names say the kind of
   connection, `ReadOnly` rather than `Reader`, which names our ports.
 
