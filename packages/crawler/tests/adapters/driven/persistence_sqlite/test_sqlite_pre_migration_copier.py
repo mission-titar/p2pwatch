@@ -4,7 +4,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 
@@ -27,8 +27,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector impor
 )
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
     CopyConnector,
+    Linker,
     SqlitePreMigrationCopier,
-    _rename_without_replacing,
 )
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.domain.out_of_space_error import OutOfSpaceError
@@ -73,11 +73,13 @@ def _copier(
     *,
     time: FakeTime | None = None,
     ticker: FakeTicker | None = None,
+    link: Linker = os.link,
 ) -> SqlitePreMigrationCopier:
     return SqlitePreMigrationCopier(
         (time or FakeTime()).wall,
         ticker=ticker or FakeTicker(),
         free_space_meter=free_space_meter or FakeFreeSpaceMeter(_AMPLE_BYTES),
+        link=link,
     )
 
 
@@ -435,11 +437,13 @@ def test_a_link_the_filesystem_refuses_raises_a_migration_error(tmp_path: Path) 
 
 @dataclass(frozen=True, kw_only=True)
 class _LinkRefusedWith:
-    """A link the filesystem refuses with the error ``code``."""
+    """A link the filesystem refuses with the error ``code``, keeping each destination asked."""
 
     code: int
+    destinations: list[Path] = field(default_factory=list)
 
     def __call__(self, source: Path, destination: Path) -> None:  # noqa: PLR0917
+        self.destinations.append(destination)
         raise OSError(self.code, os.strerror(self.code), str(source), None, str(destination))
 
 
@@ -451,23 +455,33 @@ class _LinkRefusedWith:
 def test_a_copy_where_hard_links_are_refused_is_published_by_a_rename(
     *, tmp_path: Path, code: int
 ) -> None:
-    partial = tmp_path / "catalog.db.pre-0003.partial"
-    partial.write_bytes(b"the copy")
-    final = tmp_path / _COPY_NAME
-    _rename_without_replacing(partial, final=final, link=_LinkRefusedWith(code=code))
-    assert final.read_bytes() == b"the copy"
-    assert _copy_names(tmp_path) == [_COPY_NAME]
+    scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
+    path = tmp_path / "data" / "catalog.db"
+    link = _LinkRefusedWith(code=code)
+    with _seeded(path, scripts=scripts) as connection:
+        _copier(link=link).ensure_copy(
+            connection, path=path, pending=_pending(scripts), connector=database_connector()
+        )
+    assert link.destinations == [path.parent / _COPY_NAME]
+    assert _copy_names(path.parent) == [_COPY_NAME]
+    with closing(sqlite3.connect(f"file:{path.parent / _COPY_NAME}?mode=ro", uri=True)) as copy:
+        assert rows(copy, sql="SELECT x FROM t ORDER BY x") == [{"x": 1}, {"x": 2}]
 
 
 def test_a_taken_name_refuses_a_rename_where_hard_links_are_refused(tmp_path: Path) -> None:
-    partial = tmp_path / "catalog.db.pre-0003.partial"
-    partial.write_bytes(b"the copy")
-    taken = tmp_path / _COPY_NAME
-    taken.write_bytes(b"taken")
-    with pytest.raises(MigrationError, match=rf"{_COPY_NAME} not created: File exists$"):
-        _rename_without_replacing(partial, final=taken, link=_LinkRefusedWith(code=errno.EPERM))
+    scripts = _scripts(tmp_path / "scripts", _COPY_BEFORE + "DELETE FROM t;")
+    path = tmp_path / "data" / "catalog.db"
+    link = _LinkRefusedWith(code=errno.EPERM)
+    with _seeded(path, scripts=scripts) as connection:
+        taken = path.parent / _COPY_NAME
+        taken.write_bytes(b"taken")
+        with pytest.raises(MigrationError, match=rf"{_COPY_NAME} not created: File exists$"):
+            _copier(link=link).ensure_copy(
+                connection, path=path, pending=_pending(scripts), connector=database_connector()
+            )
+    assert link.destinations == [taken]
     assert taken.read_bytes() == b"taken"
-    assert _copy_names(tmp_path) == [_COPY_NAME]
+    assert _copy_names(path.parent) == [_COPY_NAME]
 
 
 def test_a_copy_of_a_database_named_by_a_relative_path_is_reused(tmp_path: Path) -> None:

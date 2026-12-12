@@ -4,6 +4,7 @@ it names."""
 import asyncio
 import ctypes
 import logging
+import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import assert_never
@@ -87,6 +88,7 @@ def main(
                             SystemWallClock(),
                             ticker=ticker,
                             free_space_meter=ShutilFreeSpaceMeter(),
+                            link=os.link,
                         ),
                         ticker=ticker,
                         free_space_meter=ShutilFreeSpaceMeter(),

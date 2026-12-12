@@ -3,6 +3,7 @@ among them, each piece built once, at its first read."""
 
 import ctypes
 import faulthandler
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -168,6 +169,7 @@ class ProcessComposer(AppScope):
                 self.wall_clock,
                 ticker=ticker,
                 free_space_meter=ShutilFreeSpaceMeter(),
+                link=os.link,
             ),
             ticker=ticker,
             free_space_meter=ShutilFreeSpaceMeter(),
