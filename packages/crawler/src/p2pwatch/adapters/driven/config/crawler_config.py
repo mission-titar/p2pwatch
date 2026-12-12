@@ -1,8 +1,8 @@
 """Reads the three config files into the domain's objects."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Protocol
 
 from p2pwatch.adapters.driven.config.crawler_config_schema import crawler_config_from_document
 from p2pwatch.adapters.driven.config.interpolation import interpolate_document
@@ -17,19 +17,21 @@ from p2pwatch.domain.matching.config import MatcherConfig
 from p2pwatch.domain.matching.models import TargetSegment
 
 
-class FileRead[T](Protocol):
-    def __call__(self) -> T: ...
-
-
 def load_config(
     config_path: Path, *, targets_path: Path, matcher_path: Path, env: Mapping[str, str]
 ) -> LoadedConfig:
     """Loads ``crawler.yml``, ``targets.yml`` and ``matcher.yml``; ``InvalidConfigError`` with
     every problem of the three files, which refuses the crawl."""
     problems: list[ConfigProblem] = []
-    crawler_config = _read_into(problems, read=lambda: read_crawler_config(config_path, env=env))
-    targets = _read_into(problems, read=lambda: read_targets(targets_path))
-    matcher_config = _read_into(problems, read=lambda: read_matcher_config(matcher_path))
+    crawler_config: CrawlerConfig | None = None
+    targets: tuple[TargetSegment, ...] | None = None
+    matcher_config: MatcherConfig | None = None
+    with problems_kept_in(problems):
+        crawler_config = read_crawler_config(config_path, env=env)
+    with problems_kept_in(problems):
+        targets = read_targets(targets_path)
+    with problems_kept_in(problems):
+        matcher_config = read_matcher_config(matcher_path)
     if crawler_config is None or targets is None or matcher_config is None:
         raise InvalidConfigError(tuple(problems))
     return LoadedConfig(
@@ -42,59 +44,53 @@ def read_crawler_config(config_path: Path, *, env: Mapping[str, str]) -> Crawler
     every key written twice, every unset variable and the parse's problems."""
     loaded = _document_of(config_path)
     interpolated = interpolate_document(loaded.document, env=env, file_path=config_path)
-    return _parsed(
+    with _refused_with(
         (*loaded.problems, *interpolated.problems),
-        parse=lambda: crawler_config_from_document(interpolated.document, file_path=config_path),
         # A variable left unset is refused by its key's type too: setting it fixes both.
         superseded_keys=frozenset(problem.key for problem in interpolated.problems),
-    )
+    ):
+        return crawler_config_from_document(interpolated.document, file_path=config_path)
 
 
 def read_targets(targets_path: Path) -> tuple[TargetSegment, ...]:
     """``targets.yml`` parsed; ``InvalidConfigError`` with every key written twice and the parse's
     problems."""
     loaded = _document_of(targets_path)
-    return _parsed(
-        loaded.problems,
-        parse=lambda: targets_from_document(loaded.document, file_path=targets_path),
-    )
+    with _refused_with(loaded.problems):
+        return targets_from_document(loaded.document, file_path=targets_path)
 
 
 def read_matcher_config(matcher_path: Path) -> MatcherConfig:
     """``matcher.yml`` parsed; ``InvalidConfigError`` with every key written twice and the parse's
     problems."""
     loaded = _document_of(matcher_path)
-    return _parsed(
-        loaded.problems,
-        parse=lambda: matcher_config_from_document(loaded.document, file_path=matcher_path),
-    )
+    with _refused_with(loaded.problems):
+        return matcher_config_from_document(loaded.document, file_path=matcher_path)
 
 
-def _parsed[T](
-    problems: tuple[ConfigProblem, ...],
-    *,
-    parse: FileRead[T],
-    superseded_keys: frozenset[str | None] = frozenset(),
-) -> T:
-    """``parse``'s value; ``InvalidConfigError`` with ``problems`` then the parse's but those at
+@contextmanager
+def problems_kept_in(problems: list[ConfigProblem]) -> Iterator[None]:
+    """Appends the problems of an ``InvalidConfigError`` its block raises to ``problems``, which
+    it keeps from escaping."""
+    try:
+        yield
+    except InvalidConfigError as error:
+        problems.extend(error.problems)
+
+
+@contextmanager
+def _refused_with(
+    problems: tuple[ConfigProblem, ...], *, superseded_keys: frozenset[str | None] = frozenset()
+) -> Iterator[None]:
+    """``InvalidConfigError`` with ``problems`` then those its block raises but those at
     ``superseded_keys``, when either holds one."""
     try:
-        value = parse()
+        yield
     except InvalidConfigError as error:
         kept = (problem for problem in error.problems if problem.key not in superseded_keys)
         raise InvalidConfigError((*problems, *kept)) from error
     if problems:
         raise InvalidConfigError(problems)
-    return value
-
-
-def _read_into[T](problems: list[ConfigProblem], *, read: FileRead[T]) -> T | None:
-    """``read``'s value, or ``None`` with its file's problems appended to ``problems``."""
-    try:
-        return read()
-    except InvalidConfigError as error:
-        problems.extend(error.problems)
-        return None
 
 
 def _document_of(file_path: Path) -> LoadedDocument:
