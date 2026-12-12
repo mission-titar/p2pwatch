@@ -1,0 +1,27 @@
+id: no-protocol-outside-adapters
+valid:
+  - "from typing import Protocol"
+  - "class Progress(ABC): ..."
+  - "class ProtocolError(Exception): ..."
+  - "class Ticker(Base, Generic[T]): ..."
+  - |
+    class Progress(ABC):
+        @abstractmethod
+        def report(self, *, elapsed: timedelta) -> None: ...
+invalid:
+  # A callback Protocol: its only member is `__call__`.
+  - |
+    class Tick(Protocol):
+        def __call__(self) -> None: ...
+  - |
+    class Tick(typing.Protocol):
+        def __call__(self, *, elapsed: timedelta) -> None: ...
+  - |
+    class Operation[R](Protocol):
+        def __call__(self) -> R: ...
+  - "class Read(Protocol[T]): ..."
+  - "class Both(Base, Protocol): ..."
+  # Any other Protocol, which `no-protocol-base` refuses too.
+  - |
+    class Waker(Protocol):
+        def wake(self) -> None: ...
