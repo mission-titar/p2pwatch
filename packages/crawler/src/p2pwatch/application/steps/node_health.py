@@ -1,10 +1,10 @@
 """The node's health, which every check of every dependency goes through, and every alert opens and
 ends through."""
 
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.open_alert_writer import OpenAlertWriter
 from p2pwatch.application.ports.driven.wall_clock import WallClock
-from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.health.external_dependency import ExternalDependency, HealthAlert
 from p2pwatch.domain.health.health_rule import HealthRule, HealthState
 from p2pwatch.domain.health.open_alert import OpenAlert
@@ -19,12 +19,12 @@ class NodeHealth:
         self,
         *,
         logger: Logger,
-        dispatch: EventDispatch,
+        event_dispatcher: EventDispatcher,
         open_alert_writer: OpenAlertWriter,
         wall_clock: WallClock,
     ) -> None:
         self._logger = logger
-        self._dispatch = dispatch
+        self._event_dispatcher = event_dispatcher
         self._open_alert_writer = open_alert_writer
         self._wall_clock = wall_clock
         self._open: dict[HealthAlert, OpenAlert] = {}
@@ -51,7 +51,7 @@ class NodeHealth:
             return
         self._open[alert] = OpenAlert(alert=alert, opened_at=self._wall_clock.now())
         self._open_alert_writer.set_open_alerts(tuple(self._open.values()))
-        await self._dispatch(alert.when_failing)
+        self._event_dispatcher.dispatch(alert.when_failing)
 
     async def end_alert(self, alert: HealthAlert) -> None:
         """Dispatches the end of ``alert`` and drops it, such as a job's bugs once 3 iterations in a
@@ -59,4 +59,4 @@ class NodeHealth:
         if self._open.pop(alert, None) is None:
             return
         self._open_alert_writer.set_open_alerts(tuple(self._open.values()))
-        await self._dispatch(alert.when_healthy_again)
+        self._event_dispatcher.dispatch(alert.when_healthy_again)

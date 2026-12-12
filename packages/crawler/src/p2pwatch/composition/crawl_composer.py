@@ -10,6 +10,9 @@ from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.adapters.driven.asyncio_pending_notification_store import (
     AsyncioPendingNotificationStore,
 )
+from p2pwatch.adapters.driven.observability.observability_event_dispatcher import (
+    ObservabilityEventDispatcher,
+)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_backoff_state_store import (
     SqliteBackoffStateStore,
 )
@@ -54,10 +57,6 @@ from p2pwatch.application.steps.job import SupervisedJob
 from p2pwatch.application.steps.keyword_search import KeywordSearch
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.application.steps.notification_sender import NotificationSender
-from p2pwatch.application.steps.observability_dispatcher import (
-    EventDispatch,
-    ObservabilityDispatcher,
-)
 from p2pwatch.application.steps.search_worker import SEARCH_BUDGET_SECONDS, SearchWorker
 from p2pwatch.application.steps.source_watcher import SourceWatcher
 from p2pwatch.application.steps.stall_watch import StallWatch
@@ -190,7 +189,7 @@ class CrawlComposer:
             decision_reader=self.decision_store,
             engine=self._engine,
             waker=self._waker,
-            dispatch=self.dispatch,
+            event_dispatcher=self.event_dispatcher,
             wall_clock=self._wall_clock,
             node_id=self._node_id,
         )
@@ -200,19 +199,19 @@ class CrawlComposer:
         return AsyncioPendingNotificationStore()
 
     @LockedCachedProperty
-    def dispatch(self) -> EventDispatch:
-        return ObservabilityDispatcher(
-            logger=self._logger_factory(ObservabilityDispatcher.__module__),
+    def event_dispatcher(self) -> ObservabilityEventDispatcher:
+        return ObservabilityEventDispatcher(
+            logger=self._logger_factory(ObservabilityEventDispatcher.__module__),
             node_metric_writer=self._node_metric_writer,
             pending_notification_writer=self.pending_notification_store,
             destinations=tuple(self.destination_dependencies),
-        ).dispatch
+        )
 
     @LockedCachedProperty
     def node_health(self) -> NodeHealth:
         return NodeHealth(
             logger=self._logger_factory(NodeHealth.__module__),
-            dispatch=self.dispatch,
+            event_dispatcher=self.event_dispatcher,
             open_alert_writer=self._open_alert_writer,
             wall_clock=self._wall_clock,
         )
@@ -282,14 +281,14 @@ class CrawlComposer:
         """The crawl from its start to its stop, its last sends through a notifier of their own."""
         return CrawlerLifecycle(
             node_id=self._node_id,
-            dispatch=self.dispatch,
+            event_dispatcher=self.event_dispatcher,
             catalog_reevaluator=CatalogReevaluator(
                 file_evaluator=self.file_evaluator,
                 catalog_scan_reader=SqliteCatalogScanReader(self._catalog),
                 progress_every_files=_REEVALUATION_PROGRESS_EVERY_FILES,
                 shutdown_request_reader=self._shutdown_request_reader,
                 monotonic_clock=self._monotonic_clock,
-                dispatch=self.dispatch,
+                event_dispatcher=self.event_dispatcher,
                 node_id=self._node_id,
                 logger=self._logger_factory(CatalogReevaluator.__module__),
             ),
@@ -326,7 +325,7 @@ class CrawlComposer:
                 client=self._amule_client,
                 wall_clock=self._wall_clock,
                 monotonic_clock=self._monotonic_clock,
-                dispatch=self.dispatch,
+                event_dispatcher=self.event_dispatcher,
                 status_reading_writer=self._status_reading_writer,
                 node_health=self.node_health,
                 client_dependency=client_dependency(
@@ -354,7 +353,7 @@ class CrawlComposer:
             lost_after=download.lost_after,
             wall_clock=self._wall_clock,
             monotonic_clock=self._monotonic_clock,
-            dispatch=self.dispatch,
+            event_dispatcher=self.event_dispatcher,
             node_id=self._node_id,
             logger=self._logger_factory(DownloadTracker.__module__),
         )
@@ -374,7 +373,7 @@ class CrawlComposer:
                         targets=self._config.targets,
                         download_tracker=tracker,
                         wall_clock=self._wall_clock,
-                        dispatch=self.dispatch,
+                        event_dispatcher=self.event_dispatcher,
                         node_health=self.node_health,
                         download_disk_dependency=download_disk_dependency(
                             self._client_name,
@@ -389,7 +388,7 @@ class CrawlComposer:
                         tracked_download_writer=self.tracked_download_store,
                         tracked_download_reader=self.tracked_download_store,
                         observation_reader=self.observation_store,
-                        dispatch=self.dispatch,
+                        event_dispatcher=self.event_dispatcher,
                         node_id=self._node_id,
                         logger=self._logger_factory(DownloadStarter.__module__),
                     ),
@@ -415,7 +414,7 @@ class CrawlComposer:
                     time_between_source_reads=download.time_between_source_reads,
                     wall_clock=self._wall_clock,
                     monotonic_clock=self._monotonic_clock,
-                    dispatch=self.dispatch,
+                    event_dispatcher=self.event_dispatcher,
                     node_id=self._node_id,
                     logger=self._logger_factory(SourceWatcher.__module__),
                 ),
@@ -432,12 +431,12 @@ class CrawlComposer:
             cataloguer=Cataloguer(
                 observation_writer=self.observation_store,
                 file_evaluator=self.file_evaluator,
-                dispatch=self.dispatch,
+                event_dispatcher=self.event_dispatcher,
                 wall_clock=self._wall_clock,
                 node_id=self._node_id,
                 logger=self._logger_factory(Cataloguer.__module__),
             ),
-            dispatch=self.dispatch,
+            event_dispatcher=self.event_dispatcher,
             logger=self._logger_factory(SearchWorker.__module__),
         )
         backoff_saver = BackoffSaver(

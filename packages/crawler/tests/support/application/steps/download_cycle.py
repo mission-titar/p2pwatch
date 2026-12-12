@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store import (
     SqliteTrackedDownloadStore,
 )
+from p2pwatch.application.ports.driven.event_dispatcher import EventDispatcher
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.wall_clock import WallClock
@@ -15,7 +16,6 @@ from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
-from p2pwatch.application.steps.observability_dispatcher import EventDispatch
 from p2pwatch.domain.download.candidate import DownloadCandidate
 from p2pwatch.domain.download.disk_space import download_disk_dependency
 from p2pwatch.domain.download.states import FailureReason, WaitingReason
@@ -28,13 +28,13 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.watched_activity import WatchedDownloads
 from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
 from tests.fakes.adapters.driven.fake_logger import FakeLogger
 from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationReader
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 
 NODE_ID = NodeId("n1")
@@ -126,13 +126,13 @@ def build_cycle(
     free_space_meter: FreeSpaceMeter | None = None,
     min_free: int = 0,
     lost_after: timedelta = timedelta(days=1),
-    dispatch: EventDispatch | None = None,
+    event_dispatcher: EventDispatcher | None = None,
     targets: Sequence[TargetSegment] | None = None,
     fake_time: FakeTime | None = None,
     logger: FakeLogger | None = None,
     wall_clock: WallClock | None = None,
     health_logger: FakeLogger | None = None,
-    health_dispatch: EventDispatch | None = None,
+    health_event_dispatcher: EventDispatcher | None = None,
     poll_interval_seconds: float = 30.0,
     waker: FakeWaker | None = None,
     wait_clock: MonotonicClock | None = None,  # the wait's own: the tracker reads fake_time's
@@ -143,10 +143,12 @@ def build_cycle(
     decision_reader = decision_reader or FakeDecisionReader()
     observation_reader = observation_reader or FakeObservationReader()
     targets = targets if targets is not None else TARGETS
-    dispatch = dispatch or FakeEventDispatch()
+    event_dispatcher = event_dispatcher or FakeEventDispatcher()
     logger = logger or FakeLogger()
     # As the composition wires it, unless a test reads the alerts apart from the steps' events.
-    node_health = build_node_health(dispatch=health_dispatch or dispatch, logger=health_logger)
+    node_health = build_node_health(
+        event_dispatcher=health_event_dispatcher or event_dispatcher, logger=health_logger
+    )
     download_labeler = DownloadLabeler(
         observation_reader=observation_reader,
         decision_reader=decision_reader,
@@ -160,7 +162,7 @@ def build_cycle(
         lost_after=lost_after,
         wall_clock=wall_clock,
         monotonic_clock=fake_time.monotonic,
-        dispatch=dispatch,
+        event_dispatcher=event_dispatcher,
         node_id=NODE_ID,
         logger=logger,
     )
@@ -178,7 +180,7 @@ def build_cycle(
             targets=targets,
             download_tracker=download_tracker,
             wall_clock=wall_clock,
-            dispatch=dispatch,
+            event_dispatcher=event_dispatcher,
             node_health=node_health,
             download_disk_dependency=download_disk_dependency(
                 ClientName("amuled"), min_free_bytes=min_free, node_id=NODE_ID
@@ -191,7 +193,7 @@ def build_cycle(
             tracked_download_writer=tracked_download_store,
             tracked_download_reader=tracked_download_store,
             observation_reader=observation_reader,
-            dispatch=dispatch,
+            event_dispatcher=event_dispatcher,
             node_id=NODE_ID,
             logger=logger,
         ),

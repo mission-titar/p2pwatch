@@ -9,8 +9,8 @@ line is sent untitled, its second line under its first, its severity mapped. Eve
 markdown (a Discord embed) with every ``@`` neutralised, and each apprise object's asset names the
 node (spec discord-embed-notifications §4). Any answer but a success raises
 ``NotificationRefusedError``, a URL apprise could not load included. ``apprise_factory`` builds
-an apprise object: ``apprise.Apprise`` from the composition. The timeout lives in the dispatch
-step, which absorbs a failed send.
+an apprise object: ``apprise.Apprise`` from the composition. The timeout lives in the notifier's
+job, which absorbs a failed send.
 
 DECISION (audit 2026-06-23 / security-network#2): the apprise egress (Slack, Discord, SMTP,
 etc. webhooks) traverses the crawler's HOST network, not the VPN. The packaging spec accepts this

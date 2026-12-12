@@ -45,6 +45,7 @@ from p2pwatch.domain.observation import FileObservation, ReportedFile
 from p2pwatch.domain.search.backoff import BackoffKey, BackoffState
 from tests.fakes.adapters.driven.fake_backoff_state_store import FakeBackoffStateStore
 from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlockingMonotonicClock
+from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_jitter_generator import FakeJitterGenerator
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_loop_watchdog import FakeLoopWatchdog
@@ -52,7 +53,6 @@ from tests.fakes.adapters.driven.fake_notifier import ONE_DESTINATION_PER_AUDIEN
 from tests.fakes.adapters.driven.fake_shutdown_request_store import FakeShutdownRequestStore
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_waker import FakeWaker
-from tests.fakes.application.steps.fake_event_dispatch import FakeEventDispatch
 from tests.support.application.steps.node_health import build_node_health
 
 _NODE_ID = NodeId("titar-node")
@@ -142,11 +142,11 @@ class _Crawl:
     ) -> None:
         self.steps: list[str] = []
         self.backoff_states_seen_by_jobs: list[dict[BackoffKey, BackoffState]] = []
-        self.dispatch = FakeEventDispatch()
+        self.dispatch = FakeEventDispatcher()
         self.outbox = AsyncioPendingNotificationStore()
         self.notifier = FakeNotifier()
         self.logger = FakeLogger()
-        self.reports = FakeEventDispatch()
+        self.reports = FakeEventDispatcher()
         self.shutdown_request = FakeShutdownRequestStore()
         self.fake_time = FakeTime()
         self.backoff_state_store = FakeBackoffStateStore()
@@ -169,7 +169,7 @@ class _Crawl:
                 _JobWaitingForTheStop("status", on_start=self._job_started),
             )
         )
-        node_health = build_node_health(dispatch=self.dispatch)
+        node_health = build_node_health(event_dispatcher=self.dispatch)
         supervisor = Supervisor(
             jobs=[SupervisedJob(job=job, time_limit=timedelta(days=1)) for job in jobs],
             shutdown_request_reader=self.shutdown_request,
@@ -181,7 +181,7 @@ class _Crawl:
         )
         self.crawler_lifecycle = CrawlerLifecycle(
             node_id=_NODE_ID,
-            dispatch=self.dispatch,
+            event_dispatcher=self.dispatch,
             catalog_reevaluator=CatalogReevaluator(
                 file_evaluator=FileEvaluator(
                     observation_reader=observation_store,
@@ -189,7 +189,7 @@ class _Crawl:
                     decision_reader=decision_store,
                     engine=engine,
                     waker=FakeWaker(),
-                    dispatch=self.dispatch,
+                    event_dispatcher=self.dispatch,
                     wall_clock=self.fake_time.wall,
                     node_id=_NODE_ID,
                 ),
@@ -198,7 +198,7 @@ class _Crawl:
                 shutdown_request_reader=self.shutdown_request,
                 monotonic_clock=self.fake_time.monotonic,
                 # Its own: the lifecycle's tests count the events of the start alone.
-                dispatch=self.reports,
+                event_dispatcher=self.reports,
                 node_id=_NODE_ID,
                 logger=FakeLogger(),
             ),
