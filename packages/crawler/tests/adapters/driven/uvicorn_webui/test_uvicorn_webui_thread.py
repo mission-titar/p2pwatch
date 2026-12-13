@@ -6,7 +6,7 @@ import logging
 import socket
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
 
 import httpx
 import pytest
@@ -16,7 +16,10 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import AppScope
-from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_webui_thread import UvicornWebuiThread
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_webui_thread import (
+    UvicornWebuiThread,
+    serving_webui,
+)
 from tests.fakes.adapters.driven.fake_app_scope import FakeAppScope
 
 _THREAD_LOGGER = "p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread"
@@ -31,10 +34,10 @@ def _app_scope() -> FakeAppScope:
     return FakeAppScope(Starlette(routes=[Route("/", _ok)]))
 
 
-def _webui_thread(
+def _serving_webui(
     app_scope: AppScope, *, address: tuple[str, int] = ("127.0.0.1", 0)
-) -> UvicornWebuiThread:
-    return UvicornWebuiThread(
+) -> AbstractAsyncContextManager[UvicornWebuiThread]:
+    return serving_webui(
         app_scope, address=address, start_timeout_seconds=5.0, join_timeout_seconds=5.0
     )
 
@@ -87,7 +90,7 @@ async def test_it_serves_the_webui_on_a_thread_of_its_own() -> None:
         probe.bind(("127.0.0.1", 0))
         address = probe.getsockname()
 
-    async with _webui_thread(_app_scope(), address=address) as webui_thread:
+    async with _serving_webui(_app_scope(), address=address) as webui_thread:
         assert webui_thread.is_alive()
         assert await _served(address) == "ok"
         assert len(_webui_threads()) == 1
@@ -97,7 +100,7 @@ async def test_it_serves_the_webui_on_a_thread_of_its_own() -> None:
 async def test_no_webui_thread_is_left_after_its_exit() -> None:
     app_scope = _app_scope()
 
-    async with _webui_thread(app_scope) as webui_thread:
+    async with _serving_webui(app_scope) as webui_thread:
         await webui_thread.relaunch()
 
     assert app_scope.threads == [_ENTER, _EXIT, _ENTER, _EXIT]
@@ -108,7 +111,7 @@ async def test_no_webui_thread_is_left_after_its_exit() -> None:
 async def test_a_webui_whose_thread_ended_serves_again_once_relaunched() -> None:
     with socket.socket() as holder:
         address = _held(holder)
-        async with _webui_thread(_app_scope(), address=address) as webui_thread:
+        async with _serving_webui(_app_scope(), address=address) as webui_thread:
             _webui_threads_joined()  # its bind failed: the port is held elsewhere
             ended = not webui_thread.is_alive()
             holder.close()
@@ -124,7 +127,7 @@ async def test_a_webui_relaunched_after_its_thread_ended_serves_in_a_scope_of_it
     app_scope = _app_scope()
     with socket.socket() as holder:
         address = _held(holder)
-        async with _webui_thread(app_scope, address=address) as webui_thread:
+        async with _serving_webui(app_scope, address=address) as webui_thread:
             holder.close()  # the first thread's bind failed: the port was held elsewhere
 
             await webui_thread.relaunch()
@@ -136,7 +139,7 @@ async def test_a_webui_relaunched_after_its_thread_ended_serves_in_a_scope_of_it
 async def test_a_relaunch_stops_the_latest_thread_before_serving_on_one_built_anew() -> None:
     app_scope = _app_scope()
 
-    async with _webui_thread(app_scope) as webui_thread:
+    async with _serving_webui(app_scope) as webui_thread:
         await webui_thread.relaunch()
 
         assert app_scope.threads == [_ENTER, _EXIT, _ENTER]
@@ -150,7 +153,7 @@ async def test_a_webui_on_a_port_held_elsewhere_is_served_then_relaunched_withou
     with socket.socket() as holder:
         address = _held(holder)
         with caplog.at_level(logging.INFO, logger=_THREAD_LOGGER):
-            async with _webui_thread(_app_scope(), address=address) as webui_thread:
+            async with _serving_webui(_app_scope(), address=address) as webui_thread:
                 await webui_thread.relaunch()
 
     # Each bind failed, ending its thread, which the watch then finds ended.
@@ -158,15 +161,15 @@ async def test_a_webui_on_a_port_held_elsewhere_is_served_then_relaunched_withou
     assert _webui_threads() == []
 
 
-async def _serve_then_stop(webui_thread: UvicornWebuiThread) -> None:
-    async with webui_thread:
+async def _serve_then_stop(serving: AbstractAsyncContextManager[UvicornWebuiThread]) -> None:
+    async with serving:
         pass
 
 
 @pytest.mark.asyncio
 async def test_a_start_cut_while_its_thread_binds_stops_that_thread() -> None:
     app_scope = _app_scope()
-    serving = asyncio.create_task(_serve_then_stop(_webui_thread(app_scope)))
+    serving = asyncio.create_task(_serve_then_stop(_serving_webui(app_scope)))
     await asyncio.sleep(0)  # noqa: TID251  # the thread starts, the start waits for its bind
 
     serving.cancel()
@@ -180,7 +183,7 @@ async def test_a_start_cut_while_its_thread_binds_stops_that_thread() -> None:
 @pytest.mark.asyncio
 async def test_a_relaunch_cut_while_its_thread_binds_stops_that_thread() -> None:
     app_scope = _OpeningsHeldAfterTheFirst()
-    async with _webui_thread(app_scope) as webui_thread:
+    async with _serving_webui(app_scope) as webui_thread:
         relaunching = asyncio.create_task(webui_thread.relaunch())
         # The latest stopped, the new thread binds.
         await asyncio.to_thread(app_scope.held.wait, 5.0)

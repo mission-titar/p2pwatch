@@ -6,7 +6,7 @@ import faulthandler
 import os
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
 from datetime import timedelta
 from pathlib import Path
 
@@ -40,7 +40,10 @@ from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
 from p2pwatch.adapters.driven.threading_ticker import ThreadingTicker
 from p2pwatch.adapters.driven.uuid4_node_id_generator import Uuid4NodeIdGenerator
 from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_server_thread import AppScope
-from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_webui_thread import UvicornWebuiThread
+from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_webui_thread import (
+    UvicornWebuiThread,
+    serving_webui,
+)
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
 from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
@@ -255,10 +258,10 @@ class ProcessComposer(AppScope):
                 request_shutdown_service=self.request_shutdown_service,
             ).app
 
-    def webui_thread(self) -> UvicornWebuiThread:
+    def webui_thread(self) -> AbstractAsyncContextManager[UvicornWebuiThread]:
         """The read-only webui, served once entered on threads of its own, each serving the app of
         a reading composer on the connections it opens."""
-        return UvicornWebuiThread(
+        return serving_webui(
             self,
             address=self._webui_address,
             start_timeout_seconds=WEBUI_START_TIMEOUT_SECONDS,
