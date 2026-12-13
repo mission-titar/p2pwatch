@@ -272,10 +272,10 @@ Each marked `(Corrected: ...)` in the spec, but block 75's, which the approved s
 
 | Row | Held by |
 |---|---|
-| A reader follows a step's event | block 20; "find implementations" on `EventDispatcher/dispatch` left to the lead (below) |
-| A reader follows the webui's relaunch from its watch | block 35; `WebuiThread/relaunch` left to the lead |
-| A reader follows a connection's opening | block 80; `ConnectionScope/_open` left to the lead; `git grep -n -E "\((ConnectionScope\|CopyConnector)\)" -- packages` lists the four scopes and the connector |
-| A migration's progress line, a database's shutdown check, the copier's reader, the webui's app | blocks 40, 70, 80, 30; `AppScope/open_app` listed `ProcessComposer` and `FakeAppScope` at block 35, and four by the class bases at block 150's tip (the review): `_AppScopeFailingAtItsEntry` and `_OpeningsHeldAfterTheFirst` too, two test-local subclasses; the others left to the lead |
+| A reader follows a step's event | block 20; "find implementations" on `EventDispatcher/dispatch` (below) |
+| A reader follows the webui's relaunch from its watch | block 35; `WebuiThread/relaunch` (below) |
+| A reader follows a connection's opening | block 80; `ConnectionScope/_open` (below); `git grep -n -E "\((ConnectionScope\|CopyConnector)\)" -- packages` lists the four scopes and the connector |
+| A migration's progress line, a database's shutdown check, the copier's reader, the webui's app | blocks 40, 70, 80, 30; `AppScope/open_app` listed `ProcessComposer` and `FakeAppScope` at block 35, and four by the class bases at block 150's tip (the review): `_AppScopeFailingAtItsEntry` and `_OpeningsHeldAfterTheFirst` too, two test-local subclasses; all four (below) |
 | The composition's loggers, the matcher's attributes, the config's reads, the command line's paths | blocks 100, 90; `git grep -nw` finds no `LoggerFactory`, `AttributeExtractor`, `FileRead`, `CwdResolver` outside the dated directories |
 | A callback `Protocol` written in `src` outside an adapter | `no-protocol-outside-adapters` (blocks 150 and 160): its test, and the probes below |
 | One written in an adapter | passes the rule (the probes) |
@@ -304,13 +304,15 @@ Each marked `(Corrected: ...)` in the spec, but block 75's, which the approved s
 - **The rule**: `ast-grep test` passes (27 rules), the probes above, `ast-grep scan` clean.
 - **The logger names**: `git diff origin/main...HEAD -- docs ':!docs/contributing' deploy` prints one changed line,
   `docs/migration-4x.md`'s dispatcher name.
-- **Left to the lead, Serena reconnected**: "find implementations" on `EventDispatcher/dispatch`,
-  `WebuiThread/relaunch`, `ConnectionScope/_open`, `ProgressLine/report`,
-  `ShutdownRequestReader/is_shutdown_requested`, `CopyConnector/interruptible_reader`, `AppScope/open_app`. Blocks 10,
-  20, 35, 40, 50 and 60 each found Serena's index blind to the files they created or edited outside it. The review
-  listed them by the class bases at `3056d79a`: `EventDispatcher` 3, `WebuiThread` 2, `ConnectionScope` 4, `Progress`
-  5, `ShutdownRequestReader` 1, `CopyConnector` 1, `AppScope` 4.
-
+- **"Find implementations"** (Serena's `find_implementations`, pyrefly), run by the lead at `056273cf` once the
+  operator had reconnected Serena (2026-12-13): `EventDispatcher/dispatch` gives `ObservabilityEventDispatcher`,
+  `FakeEventDispatcher`, `FakeRefusingEventDispatcher`; `WebuiThread/relaunch` `UvicornWebuiThread`, `FakeWebuiThread`;
+  `ConnectionScope/_open` the four scopes; `ProgressLine/report` `_MigrationsProgressLine`, `_ReclaimProgressLine`,
+  `_CopyProgressLine`, `_ComparisonProgressLine`, `FakeProgressLine`; `ShutdownRequestReader/is_shutdown_requested`
+  `AsyncioShutdownRequestStore`; `CopyConnector/interruptible_reader` `SqliteDatabaseConnector`; `AppScope/open_app`
+  `ProcessComposer`, `FakeAppScope` and the two test-local subclasses. On `main`, `EventDispatch/__call__` gave `[]`
+  (C3). Blocks 10, 20, 35, 40, 50 and 60 each found Serena's index blind to the files they created or edited outside
+  it, until a reconnect.
 ## What must not change
 
 | Check | Result |
@@ -362,7 +364,6 @@ Each marked `(Corrected: ...)` in the spec, but block 75's, which the approved s
 
 ## Not validated
 
-- **"Find implementations"** at the lot's tip (appendix B): left to the lead, Serena reconnected.
 - **The Docker integration suites** ran locally in block 140 alone (`compose_integration`, 21 passed under Docker
   Desktop); continuous integration runs them on each pull request, block 155's change to the webui thread included.
 - **A wake written from another thread while the virtual loop runs** (75): the tests' wakes all come from the loop's
@@ -390,6 +391,6 @@ stay open as section 6 says; lot 7's guide already holds the dispatcher's new na
 
 ## Next step
 
-The lead watches 155's and 160's first runs and runs "find implementations" with Serena reconnected; it rebases the
-stack onto `main` if it moved, and the operator reads the stack, #944 to the closing block's pull request, and merges it
+155's and 160's first runs are green (`49158790729`, `49158798706`), and "find implementations" holds (above). The
+lead rebases the stack onto `main` if it moved, and the operator reads the stack, #944 to the closing block's pull request, and merges it
 with `gh stack merge --rebase`. A release is the operator's decision, v5 planned after lots 5 to 7.
