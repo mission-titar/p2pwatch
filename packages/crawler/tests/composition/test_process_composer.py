@@ -6,7 +6,7 @@ import signal
 import socket
 import sqlite3
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -105,18 +105,14 @@ async def test_the_last_resort_is_set_its_margin_past_the_shutdown_deadline(
 
 
 @pytest.mark.asyncio
-async def test_a_shutdown_requested_on_another_thread_is_read_on_the_run_s_loop(
-    tmp_path: Path,
-) -> None:
+async def test_a_shutdown_requested_on_another_thread_wakes_the_run_s_wait(tmp_path: Path) -> None:
     composer = _composer(tmp_path)
+    waiting = asyncio.create_task(composer.shutdown_request_store.wait_until_shutdown_requested())
+    await asyncio.sleep(0)  # noqa: TID251  # the wait begins
 
     await asyncio.to_thread(_request_the_shutdown, composer)
-    with suppress(TimeoutError):
-        await asyncio.wait_for(
-            composer.shutdown_request_store.wait_until_shutdown_requested(), _WAIT_SECONDS
-        )
 
-    assert composer.shutdown_request_store.is_shutdown_requested()
+    await asyncio.wait_for(waiting, _WAIT_SECONDS)
 
 
 @pytest.mark.asyncio
@@ -213,12 +209,12 @@ async def test_each_webui_thread_is_a_new_one_serving_the_webui_at_its_address(
         probe.bind(("127.0.0.1", 0))
         host, port = probe.getsockname()
     composer = _composer(tmp_path, webui_address=(host, port))
-    webui_thread = composer.webui_thread()
+    serving = composer.webui_thread()
 
-    async with webui_thread, httpx.AsyncClient() as http:
+    async with serving, httpx.AsyncClient() as http:
         health = await http.get(f"http://{host}:{port}/health")
 
-    assert (health.status_code, composer.webui_thread() is not webui_thread) == (200, True)
+    assert (health.status_code, composer.webui_thread() is not serving) == (200, True)
 
 
 async def _get(app: Starlette, *, path: str) -> httpx.Response:
@@ -239,7 +235,7 @@ def _served_in_scope(opening: AbstractContextManager[Starlette]) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_the_reading_app_reads_both_databases_on_connections_the_entering_thread_opens(
+async def test_the_opened_app_reads_both_databases_on_connections_the_entering_thread_opens(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
@@ -259,7 +255,7 @@ async def test_the_reading_app_reads_both_databases_on_connections_the_entering_
 
 
 @pytest.mark.asyncio
-async def test_both_read_connections_close_at_the_reading_app_s_exit(
+async def test_both_read_connections_close_at_the_opened_app_s_exit(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
@@ -276,7 +272,7 @@ async def test_both_read_connections_close_at_the_reading_app_s_exit(
 
 
 @pytest.mark.asyncio
-async def test_both_read_connections_close_at_the_reading_app_s_exit_on_an_error_in_its_body(
+async def test_both_read_connections_close_at_the_opened_app_s_exit_on_an_error_in_its_body(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
@@ -293,7 +289,7 @@ async def test_both_read_connections_close_at_the_reading_app_s_exit_on_an_error
 
 
 @pytest.mark.asyncio
-async def test_a_database_the_thread_cannot_open_fails_the_reading_app_s_entry(
+async def test_a_database_the_thread_cannot_open_fails_the_app_s_opening(
     *, tmp_path: Path, catalog_connection: sqlite3.Connection
 ) -> None:
     composer = _composer(tmp_path)

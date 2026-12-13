@@ -298,7 +298,13 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
 - `WebuiThreadBuilder` goes: `UvicornWebuiThread(app_scope, *, address, start_timeout_seconds, join_timeout_seconds)`
   builds each thread by `UvicornServerThread`'s class.
 - `serve_webui` goes: `UvicornWebuiThread` is an async context manager, serving on a thread built anew at its entry,
-  stopping the latest at its exit; `CrawlerComposition.run` enters `composer.webui_thread()`.
+  stopping the latest at its exit; `CrawlerComposition.run` enters `composer.webui_thread()`. (Corrected: in the
+  closing block, the holistic review finding an instance whose two methods raise before its entry, the operator's
+  choice, 2026-12-13: `UvicornWebuiThread(first, *, app_scope, address, start_timeout_seconds, join_timeout_seconds)`
+  is built on its first thread, started, and `serving_webui(app_scope, *, address, start_timeout_seconds,
+  join_timeout_seconds)`, an async context manager function of its module, starts that thread, yields the instance
+  and stops the latest at its exit, as `serve_webui` did with `ServedWebui`; `ProcessComposer.webui_thread()`
+  returns it, and the moved tests enter `serving_webui(FakeAppScope(...), ...)`.)
 - `AppScope` becomes an abstract class of the adapter's module, `open_app() -> AbstractContextManager[Starlette]`,
   which `UvicornServerThread` enters on its own thread. `ProcessComposer` implements it: its `reading_app` becomes
   `open_app`, and `webui_thread()` passes `self` (the operator's choice, 2026-12-11: no class added, the composer
