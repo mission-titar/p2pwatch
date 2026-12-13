@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 
 from p2pwatch.application.ports.driven.ticker import Ticker
-from tests.fakes.adapters.driven.fake_progress import FakeProgress
+from tests.fakes.adapters.driven.fake_progress_line import FakeProgressLine
 
 _PERIOD = timedelta(milliseconds=10)
 _TIMEOUT = timedelta(seconds=5)
@@ -27,35 +27,35 @@ class TickerContract(ABC):
 
     def test_ticking_raises_what_its_block_raises(self, ticker: Ticker) -> None:
         with (
-            pytest.raises(ValueError, match="the operation failed"),
-            ticker.ticking(FakeProgress(), period=_PERIOD),
+            pytest.raises(ValueError, match="the block failed"),
+            ticker.ticking(FakeProgressLine(), period=_PERIOD),
         ):
-            raise ValueError("the operation failed")
+            raise ValueError("the block failed")
 
-    def test_each_tick_comes_a_period_after_the_previous_while_the_operation_runs(
+    def test_each_tick_comes_a_period_after_the_previous_while_the_block_runs(
         self, ticker: Ticker
     ) -> None:
-        progress = FakeProgress()
+        progress_line = FakeProgressLine()
 
-        with ticker.ticking(progress, period=_PERIOD):
+        with ticker.ticking(progress_line, period=_PERIOD):
             self.let_periods_pass(ticker, periods=3)
-            assert progress.wait_for(3)
-        starts = [timedelta(0), *progress.elapsed[:-1]]
+            assert progress_line.wait_for(3)
+        starts = [timedelta(0), *progress_line.elapsed[:-1]]
         less_a_microsecond = _PERIOD - timedelta(microseconds=1)
         assert all(
             elapsed - start >= less_a_microsecond
-            for start, elapsed in zip(starts, progress.elapsed, strict=True)
+            for start, elapsed in zip(starts, progress_line.elapsed, strict=True)
         )
 
     def test_no_tick_comes_once_the_block_has_exited(self, ticker: Ticker) -> None:
-        progress = FakeProgress()
+        progress_line = FakeProgressLine()
 
-        with ticker.ticking(progress, period=_PERIOD):
+        with ticker.ticking(progress_line, period=_PERIOD):
             self.let_periods_pass(ticker, periods=1)
-            assert progress.wait_for(1)
-        count = len(progress.elapsed)
+            assert progress_line.wait_for(1)
+        count = len(progress_line.elapsed)
         self.let_periods_pass(ticker, periods=1)
-        assert not progress.wait_for(count + 1, timeout=10 * _PERIOD)
+        assert not progress_line.wait_for(count + 1, timeout=10 * _PERIOD)
 
     def test_the_block_exits_without_waiting_for_its_period(self, ticker: Ticker) -> None:
         exited = threading.Event()
@@ -75,6 +75,6 @@ class _HourLongPeriodBlock:
     exited: threading.Event
 
     def __call__(self) -> None:
-        with self.ticker.ticking(FakeProgress(), period=timedelta(hours=1)):
+        with self.ticker.ticking(FakeProgressLine(), period=timedelta(hours=1)):
             pass
         self.exited.set()

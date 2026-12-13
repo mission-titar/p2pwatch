@@ -51,7 +51,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.variants import (
 )
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.memory_releaser import MemoryReleaser
-from p2pwatch.application.ports.driven.progress import Progress
+from p2pwatch.application.ports.driven.progress_line import ProgressLine
 from p2pwatch.application.ports.driven.shutdown_request_reader import ShutdownRequestReader
 from p2pwatch.application.ports.driven.ticker import Ticker
 from p2pwatch.domain.gigabytes import gigabytes
@@ -220,10 +220,10 @@ class ReadOnlyConnectionScope(ConnectionScope):
 
 class InterruptibleReadOnlyConnectionScope(ConnectionScope):
     """A database read-only, a requested shutdown interrupting its statements: the connector's
-    ``read_only``, which the pre-migration copier reads its copies through."""
+    ``interruptible_reader``, which the pre-migration copier reads its copies through."""
 
     def __init__(self, path: Path, *, shutdown_request_reader: ShutdownRequestReader) -> None:
-        super().__init__(opening_call=f"read_only({path})")
+        super().__init__(opening_call=f"interruptible_reader({path})")
         self._path = path
         self._shutdown_request_reader = shutdown_request_reader
 
@@ -304,7 +304,7 @@ class SqliteDatabaseConnector(CopyConnector):
             shutdown_request_reader=self._shutdown_request_reader,
         )
 
-    def read_only(self, path: Path) -> InterruptibleReadOnlyConnectionScope:
+    def interruptible_reader(self, path: Path) -> InterruptibleReadOnlyConnectionScope:
         """``reader``'s scope, a requested shutdown interrupting its statements."""
         return InterruptibleReadOnlyConnectionScope(
             path, shutdown_request_reader=self._shutdown_request_reader
@@ -438,7 +438,7 @@ def _apply_migrations(
     step = _BlockStep()
     # No finally: a failed block fails the open, which closes the connection.
     try:
-        with ticker.ticking(_MigrationsProgress(path=path, step=step), period=_PROGRESS_PERIOD):
+        with ticker.ticking(_MigrationsProgressLine(path=path, step=step), period=_PROGRESS_PERIOD):
             _run_in_one_transaction(connection, migrations=pending.migrations, step=step)
     except sqlite3.Error as error:
         if error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
@@ -466,7 +466,7 @@ class _BlockStep:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _MigrationsProgress(Progress):
+class _MigrationsProgressLine(ProgressLine):
     """The migrations' progress line, naming the step of the block running."""
 
     path: Path
@@ -531,7 +531,7 @@ def _reclaim(
         freelist_count * 100 // page_count,
     )
     try:
-        with ticker.ticking(_ReclaimProgress(path=path), period=_PROGRESS_PERIOD):
+        with ticker.ticking(_ReclaimProgressLine(path=path), period=_PROGRESS_PERIOD):
             _vacuum(connection)
     except sqlite3.Error as error:
         if error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
@@ -551,7 +551,7 @@ def _reclaim(
 
 
 @dataclass(frozen=True, kw_only=True)
-class _ReclaimProgress(Progress):
+class _ReclaimProgressLine(ProgressLine):
     """The reclaim's progress line."""
 
     path: Path

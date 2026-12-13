@@ -7,7 +7,7 @@ from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClo
 from p2pwatch.adapters.driven.threading_ticker import ThreadingTicker
 from p2pwatch.application.ports.driven.ticker import Ticker
 from tests.contracts.application.ports.driven.ticker_contract import TickerContract
-from tests.fakes.adapters.driven.fake_progress import FakeProgress
+from tests.fakes.adapters.driven.fake_progress_line import FakeProgressLine
 
 
 class TestThreadingTicker(TickerContract):
@@ -19,12 +19,12 @@ class TestThreadingTicker(TickerContract):
         """Its time passes alone."""
 
 
-def test_a_tick_runs_on_another_thread_than_the_operation() -> None:
-    progress = FakeProgress()
+def test_a_tick_runs_on_another_thread_than_the_block() -> None:
+    progress_line = FakeProgressLine()
 
     with ThreadingTicker(AsyncioMonotonicClock()).ticking(
-        progress, period=timedelta(milliseconds=10)
+        progress_line, period=timedelta(milliseconds=10)
     ):
-        assert progress.wait_for(1)
+        assert progress_line.wait_for(1)
 
-    assert threading.get_ident() not in progress.threads
+    assert threading.get_ident() not in progress_line.threads

@@ -1,12 +1,12 @@
 import threading
 from datetime import timedelta
 
-from p2pwatch.application.ports.driven.progress import Progress
+from p2pwatch.application.ports.driven.progress_line import ProgressLine
 
 _TIMEOUT = timedelta(seconds=5)
 
 
-class FakeProgress(Progress):
+class FakeProgressLine(ProgressLine):
     """Keeps each report's elapsed time and thread, and lets a test wait for the ``count``-th."""
 
     def __init__(self) -> None:

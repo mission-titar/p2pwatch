@@ -3,13 +3,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 
-from p2pwatch.application.ports.driven.progress import Progress
+from p2pwatch.application.ports.driven.progress_line import ProgressLine
 from p2pwatch.application.ports.driven.ticker import Ticker
 
 
 @dataclass(kw_only=True)
 class _OpenBlock:
-    progress: Progress
+    progress_line: ProgressLine
     period: timedelta
     elapsed: timedelta = timedelta(0)
 
@@ -23,9 +23,9 @@ class FakeTicker(Ticker):
         self._open_block: _OpenBlock | None = None
 
     @contextmanager
-    def ticking(self, progress: Progress, *, period: timedelta) -> Iterator[None]:
+    def ticking(self, progress_line: ProgressLine, *, period: timedelta) -> Iterator[None]:
         self.periods.append(period)
-        self._open_block = _OpenBlock(progress=progress, period=period)
+        self._open_block = _OpenBlock(progress_line=progress_line, period=period)
         try:
             yield
         finally:
@@ -34,4 +34,4 @@ class FakeTicker(Ticker):
     def tick(self) -> None:
         if self._open_block is not None:
             self._open_block.elapsed += self._open_block.period
-            self._open_block.progress.report(elapsed=self._open_block.elapsed)
+            self._open_block.progress_line.report(elapsed=self._open_block.elapsed)

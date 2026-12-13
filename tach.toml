@@ -271,7 +271,7 @@ layer = "adapters"
 depends_on = [
   "p2pwatch.domain",
   "p2pwatch.application.ports.driven.monotonic_clock",
-  "p2pwatch.application.ports.driven.progress",
+  "p2pwatch.application.ports.driven.progress_line",
   "p2pwatch.application.ports.driven.ticker",
 ]
 
@@ -341,7 +341,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.source_observation_writer",
   "p2pwatch.application.ports.driven.source_reader",
   "p2pwatch.application.ports.driven.memory_releaser",
-  "p2pwatch.application.ports.driven.progress",
+  "p2pwatch.application.ports.driven.progress_line",
   "p2pwatch.application.ports.driven.sql_executor",
   "p2pwatch.application.ports.driven.ticker",
   "p2pwatch.application.ports.driven.wall_clock",
@@ -673,10 +673,10 @@ depends_on = ["p2pwatch.domain"]
 [[modules]]
 path = "p2pwatch.application.ports.driven.ticker"
 layer = "ports"
-depends_on = ["p2pwatch.application.ports.driven.progress"]
+depends_on = ["p2pwatch.application.ports.driven.progress_line"]
 
 [[modules]]
-path = "p2pwatch.application.ports.driven.progress"
+path = "p2pwatch.application.ports.driven.progress_line"
 layer = "ports"
 depends_on = []
 

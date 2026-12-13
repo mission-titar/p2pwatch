@@ -22,7 +22,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
 )
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import PendingMigrations
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
-from p2pwatch.application.ports.driven.progress import Progress
+from p2pwatch.application.ports.driven.progress_line import ProgressLine
 from p2pwatch.application.ports.driven.ticker import Ticker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.domain.gigabytes import gigabytes
@@ -38,7 +38,7 @@ class CopyConnector(ABC):
     """Opens the copies the copier compares: ``SqliteDatabaseConnector``, which imports it."""
 
     @abstractmethod
-    def read_only(self, path: Path) -> AbstractContextManager[sqlite3.Connection]:
+    def interruptible_reader(self, path: Path) -> AbstractContextManager[sqlite3.Connection]:
         """``path`` opened read-only, a requested shutdown interrupting its statements."""
 
 
@@ -116,7 +116,7 @@ class SqlitePreMigrationCopier:
                 partial,
             )
             with self._ticker.ticking(
-                _CopyProgress(path=path, partial=partial, live_bytes=live_bytes),
+                _CopyProgressLine(path=path, partial=partial, live_bytes=live_bytes),
                 period=_PROGRESS_PERIOD,
             ):
                 # Outside any transaction, which VACUUM INTO refuses.
@@ -161,7 +161,7 @@ class SqlitePreMigrationCopier:
             path,
             latest,
         )
-        with self._ticker.ticking(_ComparisonProgress(path=path), period=_PROGRESS_PERIOD):
+        with self._ticker.ticking(_ComparisonProgressLine(path=path), period=_PROGRESS_PERIOD):
             same = _same_content(connection, copy=latest, connector=connector)
         if not same:
             return False
@@ -173,7 +173,7 @@ def _same_content(connection: sqlite3.Connection, *, copy: Path, connector: Copy
     """Whether ``copy`` holds the content of ``connection``'s database; a copy that cannot be read
     matches nothing and is left alone."""
     try:
-        with connector.read_only(copy) as candidate:
+        with connector.interruptible_reader(copy) as candidate:
             candidate_digest = database_digest(candidate)
     except (sqlite3.Error, PersistenceError) as error:
         if isinstance(error, sqlite3.Error) and error.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
@@ -184,7 +184,7 @@ def _same_content(connection: sqlite3.Connection, *, copy: Path, connector: Copy
 
 
 @dataclass(frozen=True, kw_only=True)
-class _CopyProgress(Progress):
+class _CopyProgressLine(ProgressLine):
     """The copy's progress line, the bytes ``partial`` holds of the database's ``live_bytes``."""
 
     path: Path
@@ -203,7 +203,7 @@ class _CopyProgress(Progress):
 
 
 @dataclass(frozen=True, kw_only=True)
-class _ComparisonProgress(Progress):
+class _ComparisonProgressLine(ProgressLine):
     """The comparison's progress line, with the latest copy an earlier start made."""
 
     path: Path
