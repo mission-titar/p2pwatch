@@ -104,7 +104,8 @@ checks that hold them: appendix B.
 | 130 | `test/callback-helpers-crawler-persistence` | the crawler's SQLite tests' helpers | 200 lines, 7 files |
 | 140 | `test/callback-helpers-crawler` | the crawler's other tests' helpers | 205 lines, 10 files |
 | 150 | `chore/no-protocol-outside-adapters` | the gate rule, `.claude/CLAUDE.md`, the architecture page | 80 lines, 7 files |
-| 160 | `docs/callback-protocols-wrap` | closing block | 120 lines, 19 files |
+| 155 | `refactor/review-design-and-names` | (Corrected: added in Wrap) the holistic review's design choices and names: `ProgressLine`, `CopyConnector.interruptible_reader`, `serving_webui`, the tests' names | (Corrected: 205 lines, 19 files) |
+| 160 | `docs/callback-protocols-wrap` | closing block | 120 lines, 19 files (Corrected: 92 lines, 17 files, once 155 split off) |
 
 One stack from `main`. Block 10 comes first, so that the dispatcher, once an adapter in block 20, reaches the
 notifications through a port; blocks 40 to 75 come before 80, whose scopes take the ticker's block, the meter's
@@ -119,7 +120,9 @@ block renames. Block 110 replaces one helper of the tests in the 18 fixtures tha
 agent's at `d050a7f0` (`.reviews/callback-protocols-estimates.md`), about 15 % either way, its blocks numbered otherwise
 (its 50a and 50b are 50 and 60, 70 is 80, and this table's rows 70 and 75 its "Block 70, third design" and "Block 75",
 the virtual loop's module added to the latter, 80a and 80b are 90 and 100, 90 is 110, 100a to 100c are 120 to 140, 110
-is 150); the closing block's is the previous lot's, 117 lines and 19 files.
+is 150); the closing block's is the previous lot's, 117 lines and 19 files. (Corrected: the closing block measured 297
+lines and 36 files, past the file bound, and split in Wrap into 155 and 160; the operator accepted a 20th block, past
+the lot's 19, 2026-12-13.)
 
 ## 6. Limits and scope
 
