@@ -753,7 +753,7 @@ def test_a_shutdown_requested_during_the_comparison_with_an_earlier_copy_stops_i
 def test_a_shutdown_requested_interrupts_a_read_only_scope_s_statement(tmp_path: Path) -> None:
     path = _seeded_catalog(tmp_path / "catalog.db")
     shutdown = AsyncioShutdownRequestStore()
-    with database_connector_with_shutdown(shutdown).read_only(path) as connection:
+    with database_connector_with_shutdown(shutdown).interruptible_reader(path) as connection:
         before = rows(connection, sql="SELECT native_id FROM files")
         shutdown.set_shutdown_requested()
         with pytest.raises(sqlite3.OperationalError, match="^interrupted$"):

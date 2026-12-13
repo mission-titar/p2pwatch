@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from typing import Protocol
 
-from p2pwatch.application.ports.driven.progress import Progress
+from p2pwatch.application.ports.driven.progress_line import ProgressLine
 from p2pwatch.application.ports.driven.ticker import Ticker
 
 
@@ -18,6 +18,6 @@ class FakeShutdownRequestingTicker(Ticker):
         self._request_shutdown = request_shutdown
 
     @contextmanager
-    def ticking(self, progress: Progress, *, period: timedelta) -> Iterator[None]:
+    def ticking(self, progress_line: ProgressLine, *, period: timedelta) -> Iterator[None]:
         self._request_shutdown()
         yield

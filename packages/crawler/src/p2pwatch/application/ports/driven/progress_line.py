@@ -1,10 +1,10 @@
-"""A progress line, injectable: ``Progress`` reports a block ``Ticker`` watches."""
+"""A progress line, injectable: ``ProgressLine`` reports a block ``Ticker`` watches."""
 
 from abc import ABC, abstractmethod
 from datetime import timedelta
 
 
-class Progress(ABC):
+class ProgressLine(ABC):
     """The progress line of a block a ticker watches, such as the migrations' or a copy's."""
 
     @abstractmethod

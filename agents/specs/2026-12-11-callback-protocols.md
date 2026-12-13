@@ -329,7 +329,10 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
   line, in its own module, `application/ports/driven/progress.py` (Corrected: not beside `Ticker`, since
   `tests/test_port_files.py` holds one abstract class per file of `application/ports/`, named after it; a `tach.toml`
   entry, which the ticker's port, `threading_ticker` and `persistence_sqlite` depend on); the gate reads every class of
-  `application/ports/` as a port, so its doubles sit in the fakes.
+  `application/ports/` as a port, so its doubles sit in the fakes. (Corrected: in the closing block, the holistic
+  review finding a bare `Progress` read as an amount beside `ActivityProgress`, the operator's choice, 2026-12-13:
+  `ProgressLine`, in `progress_line.py`, its spy `FakeProgressLine`, `ticking`'s parameter `progress_line` and the
+  SQLite adapter's four classes `_<Kind>ProgressLine` following.)
 - `ThreadingTicker.ticking`: a `contextmanager` starting its thread at the entry, ending and joining it in its
   `finally`.
 - The SQLite adapter's `_MigrationsProgress`, `_ReclaimProgress`, `_CopyProgress` and `_ComparisonProgress` subclass
@@ -439,7 +442,9 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
   - `SqliteSqlExecutor` takes `connector: SqliteDatabaseConnector`; `ReadingComposer` passes it.
   - The copier may not import the connector, which imports it: `CopyConnector(ABC)` in the copier's module,
     `read_only(path) -> AbstractContextManager[sqlite3.Connection]` (an interruptible read-only connection on a
-    copy), implemented by the connector, which passes itself to `ensure_copy`.
+    copy), implemented by the connector, which passes itself to `ensure_copy`. (Corrected: `interruptible_reader(path)`,
+    in the closing block, the holistic review finding the connector's `read_only` returning the interruptible scope
+    beside `reader`'s plain one, the operator's choice, 2026-12-13.)
 - **Adjacent defect, fixed here**: `_rename_without_replacing(..., link: Linker = os.link)` takes a value two tests
   tune from a parameter's default, where a value a test tunes comes from the composition, and the tests reach it by
   importing the private function; `SqlitePreMigrationCopier` receives `link: Linker` from the composition
@@ -534,7 +539,10 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
   `ConnectionScope/_open` the four scopes; `Progress/report` the four progress classes and `FakeProgress`;
   `ShutdownRequestReader/is_shutdown_requested` `AsyncioShutdownRequestStore`, its fake gone;
   `CopyConnector/read_only` the connector; `AppScope/open_app` `ProcessComposer` and `FakeAppScope`. On `main`
-  (2026-12-10), `EventDispatch/__call__` gives `[]`.
+  (2026-12-10), `EventDispatch/__call__` gives `[]`. (Corrected: `ProgressLine/report` and `FakeProgressLine`,
+  `CopyConnector/interruptible_reader`, the closing block's renames; `AppScope/open_app` also lists two test-local
+  subclasses, `_AppScopeFailingAtItsEntry` and `_OpeningsHeldAfterTheFirst`, which the holistic review found by the
+  class bases.)
 - **The steps' methods without an await** (Corrected: block 25): block 25's walk prints, under `application/`,
   `LastResortAtRunEnd.__aenter__`, `__aexit__` and `StallWatch.run_once`, and nothing else.
 - **The callbacks left**: C1's command prints 13 lines, each under `/adapters/`, against 31 today.
