@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -163,6 +163,8 @@ def _read_of_an_unknown_network(read: _Read, *, reader: SqliteSourceReader) -> o
             return reader.read_sharing_periods(
                 FileKey(network=Network.ED2K, native_id="a" * 32), window=_WINDOW
             )
+        case _:  # pragma: no cover
+            assert_never(read)
 
 
 @pytest.mark.parametrize("read", get_args(_Read.__value__))

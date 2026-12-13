@@ -7,7 +7,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -249,6 +249,8 @@ def _count(
             return reader.read_matched_and_total_file_counts(
                 target_id=None, tier=None, search_text=search_text
             )
+        case _:  # pragma: no cover
+            assert_never(counter)
 
 
 @dataclass(frozen=True, kw_only=True)

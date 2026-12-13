@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from pathlib import PurePath
-from typing import Literal
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -31,7 +31,7 @@ type _ImageCommand = Literal["image-claims", "applied-claims"]
 _CWD = PurePath("/work/repo")
 _SBOM_PATH = _CWD / "s.json"
 _VEX_PATH = _CWD / "v.json"
-_IMAGE_COMMANDS: list[_ImageCommand] = ["image-claims", "applied-claims"]
+_IMAGE_COMMANDS = get_args(_ImageCommand.__value__)
 _SARIF_OPTIONS = pytest.mark.parametrize(
     ("options", "sarif_path"),
     [([], None), (["--sarif", "o.sarif"], _CWD / "o.sarif")],
@@ -79,6 +79,8 @@ def _image_check(
                 applied_claims_arguments,
                 check_applied_claims_use_case=check_applied_claims_use_case,
             )
+        case _:  # pragma: no cover
+            assert_never(command)
 
 
 _IMAGE_CHECKS = pytest.mark.parametrize("command", _IMAGE_COMMANDS)
