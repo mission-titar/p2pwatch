@@ -92,7 +92,7 @@ class _JobWaitingForTheStop(Job):
 
 class _JobLeavingACompletion(_JobWaitingForTheStop):
     """Tells ``crawl`` it started at its first iteration, leaves a completion's notification as
-    the dispatch step does for download tracking, then waits to be cancelled."""
+    the event dispatcher does for download tracking, then waits to be cancelled."""
 
     def __init__(
         self, name: str, *, crawl: "_Crawl", outbox: AsyncioPendingNotificationStore

@@ -21,7 +21,7 @@ _TIMEOUT = timedelta(seconds=0.5)
 _TURNING_TIMEOUT = timedelta(seconds=2)
 
 
-class _FaulthandlerTimer:
+class _RecordingFaulthandler:
     """faulthandler's timer as ``exit_timer`` sets it, each call kept with the loop's time, once
     the exit ``interleaved_exit``, if any, is set inside it, as another thread or a signal's
     handler would."""
@@ -57,7 +57,7 @@ class _FaulthandlerTimer:
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
 async def test_arming_sets_faulthandler_s_timer_to_exit_once_the_timeout_passes() -> None:
-    timer = _FaulthandlerTimer(running_virtual_loop())
+    timer = _RecordingFaulthandler(running_virtual_loop())
 
     with timer.exit_timer.exit_if_the_loop_freezes():
         calls = list(timer.calls)
@@ -69,7 +69,7 @@ async def test_arming_sets_faulthandler_s_timer_to_exit_once_the_timeout_passes(
 @pytest.mark.asyncio
 async def test_each_beat_of_the_loop_sets_the_timer_again() -> None:
     loop = running_virtual_loop()
-    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
+    timer, clock = _RecordingFaulthandler(loop), FakeLoopMonotonicClock(loop)
 
     with timer.exit_timer.exit_if_the_loop_freezes():
         await clock.sleep(timedelta(seconds=25))
@@ -86,7 +86,7 @@ async def test_each_beat_of_the_loop_sets_the_timer_again() -> None:
 @pytest.mark.asyncio
 async def test_disarming_cancels_the_timer_and_the_beats() -> None:
     loop = running_virtual_loop()
-    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
+    timer, clock = _RecordingFaulthandler(loop), FakeLoopMonotonicClock(loop)
 
     with timer.exit_timer.exit_if_the_loop_freezes():
         await clock.sleep(timedelta(seconds=15))
@@ -103,7 +103,7 @@ async def test_disarming_cancels_the_timer_and_the_beats() -> None:
 @pytest.mark.asyncio
 async def test_a_raise_out_of_the_context_disarms_too() -> None:
     loop = running_virtual_loop()
-    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
+    timer, clock = _RecordingFaulthandler(loop), FakeLoopMonotonicClock(loop)
 
     with pytest.raises(KeyError), timer.exit_timer.exit_if_the_loop_freezes():
         await clock.sleep(timedelta(seconds=5))
@@ -116,7 +116,7 @@ async def test_a_raise_out_of_the_context_disarms_too() -> None:
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
 async def test_an_exit_after_a_delay_sets_the_timer_to_it() -> None:
-    timer = _FaulthandlerTimer(running_virtual_loop())
+    timer = _RecordingFaulthandler(running_virtual_loop())
 
     timer.exit_timer.exit_after(timedelta(seconds=15))
 
@@ -127,7 +127,7 @@ async def test_an_exit_after_a_delay_sets_the_timer_to_it() -> None:
 @pytest.mark.asyncio
 async def test_once_an_exit_is_set_the_beats_no_longer_set_the_timer() -> None:
     loop = running_virtual_loop()
-    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
+    timer, clock = _RecordingFaulthandler(loop), FakeLoopMonotonicClock(loop)
     exit_timer = timer.exit_timer
 
     with exit_timer.exit_if_the_loop_freezes():
@@ -143,7 +143,7 @@ async def test_once_an_exit_is_set_the_beats_no_longer_set_the_timer() -> None:
 @pytest.mark.asyncio
 async def test_the_first_exit_set_wins() -> None:
     loop = running_virtual_loop()
-    timer, clock = _FaulthandlerTimer(loop), FakeLoopMonotonicClock(loop)
+    timer, clock = _RecordingFaulthandler(loop), FakeLoopMonotonicClock(loop)
     exit_timer = timer.exit_timer
 
     exit_timer.exit_after(timedelta(seconds=15))
@@ -156,7 +156,7 @@ async def test_the_first_exit_set_wins() -> None:
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
 async def test_an_exit_set_while_a_beat_sets_the_timer_is_set_again_last() -> None:
-    timer = _FaulthandlerTimer(running_virtual_loop())
+    timer = _RecordingFaulthandler(running_virtual_loop())
     exit_timer = timer.exit_timer
 
     timer.interleaved_exit = timedelta(seconds=15)
@@ -173,7 +173,7 @@ async def test_an_exit_set_while_a_beat_sets_the_timer_is_set_again_last() -> No
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
 async def test_an_exit_set_while_the_context_s_exit_cancels_the_timer_is_set_again() -> None:
-    timer = _FaulthandlerTimer(running_virtual_loop())
+    timer = _RecordingFaulthandler(running_virtual_loop())
     exit_timer = timer.exit_timer
 
     with exit_timer.exit_if_the_loop_freezes():
@@ -190,7 +190,7 @@ async def test_an_exit_set_while_the_context_s_exit_cancels_the_timer_is_set_aga
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
 async def test_once_an_exit_is_set_the_context_s_exit_leaves_the_timer() -> None:
-    timer = _FaulthandlerTimer(running_virtual_loop())
+    timer = _RecordingFaulthandler(running_virtual_loop())
     exit_timer = timer.exit_timer
 
     with exit_timer.exit_if_the_loop_freezes():
@@ -202,7 +202,7 @@ async def test_once_an_exit_is_set_the_context_s_exit_leaves_the_timer() -> None
 @pytest.mark.virtual_time
 @pytest.mark.asyncio
 async def test_the_timer_writes_the_stacks_to_fd_2() -> None:
-    timer = _FaulthandlerTimer(running_virtual_loop())
+    timer = _RecordingFaulthandler(running_virtual_loop())
     exit_timer = timer.exit_timer
 
     with exit_timer.exit_if_the_loop_freezes():
