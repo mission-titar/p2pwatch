@@ -77,7 +77,7 @@ class CatalogReevaluator:
                     _SCAN_FAILED, files_reached, total, error, files_left, error=error
                 )
                 break
-            # Yields the loop, so a signal's or the webui's request lands before the next file.
+            # Yields the loop at each file, so its watchdog's beat runs through a long pass.
             await self._monotonic_clock.sleep(timedelta(0))
             if self._shutdown_request_reader.is_shutdown_requested():
                 self._logger.info(

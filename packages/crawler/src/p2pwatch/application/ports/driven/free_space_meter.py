@@ -1,4 +1,4 @@
-"""``FreeSpaceMeter`` port: free space on the filesystem holding a directory (disk-cap spec §1).
+"""``FreeSpaceMeter`` port: free space on the filesystem holding a directory.
 
 PORTS layer. The admission rule needs a MEASURED free-space figure, and ``statvfs`` is I/O:
 the pure ``decide_download`` receives the number, it never reads it. Reading filesystem
