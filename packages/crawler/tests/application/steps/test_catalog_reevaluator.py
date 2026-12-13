@@ -560,7 +560,7 @@ async def test_progress_is_logged_at_each_multiple_of_the_cadence_only(
 
 
 async def _request_the_shutdown(shutdown_request: AsyncioShutdownRequestStore) -> None:
-    """Runs only once the pass yields the loop, as a signal's or the webui's request does."""
+    """Runs once the pass yields the loop, a request the pass reads before its next file."""
     shutdown_request.set_shutdown_requested()
 
 
