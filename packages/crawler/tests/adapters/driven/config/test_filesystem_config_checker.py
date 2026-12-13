@@ -1,7 +1,7 @@
 """``FilesystemConfigChecker``: reads each file as the crawl does, ``crawler.yml`` from its env."""
 
 from pathlib import Path, PurePath
-from typing import Literal, get_args
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -25,6 +25,8 @@ def _check(path: PurePath, *, kind: _FileKind) -> tuple[ConfigProblem, ...]:
             return config_checker.check_targets(path)
         case "matcher":
             return config_checker.check_matcher_config(path)
+        case _:  # pragma: no cover
+            assert_never(kind)
 
 
 def test_the_shipped_files_have_no_problem_with_the_password_in_the_env() -> None:

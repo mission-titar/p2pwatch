@@ -8,7 +8,7 @@ import subprocess
 import sys
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal
+from typing import Literal, assert_never
 
 import pytest
 import yaml
@@ -85,6 +85,8 @@ def _spoil(path: Path, *, spoiler: _Spoiler) -> None:
         case "random bytes beside a current catalog":
             make_catalog(path.parent / "catalog.db", content={})  # a new one logs its migrations
             _random_bytes(path)
+        case _:  # pragma: no cover
+            assert_never(spoiler)
 
 
 @pytest.mark.parametrize(

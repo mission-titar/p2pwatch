@@ -4,7 +4,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -38,6 +38,8 @@ def _holder(holder: _Holder, *, path: Path) -> AbstractContextManager[sqlite3.Co
             return catalog_scope_at(path, version=5)
         case "idle reader":
             return _idle_reader(path)
+        case _:  # pragma: no cover
+            assert_never(holder)
 
 
 def _version(path: Path) -> int:

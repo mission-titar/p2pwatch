@@ -1,7 +1,7 @@
 import json
 import re
 from pathlib import Path, PurePath
-from typing import Literal
+from typing import Literal, assert_never, get_args
 
 import pytest
 
@@ -11,6 +11,8 @@ from vex_checks.domain.sbom_components import DeclaredComponent, DpkgPackage
 
 type _SbomRead = Literal["dpkg-packages", "declared-components"]
 
+_READS = pytest.mark.parametrize("read", get_args(_SbomRead.__value__))
+
 
 def _read(read: _SbomRead, *, sbom_path: PurePath) -> object:
     """``sbom_path`` read by the reader's method ``read`` names."""
@@ -19,6 +21,8 @@ def _read(read: _SbomRead, *, sbom_path: PurePath) -> object:
             return SyftSbomReader().read_dpkg_packages(sbom_path)
         case "declared-components":
             return SyftSbomReader().read_declared_components(sbom_path)
+        case _:  # pragma: no cover
+            assert_never(read)
 
 
 def _write_sbom(tmp_path: Path, *, artifacts: list[dict[str, str]]) -> Path:
@@ -69,7 +73,7 @@ def test_read_declared_components_keeps_only_generic_purl_artifacts(tmp_path: Pa
     ]
 
 
-@pytest.mark.parametrize("read", ["dpkg-packages", "declared-components"])
+@_READS
 def test_reading_an_absent_sbom_raises_a_broken_input_naming_it(
     *, read: _SbomRead, tmp_path: Path
 ) -> None:
@@ -77,9 +81,6 @@ def test_reading_an_absent_sbom_raises_a_broken_input_naming_it(
 
     with pytest.raises(BrokenInputError, match=f"^{re.escape(str(sbom_path))}: no such file$"):
         _read(read, sbom_path=sbom_path)
-
-
-_READS = pytest.mark.parametrize("read", ["dpkg-packages", "declared-components"])
 
 
 @_READS
