@@ -1,8 +1,8 @@
 # Handoff: a callback typed by a Protocol only where the other side is not our code (tier Spec)
 
 Drafted by block 150's teammate from the block reports (#944, #945, #947 to #962, the collapsed "Block report" of
-each pull request body) and its own; corrected by the closing block's teammate (160) with the holistic review's
-findings and their exits, the lot's counts, the current state and the next step.
+each pull request body) and its own; corrected by the closing blocks' teammate (155 and 160) with the holistic
+review's findings and their exits, the lot's counts, the current state and the next step.
 Spec: `agents/specs/2026-12-11-callback-protocols.md`, decisions D1 to D7, shipping `BACKLOG.md`'s "A callback typed by
 a Protocol only where the other side is not our code" (Debt), entered by section 6 of
 `agents/specs/2026-12-09-main-runs-the-chosen-subcommand.md`. It replaces the decisions its section 6 lists:
@@ -17,17 +17,17 @@ a Protocol only where the other side is not our code" (Debt), entered by section
 
 - **The stack is open**, stack #946: #944 (10), #945 (20), #947 (25), #948 (30), #949 (35), #950 (40), #951 (50), #952
   (60), #953 (70), #954 (75), #955 (80), #956 (90), #957 (100), #958 (110), #959 (120), #960 (130), #961 (140), #962
-  (150). Runs (`gh run list --branch <head>`, 2026-12-13), one per branch, each `success`: `48867743983` at
-  `b0ce0d2d`, `48872308024` at `e20e9b03`, `48877184178` at `7d376e22`, `48902675464` at `e9f5e9a3`, `48902686465` at
-  `48572f6e`, `48973533567` at `db87f5bd`, `48974332848` at `956b9c85`, `48975431508` at `2fc3cbfc`, `48994641798` at
-  `a1761d6a`, `48995827313` at `851fa1b7`, `49006579283` at `63a322e6`, `49007648692` at `b2f42c58`, `49008885618` at
-  `9ccc732a`, `49010267689` at `a3a88230`, `49011396234` at `202d8e21`, `49012684329` at `ff77b917`, `49014994259` at
-  `6bbdf3e6`, `49015972176` at `3056d79a`.
-- **The closing block passes the file bound**: 297 lines and 36 files against block 150's tip, its gate green at its
-  last code commit. Its teammate stopped before any pull request. The cut it offers: at `d319d883`, 205 lines and 19
-  files (the operator's three choices and the review's names, three commits), below the rest, 92 lines and 17 files
-  (the review's other fixes, `BACKLOG.md` and this handoff, five commits). A 20th block passes the lot's 19: the
-  operator's decision, cut the lot or accept the larger stack (`agents/workflow.md`, Act).
+  (150), then 155 and 160, opened with this handoff. Runs (`gh run list --branch <head>`, 2026-12-13), one per branch,
+  each `success`: `48867743983` at `b0ce0d2d`, `48872308024` at `e20e9b03`, `48877184178` at `7d376e22`, `48902675464`
+  at `e9f5e9a3`, `48902686465` at `48572f6e`, `48973533567` at `db87f5bd`, `48974332848` at `956b9c85`, `48975431508` at
+  `2fc3cbfc`, `48994641798` at `a1761d6a`, `48995827313` at `851fa1b7`, `49006579283` at `63a322e6`, `49007648692` at
+  `b2f42c58`, `49008885618` at `9ccc732a`, `49010267689` at `a3a88230`, `49011396234` at `202d8e21`, `49012684329` at
+  `ff77b917`, `49014994259` at `6bbdf3e6`, `49015972176` at `3056d79a`.
+- **The holistic review's fixes split in two blocks**: the closing block measured 297 lines and 36 files against
+  block 150's tip, past the file bound; cut at `d319d883`, block 155 (`refactor/review-design-and-names`, 205 lines,
+  19 files) holds the operator's three choices and the review's names, and the closing block 160 (92 lines, 17 files)
+  the review's other fixes, `BACKLOG.md` and this handoff. The operator accepted a 20th block, past the lot's 19
+  ("reco ok", 2026-12-13).
 - **31 callbacks of `src` typed by a `Protocol` at the base, 13 at the tip, all in adapters** (appendix C's C1), each
   typing a function that is not ours: `CommandRunner` (three), `AccountFinder`, `OwnerChanger` (two), `_MallocTrim`,
   `DumpTracebackLater`, `CancelDumpTracebackLater`, `Linker`, `SqlFunction`, `TransportFactory`, `AppriseFactory`.
@@ -43,7 +43,7 @@ a Protocol only where the other side is not our code" (Debt), entered by section
   `__aexit__` and `StallWatch.run_once`, which their interfaces require: the five methods whose only `await` was the
   dispatch became synchronous, and the callers left with nothing to await after them, 43 tests with them, three
   `test_nothing_is_awaited_*` held by the type removed.
-- **The webui's thread is a driven port** (D2, blocks 30 and 35, the closing block): `WebuiThread` (`is_alive()`,
+- **The webui's thread is a driven port** (D2, blocks 30, 35 and 155): `WebuiThread` (`is_alive()`,
   `async relaunch()`), implemented by `UvicornWebuiThread`, built on its first thread, started, beside
   `UvicornServerThread` in `adapters/driven/uvicorn_webui/`. `serving_webui(app_scope, *, address, ...)`, an async
   context manager function of that module, starts the first thread, yields the instance and stops the latest at its
@@ -51,7 +51,7 @@ a Protocol only where the other side is not our code" (Debt), entered by section
   that package, `open_app()`, which `ProcessComposer` implements (its `reading_app` renamed). `ServedWebui`,
   `serve_webui`, `WebuiThreadBuilder`, `WebuiThreadAlive` and `WebuiRelaunch` are gone; `FakeWebuiThread` and
   `FakeAppScope` are the tests' doubles.
-- **The ticker runs a block** (block 40, the closing block): `Ticker.ticking(progress_line, *, period)`, a context
+- **The ticker runs a block** (blocks 40 and 155): `Ticker.ticking(progress_line, *, period)`, a context
   manager calling `ProgressLine.report(elapsed=...)`; `ProgressLine` is a port of its own
   (`application/ports/driven/progress_line.py`), the SQLite adapter's four `_<Kind>ProgressLine` its subclasses,
   `FakeProgressLine` the tests' spy.
@@ -65,7 +65,7 @@ a Protocol only where the other side is not our code" (Debt), entered by section
   `FakeShutdownRequestStore`: the tests build the store, and the virtual loop drains its own wake-up socket. The
   closing block holds the store's order against a lost wake by a test making the request at each line of the wait's
   start.
-- **A scope class per kind of connection** (D4, block 80, the closing block): `ConnectionScope` is abstract, `_open()`;
+- **A scope class per kind of connection** (D4, blocks 80 and 155): `ConnectionScope` is abstract, `_open()`;
   `MigratedReadWriteConnectionScope`, `ReadOnlyConnectionScope`, `InterruptibleReadOnlyConnectionScope`,
   `InMemoryConnectionScope` in the connector's module. `CopyConnector(ABC)` (`interruptible_reader(path)`) in the
   copier's module, which the connector implements; `ReaderConnector` and `Opening` are gone. The copier receives
@@ -75,12 +75,12 @@ a Protocol only where the other side is not our code" (Debt), entered by section
   `problems_kept_in(problems)` blocks, `_refused_with` at the end; the command lines' `_under_cwd` methods;
   `_FaulthandlerTimer` held by `FaulthandlerExitTimer` and `_Beat`, the timer passing `file=` itself; the crawl
   composer writes `StdlibLogger(<Step>.__module__)`, its tests reading `caplog` (D5).
-- **The tests' helpers** (D6, blocks 110 to 140, the closing block): `WriteRefusal(ABC)` and `SqliteWriteRefusal`, the
+- **The tests' helpers** (D6, blocks 110 to 140 and 160): `WriteRefusal(ABC)` and `SqliteWriteRefusal`, the
   18 fixtures named `write_refusal`; `ConnectionPreparation(ABC)`; the others an abstract class, a `with` block or a
   `match` on a `Literal`, each `match` ending on `case _:  # pragma: no cover` and `assert_never`, each parametrization
   over a `Literal` reading `get_args`. C2 at the tip: the 4 that stay (`ConnectionHandler`, `Scenario`,
   `_LoopFactory`, `EnterClient`), 13 under `tests/fakes`, against 28 and 14 at the base.
-- **The gate holds it** (D7, block 150, the closing block): `ast-grep/rules/no-protocol-outside-adapters.yml`, scope
+- **The gate holds it** (D7, blocks 150 and 160): `ast-grep/rules/no-protocol-outside-adapters.yml`, scope
   `packages/*/src/**/*.py` but `packages/*/src/*/adapters/**/*.py`, refuses a class whose bases hold `Protocol`,
   `typing.Protocol`, `typing_extensions.Protocol` or `Protocol[...]`; `no-protocol-base` shares the regex. Ruff's ban
   on `Callable` says "Reach our code by its class or an abstract class; a function that is not ours takes a callback
@@ -128,6 +128,7 @@ Each marked `(Corrected: ...)` in the spec, but block 75's, which the approved s
   built on its first thread, served by `serving_webui` (blocks 30 and 35's correction; `0b916783`);
   `CopyConnector.read_only` renamed `interruptible_reader` (block 80's); `Progress` renamed `ProgressLine` (block
   40's) (`cac17155`). The regex's aliased import an accepted limit (section 6, block 150's correction; `a31a3d26`).
+- **The closing block cut in two**, 155 below 160, the stack accepted at 20 blocks ("reco ok", 2026-12-13).
 - At the spec's approval: rows 20 (44 files) and 110 (20 files) waived past the file bound.
 
 ## What was built, block by block
@@ -152,13 +153,15 @@ Each marked `(Corrected: ...)` in the spec, but block 75's, which the approved s
 | 130 | #960 | `test/callback-helpers-crawler-persistence` | the crawler's SQLite tests' helpers | 241, 8 (200, 7) |
 | 140 | #961 | `test/callback-helpers-crawler` | the crawler's other tests' helpers | 341, 8 (205, 10) |
 | 150 | #962 | `chore/no-protocol-outside-adapters` | the gate rule, `.claude/CLAUDE.md`, the architecture page, `BACKLOG.md` | 51, 6 (80, 7) |
-| 160 | none yet | `docs/callback-protocols-wrap` | closing block: the holistic findings, `BACKLOG.md`, this handoff | 297, 36 (120, 19): its cut, above |
+| 155 | opened with 160 | `refactor/review-design-and-names` | the holistic review's design choices and names | 205, 19 (none: added in Wrap) |
+| 160 | (closing) | `docs/callback-protocols-wrap` | the holistic review's other fixes, `BACKLOG.md`, this handoff | 92, 17 (120, 19) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5.
 - **Past the bounds, each waived** (above): 10 (613 lines: git pairs neither move, the outbox's tests re-indented as
   the contract's methods), 20 (44 files), 35 (668 lines, 426 and 14 files paired with `-M30%`; the spec's correction
-  says 363 and 13 with `-M10%`), 70 (21 files), 110 (20 files). 160 past the file bound, not waived: its cut above.
+  says 363 and 13 with `-M10%`), 70 (21 files), 110 (20 files). The closing block, past the file bound at 36 files, was
+  cut in two (155 and 160), not waived.
 - **Adjacent defects fixed in place**:
   - **10**: the map row "Observabilité" of `architecture.md` section 12 named the deleted `notification_outbox.py`.
   - **20**: the docstrings of `notifier.py` and `apprise_notifier.py` naming the dispatch step as the sender,
@@ -204,8 +207,8 @@ Each marked `(Corrected: ...)` in the spec, but block 75's, which the approved s
   - **110**: the 18 fixtures renamed `refuse_writes` to `write_refusal`, the lead's answer by D3 of
     `agents/specs/2026-12-10-use-cases-and-services.md`; `_WritesFail` keeps its name, a `WriteRefusal`.
   - **120**: the amule clock contract asserts `time_followed(after) - before`, where it asserted a fixture's elapsed
-    time; the image check tests take `command`, their ids unchanged; no `assert_never` arm in the test modules (the
-    closing block adds it).
+    time; the image check tests take `command`, their ids unchanged; no `assert_never` arm in the test modules (block
+    160 adds it).
   - **130**: `test_sqlite_database_connector.py`'s `_FillUpThenMoveAway` subclasses `ConnectionPreparation` (an
     eighth file); the two contracts' `match` end with `case _:  # pragma: no cover` and `assert_never`.
   - **140**: the faulthandler double holds its timer as the attribute `exit_timer` (11 calls lose their `()`); the
@@ -213,16 +216,17 @@ Each marked `(Corrected: ...)` in the spec, but block 75's, which the approved s
     default.
   - **150**: none; the rule's `note:` gives D1's reason, the architecture page's sentence is a bullet of its own in
     section 4, and the backlog entry names the hooks without their count.
+  - **155**: the composer's wake test starts its wait before the request, where the review kept the request first (a
+    wait then returning at once); `ticking`'s parameter and the four SQLite progress classes follow `ProgressLine`.
   - **160**: the MAJOR's test drives `sys.monitoring`, not `sys.settrace`, which would replace coverage's tracer; the
-    composer's wake test starts its wait before the request, where the review kept the request first (a wait then
-    returning at once); `ticking`'s parameter and the four SQLite progress classes follow `ProgressLine`; the alias
-    limit is named in both rules' notes.
+    alias limit is named in both rules' notes; `test_main.py`'s spoilers keep their tuples, each paired with its reason.
 
 ## The holistic review's findings, and their exits
 
 `.reviews/callback-protocols-holistic.md`, over `git diff origin/main...origin/chore/no-protocol-outside-adapters`
-(merge base `d050a7f0`, top `3056d79a`): 1 MAJOR, 11 MINOR, no CRITICAL. Every finding fixed in the closing block but
-one, whose aliased import is an accepted limit.
+(merge base `d050a7f0`, top `3056d79a`): 1 MAJOR, 11 MINOR, no CRITICAL. Every finding fixed, in block 155
+(`cac17155`, `0b916783`, `d319d883`) or in the closing block 160 (`19d6127f`, `777a5b08`, `78d11f60`, `a31a3d26`,
+`044c7692`), but one, whose aliased import is an accepted limit.
 
 | Finding | Exit |
 |---|---|
@@ -261,7 +265,8 @@ one, whose aliased import is an accepted limit.
 | 130 | none, the same; a break per helper (12 listed in #960) | |
 | 140 | none, the same; a break per helper, the compose smoke's under Docker Desktop | |
 | 150 | the rule's 6 invalid cases against a stub rule matching no class: `FAIL no-protocol-outside-adapters  .....MMMMMM`, `[Missing] Expect rule no-protocol-outside-adapters to report issues, but none found in: ...` | green with the rule, `...........` |
-| 160 | the lost wake's test on the store's two statements swapped: `[2]` fails, `TimeoutError` (the wait never returns), `[1]` and `[3]` pass; the webui thread's 8 tests against a stub `serving_webui` yielding an instance on an unstarted thread: 7 on their assertion (`assert False` where `False = is_alive()`, `assert [('enter', 'webui')] == [...]`, `DID NOT RAISE CancelledError`); the composer's wake test on two mutations (the service writing another store, the store scheduling no wake): `TimeoutError` each; the rules' new cases against the old regex: `FAIL no-protocol-base  .........M.....`, `FAIL no-protocol-outside-adapters  .......M....` | the renames, the `assert_never` arms and the docstrings have no red step |
+| 155 | the webui thread's 8 tests against a stub `serving_webui` yielding an instance on an unstarted thread: 7 on their assertion (`assert False` where `False = is_alive()`, `assert [('enter', 'webui')] == [...]`, `DID NOT RAISE CancelledError`); the composer's wake test on two mutations (the service writing another store, the store scheduling no wake): `TimeoutError` each | the renames have no red step |
+| 160 | the lost wake's test on the store's two statements swapped: `[2]` fails, `TimeoutError` (the wait never returns), `[1]` and `[3]` pass; the rules' new cases against the old regex: `FAIL no-protocol-base  .........M.....`, `FAIL no-protocol-outside-adapters  .......M....` | the `assert_never` arms and the docstrings have no red step |
 
 ## Section 4's rows, where each is held
 
@@ -272,7 +277,7 @@ one, whose aliased import is an accepted limit.
 | A reader follows a connection's opening | block 80; `ConnectionScope/_open` left to the lead; `git grep -n -E "\((ConnectionScope\|CopyConnector)\)" -- packages` lists the four scopes and the connector |
 | A migration's progress line, a database's shutdown check, the copier's reader, the webui's app | blocks 40, 70, 80, 30; `AppScope/open_app` listed `ProcessComposer` and `FakeAppScope` at block 35, and four by the class bases at block 150's tip (the review): `_AppScopeFailingAtItsEntry` and `_OpeningsHeldAfterTheFirst` too, two test-local subclasses; the others left to the lead |
 | The composition's loggers, the matcher's attributes, the config's reads, the command line's paths | blocks 100, 90; `git grep -nw` finds no `LoggerFactory`, `AttributeExtractor`, `FileRead`, `CwdResolver` outside the dated directories |
-| A callback `Protocol` written in `src` outside an adapter | `no-protocol-outside-adapters` (block 150, the closing block): its test, and the probes below |
+| A callback `Protocol` written in `src` outside an adapter | `no-protocol-outside-adapters` (blocks 150 and 160): its test, and the probes below |
 | One written in an adapter | passes the rule (the probes) |
 | What must not change | below |
 
@@ -310,10 +315,10 @@ one, whose aliased import is an accepted limit.
 
 | Check | Result |
 |---|---|
-| Tests collected, crawler (`-m ''`) | 3237 at the base (the previous lot's handoff, at `a95a2e50`); 3236 after 10 (`test_a_notification_left_wakes_the_notifier_s_job` removed, `..._wakes_nothing_and_holds_no_entry` renamed `test_a_notification_for_no_destination_holds_no_entry`, five moved to the store's contract); 3233 after 25 (the three `test_nothing_is_awaited_*`); 3233 after 35 (the 39 names of the four modules unchanged); 3231 after 40 (`test_run_returns_what_its_operation_returns`, run by two subclasses); then `test_each_cycle_measures_the_output_directory` added (50), one swapped for one (70), `TestFakeShutdownRequestStore`'s 5 removed and 2 added in `test_virtual_time.py` (75), one swapped for one (80), `test_attr_between_unknown_attr_raises` removed and one test parametrized in three (90), `test_the_timer_writes_the_stacks_to_fd_2` added (100); 3231 at 110's both ends, at 140's and at 150's; 3234 at the closing block's (below) |
+| Tests collected, crawler (`-m ''`) | 3237 at the base (the previous lot's handoff, at `a95a2e50`); 3236 after 10 (`test_a_notification_left_wakes_the_notifier_s_job` removed, `..._wakes_nothing_and_holds_no_entry` renamed `test_a_notification_for_no_destination_holds_no_entry`, five moved to the store's contract); 3233 after 25 (the three `test_nothing_is_awaited_*`); 3233 after 35 (the 39 names of the four modules unchanged); 3231 after 40 (`test_run_returns_what_its_operation_returns`, run by two subclasses); then `test_each_cycle_measures_the_output_directory` added (50), one swapped for one (70), `TestFakeShutdownRequestStore`'s 5 removed and 2 added in `test_virtual_time.py` (75), one swapped for one (80), `test_attr_between_unknown_attr_raises` removed and one test parametrized in three (90), `test_the_timer_writes_the_stacks_to_fd_2` added (100); 3231 at 110's both ends, at 140's, 150's and 155's; 3234 at 160's (below) |
 | Tests collected, other packages | amule 237, coverage_checks 72, vex_checks 136, identical at block 120's both ends and from the base to the closing block's tip; vex_checks unchanged by 90 |
-| The per-package collection from the base to the lot's tip (appendix B) | The review's, at `d050a7f0` and `3056d79a`, each tree on its own `src`: crawler 3237 to 3231, every difference appendix A's (removals, moves, the three ticker renames, `test_each_attr_reads_its_candidate_field` split in three) or a reported addition (`test_each_cycle_measures_the_output_directory`, `test_a_shutdown_requested_interrupts_a_read_only_scope_s_statement`, `test_the_timer_writes_the_stacks_to_fd_2`); the other packages' ids identical. The closing block's, `3056d79a` to its tip: crawler 3231 to 3234, the lost wake's three cases added, 8 renamed (the ticker's "operation" thrice, the composer's wake test and its four `reading_app` tests); vex_checks' 136 ids identical |
-| Changed assertions | 120: the amule clock contract's `time_followed(after) - before`; 130: the step-count tests compare `large.steps` and `small.steps`; 70: the contract's read without its `asyncio.sleep(0)`; 160: the composer's wake test awaits the wait, its predicate's assertion gone; none in 140; the other reports name none |
+| The per-package collection from the base to the lot's tip (appendix B) | The review's, at `d050a7f0` and `3056d79a`, each tree on its own `src`: crawler 3237 to 3231, every difference appendix A's (removals, moves, the three ticker renames, `test_each_attr_reads_its_candidate_field` split in three) or a reported addition (`test_each_cycle_measures_the_output_directory`, `test_a_shutdown_requested_interrupts_a_read_only_scope_s_statement`, `test_the_timer_writes_the_stacks_to_fd_2`); the other packages' ids identical. Blocks 155 and 160, `3056d79a` to 160's tip: crawler 3231 to 3234, 8 renamed in 155 (the ticker's "operation" thrice, the composer's wake test and its four `reading_app` tests), the lost wake's three cases added in 160; vex_checks' 136 ids identical |
+| Changed assertions | 120: the amule clock contract's `time_followed(after) - before`; 130: the step-count tests compare `large.steps` and `small.steps`; 70: the contract's read without its `asyncio.sleep(0)`; 155: the composer's wake test awaits the wait, its predicate's assertion gone; none in 140; the other reports name none |
 | The operator's surfaces | `git diff origin/main...HEAD -- docs ':!docs/contributing' deploy` at the closing block's tip: the dispatcher's logger name alone |
 
 ## The lot's counts
@@ -321,7 +326,8 @@ one, whose aliased import is an accepted limit.
 - **Fixes made to a lower block: none.** Block 30 was cut below block 35's commit before either was pushed
   (`git reflog show refactor/webui-thread-port`, 2026-12-11 23:16 to 2026-12-12 01:01).
 - **Cascaded rebases: none.**
-- **Runs re-triggered: none**, one run per branch, 18 runs for 18 pull requests; the closing block has none yet.
+- **Runs re-triggered: none**, one run per branch, 18 runs for 18 pull requests before Wrap's two, whose first runs
+  start at their opening.
 - **No body called unreadable** so far: the operator has not read the stack yet.
 
 ## Pitfalls learned
@@ -330,7 +336,7 @@ one, whose aliased import is an accepted limit.
   outside it (50, 60): `find_implementations` gives `[]` on a new port. Its `find_referencing_symbols` missed a
   construction (10); its first `rename_symbol` right after an outside edit renamed the definition alone, a
   `find_symbol` on the file refreshing it (20). `git grep -w` caught each.
-- **Serena's renames in the closing block**: on a test module's private class, `rename_symbol` reported "1 changes
+- **Serena's renames in block 155**: on a test module's private class, `rename_symbol` reported "1 changes
   applied" and renamed nothing; from `CopyConnector.read_only`, it renamed the base and the connector's override, none
   of the tests' calls (two modules). `git grep -w` caught both.
 - **`sys.settrace` in a test replaces coverage's tracer** (`CTracer`, coverage 7.17 on Python 3.13, no
@@ -351,14 +357,14 @@ one, whose aliased import is an accepted limit.
   fixes (70); the second run is clean.
 - **In zsh, an unquoted `$FILES` holding a newline-separated list is not split** (75).
 - **`ast-grep test` ignores a rule's `files:` and `ignores:`** (150): a scan of a copy alone proves the scope.
-- **A closing block whose review findings spread across the tree passes the file bound** (160): the operator's three
-  renames alone took 17 files.
+- **A closing block whose review findings spread across the tree passes the file bound** (155, 160): the operator's
+  three choices alone took 17 files, and the cut took a 20th block.
 
 ## Not validated
 
 - **"Find implementations"** at the lot's tip (appendix B): left to the lead, Serena reconnected.
 - **The Docker integration suites** ran locally in block 140 alone (`compose_integration`, 21 passed under Docker
-  Desktop); continuous integration runs them on each pull request, the closing block's webui thread change included.
+  Desktop); continuous integration runs them on each pull request, block 155's change to the webui thread included.
 - **A wake written from another thread while the virtual loop runs** (75): the tests' wakes all come from the loop's
   thread.
 - **Go to definition in an IDE** (90, 100, 110 to 140).
@@ -374,17 +380,16 @@ stay open as section 6 says; lot 7's guide already holds the dispatcher's new na
 ## Friction
 
 - **Blocks past their estimate by more than its 15 %**: in lines, 10 (613 against 400), 80 (478 against 360), 90 (264
-  against 170), 120 (262 against 145), 130 (241 against 200), 140 (341 against 205), 160 (297 against 120); in files,
-  50 (14 against 10), 60 (13 against 10), 100 (10 against 8), 70 (21 against 16, corrected before the block), 160 (36
-  against 19). The helpers' blocks grow as each lambda becomes a class of a few lines; the closing block's estimate
-  was the previous lot's, before its review had found anything.
+  against 170), 120 (262 against 145), 130 (241 against 200), 140 (341 against 205), 155 and 160 together (297
+  against 120); in files, 50 (14 against 10), 60 (13 against 10), 100 (10 against 8), 70 (21 against 16, corrected
+  before the block), 155 and 160 together (36 against 19). The helpers' blocks grow as each lambda becomes a class of a
+  few lines; the closing block's estimate was the previous lot's, before its review had found anything.
 - **Two waivers asked mid-lot for moves git does not pair** (10, 35, the latter after a split): each move counted
   twice.
 - **Serena's stale index** cost every block that created a file its "find implementations" check.
 
 ## Next step
 
-The operator decides the closing block's cut (above): split at `d319d883` into a 20th block, or cut the lot. The lead
-then opens the pull request(s), arms their runs and runs "find implementations" with Serena reconnected; it rebases the
+The lead watches 155's and 160's first runs and runs "find implementations" with Serena reconnected; it rebases the
 stack onto `main` if it moved, and the operator reads the stack, #944 to the closing block's pull request, and merges it
 with `gh stack merge --rebase`. A release is the operator's decision, v5 planned after lots 5 to 7.
