@@ -2,12 +2,12 @@ id: no-protocol-outside-adapters
 language: python
 severity: error
 message: A callback is typed by a `Protocol` only in an adapter, where the other side is not our code; our code is reached through its class, an abstract class, a `with` block or a `match`.
-note: "Where the other side is ours, go to definition stops on the `Protocol`'s `...` and find implementations lists nothing."
+note: "Where the other side is ours, go to definition stops on the `Protocol`'s `...` and find implementations lists nothing. A `Protocol` imported under another name is a review matter."
 files: ["packages/*/src/**/*.py"]
 ignores: ["packages/*/src/*/adapters/**/*.py"]
 rule:
   kind: class_definition
   has:
     field: superclasses
-    # A base `Protocol`, `typing.Protocol` or `Protocol[T]`.
-    has: { regex: '^(typing\.)?Protocol(\[.*\])?$' }
+    # A base `Protocol`, `typing.Protocol`, `typing_extensions.Protocol` or `Protocol[T]`.
+    has: { regex: '^(typing(_extensions)?\.)?Protocol(\[.*\])?$' }

@@ -127,6 +127,8 @@ is 150); the closing block's is the previous lot's, 117 lines and 19 files.
 
 - **Inside an adapter, the gate does not tell our code from another's**: a callback `Protocol` over our own code
   written there passes it, and only the review finds it. A rule cannot know where the value passed comes from.
+- **A `Protocol` imported under another name passes the gate** (Corrected: added in the closing block, appendix A's
+  block 150): the rule reads the base as written, so only the review finds it.
 - **The tests are outside the rule**: their fakes' 13 hooks keep their `Protocol` until the stubs and spies lot, and 4
   helpers type a function that asyncio, pytest-asyncio, `AsyncExitStack` or a child interpreter calls.
 - **Nothing holds that a method of `application/` declared `async` awaits something** (Corrected: block 25): ruff's
@@ -522,7 +524,10 @@ The 31 callbacks of `src` and their exits (appendix C, C1): 13 stay, the other s
 
 - `ast-grep/rules/no-protocol-outside-adapters.yml`: `files: packages/*/src/**/*.py`,
   `ignores: packages/*/src/*/adapters/**/*.py`, refusing a class whose bases hold `Protocol`, `typing.Protocol` or
-  `Protocol[...]`. Message: "A callback is typed by a `Protocol` only in an adapter, where the other side is not our
+  `Protocol[...]` (Corrected: and `typing_extensions.Protocol`, in this rule and in `no-protocol-base`, which shares
+  its regex, the holistic review's probe finding it passed; `from typing import Protocol as P` and `class X(P)` still
+  pass both, the base's text alone being read, section 6's limit, which each rule's note names as the review's).
+  Message: "A callback is typed by a `Protocol` only in an adapter, where the other side is not our
   code; our code is reached through its class, an abstract class, a `with` block or a `match`." Its test first,
   `ast-grep/tests/no-protocol-outside-adapters-test.yml`; `no-protocol-base` stays.
 - `pyproject.toml`: `code-pattern-check`'s help names the rule; ruff's banned-api message for `Callable` ("Declare a

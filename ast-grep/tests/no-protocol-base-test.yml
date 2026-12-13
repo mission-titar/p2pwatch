@@ -17,6 +17,7 @@ invalid:
   - "class Waker(Protocol): ..."
   - "class Reader(Protocol[T]): ..."
   - "class Waker(typing.Protocol): ..."
+  - "class Waker(typing_extensions.Protocol): ..."
   - "class Both(Base, Protocol): ..."
   # A port written as a Protocol.
   - |
