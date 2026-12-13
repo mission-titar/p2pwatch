@@ -17,6 +17,9 @@ invalid:
     class Tick(typing.Protocol):
         def __call__(self, *, elapsed: timedelta) -> None: ...
   - |
+    class Tick(typing_extensions.Protocol):
+        def __call__(self) -> None: ...
+  - |
     class Operation[R](Protocol):
         def __call__(self) -> R: ...
   - "class Read(Protocol[T]): ..."
