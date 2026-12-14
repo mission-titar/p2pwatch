@@ -12,10 +12,12 @@ from p2pwatch.domain.client_errors import (
     ReadRejectedError,
 )
 from p2pwatch.domain.download.request import DownloadRequest
+from p2pwatch.domain.download.states import WaitingReason
 from p2pwatch.domain.file_key import FileKey, Network
 
 RUNNING = FileKey(network=Network.ED2K, native_id="1f" * 16)
 COMPLETED = FileKey(network=Network.ED2K, native_id="2e" * 16)
+STOPPED = FileKey(network=Network.ED2K, native_id="3d" * 16)
 _REQUESTED = DownloadRequest(
     file=FileKey(network=Network.ED2K, native_id="8b54a3c20fae9e4b9f7e0c2c8c01b6b1"),
     filename="Keroro 062.avi",
@@ -34,14 +36,19 @@ class DownloadClientContract(ABC):
 
     @pytest.fixture
     @abstractmethod
+    def stopped_download_client(self) -> DownloadClient:
+        """A client that knows one download, ``STOPPED``'s, stopped."""
+
+    @pytest.fixture
+    @abstractmethod
     def unreachable_download_client(self) -> DownloadClient:
         """A client whose API does not answer."""
 
     @pytest.fixture
     @abstractmethod
     def refusing_download_client(self) -> DownloadClient:
-        """A client that refuses every file requested, every read of its downloads and the
-        cancel of ``RUNNING``'s."""
+        """A client that refuses every file requested, every read of its downloads, and the cancel
+        and the resume of ``RUNNING``'s."""
 
     @abstractmethod
     def queued(self) -> list[FileKey]:
@@ -114,3 +121,33 @@ class DownloadClientContract(ABC):
     ) -> None:
         with pytest.raises(DownloadRejectedError):
             await refusing_download_client.cancel(RUNNING)
+
+    async def test_a_download_stopped_then_resumed_is_listed_no_longer_stopped(
+        self, stopped_download_client: DownloadClient
+    ) -> None:
+        await stopped_download_client.resume(STOPPED)
+
+        [resumed] = await stopped_download_client.downloads()
+        assert (resumed.file, resumed.waiting_reason is WaitingReason.STOPPED) == (STOPPED, False)
+
+    async def test_a_resume_of_a_file_the_client_does_not_know_changes_nothing(
+        self, download_client: DownloadClient
+    ) -> None:
+        await download_client.resume(_REQUESTED.file)
+
+        assert {status.file for status in await download_client.downloads()} == {
+            RUNNING,
+            COMPLETED,
+        }
+
+    async def test_a_resume_on_a_client_that_does_not_answer_raises_client_unreachable(
+        self, unreachable_download_client: DownloadClient
+    ) -> None:
+        with pytest.raises(ClientUnreachableError):
+            await unreachable_download_client.resume(RUNNING)
+
+    async def test_a_resume_its_client_refuses_raises_download_rejected(
+        self, refusing_download_client: DownloadClient
+    ) -> None:
+        with pytest.raises(DownloadRejectedError):
+            await refusing_download_client.resume(RUNNING)

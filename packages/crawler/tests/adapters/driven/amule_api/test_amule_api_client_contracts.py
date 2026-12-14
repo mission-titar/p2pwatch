@@ -18,6 +18,7 @@ from p2pwatch.domain.identifiers import ClientName
 from tests.contracts.application.ports.driven.download_client_contract import (
     COMPLETED,
     RUNNING,
+    STOPPED,
     DownloadClientContract,
 )
 from tests.contracts.application.ports.driven.search_client_contract import (
@@ -45,6 +46,7 @@ _STATUS: _Route = ("GET", "/api/v1/status")
 _START: _Route = ("POST", "/api/v1/downloads")
 _DOWNLOADS: _Route = ("GET", "/api/v1/downloads")
 _CANCEL: _Route = ("DELETE", f"/api/v1/downloads/{RUNNING.native_id}")
+_RESUME: _Route = ("PATCH", f"/api/v1/downloads/{RUNNING.native_id}")
 _SOURCES: _Route = ("GET", f"/api/v1/downloads/{DOWNLOADED.native_id}/clients")
 
 
@@ -183,14 +185,19 @@ class TestAmuleApiClient(
         return serve(self._download_api)
 
     @pytest.fixture
+    def stopped_download_client(self, serve: _ServedClients) -> AmuleApiClient:
+        row = {"hash": STOPPED.native_id, "status": "stopped", "size_bytes": 10}
+        return serve(FakeAmuleApi(downloads=[row]))
+
+    @pytest.fixture
     def unreachable_download_client(
         self, *, serve: _ServedClients, outage: _Outage
     ) -> AmuleApiClient:
-        return _unreachable(outage, serve=serve, routes=(_START, _DOWNLOADS, _CANCEL))
+        return _unreachable(outage, serve=serve, routes=(_START, _DOWNLOADS, _CANCEL, _RESUME))
 
     @pytest.fixture
     def refusing_download_client(self, serve: _ServedClients) -> AmuleApiClient:
-        return serve(_refusing(_START, _DOWNLOADS, _CANCEL))
+        return serve(_refusing(_START, _DOWNLOADS, _CANCEL, _RESUME))
 
     def queued(self) -> list[FileKey]:
         """The hash of each ed2k link amuleapi was given, ``ed2k://|file|<name>|<size>|<hash>|/``."""

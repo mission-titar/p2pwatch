@@ -82,12 +82,13 @@ from p2pwatch.application.ports.driving.abandon_download_use_case import Abandon
 from p2pwatch.application.ports.driving.describe_health_use_case import DescribeHealthUseCase
 from p2pwatch.application.ports.driving.list_node_metrics_use_case import ListNodeMetricsUseCase
 from p2pwatch.application.ports.driving.request_shutdown_use_case import RequestShutdownUseCase
+from p2pwatch.application.ports.driving.resume_download_use_case import ResumeDownloadUseCase
 from p2pwatch.application.ports.driving.retry_download_use_case import RetryDownloadUseCase
 from p2pwatch.application.ports.driving.run_console_query_use_case import RunConsoleQueryUseCase
 from p2pwatch.application.ports.driving.summarize_crawl_use_case import ClientSummary
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFailure
-from p2pwatch.domain.download.action import can_abandon, can_retry
+from p2pwatch.domain.download.action import can_abandon, can_resume, can_retry
 from p2pwatch.domain.ed2k_link import build_ed2k_link
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.health.open_alert import OpenAlert
@@ -592,6 +593,8 @@ _CONTROL_MESSAGES: dict[str, str] = {
     " again if it is still a candidate.",
     "abandoned": "Abandon requested. The next download round marks the download abandoned, then"
     " aMule cancels it and deletes what it received.",
+    "resumed": "Resume requested. The next download round that reaches aMule asks it to resume the"
+    " download.",
 }
 
 
@@ -681,6 +684,13 @@ def _retry_urls(download: TrackedDownload, *, controls_offered: bool) -> tuple[s
     return (f"/controls/downloads/{download.file.file_id.hex()}/retry",)
 
 
+def _resume_urls(download: TrackedDownload, *, controls_offered: bool) -> tuple[str, ...]:
+    waiting_reason = download.waiting_reason
+    if not (controls_offered and can_resume(download.state, waiting_reason=waiting_reason)):
+        return ()
+    return (f"/controls/downloads/{download.file.file_id.hex()}/resume",)
+
+
 def _abandon_forms(
     download: TrackedDownload, *, controls_offered: bool
 ) -> tuple[AbandonFormViewModel, ...]:
@@ -726,6 +736,7 @@ def _node_state_view_model(
                 failure_reason=_reason_text(download.failure_reason),
                 received=_received(download, size_bytes_by_file=size_bytes_by_file),
                 retry_urls=_retry_urls(download, controls_offered=controls_offered),
+                resume_urls=_resume_urls(download, controls_offered=controls_offered),
                 abandon_forms=_abandon_forms(download, controls_offered=controls_offered),
             )
             for download in node_state.downloads
@@ -834,6 +845,7 @@ class WebuiPages:
         request_shutdown_use_case: RequestShutdownUseCase,
         retry_download_use_case: RetryDownloadUseCase,
         abandon_download_use_case: AbandonDownloadUseCase,
+        resume_download_use_case: ResumeDownloadUseCase,
     ) -> None:
         self._templates = templates
         self._segment_by_id = segment_by_id
@@ -844,6 +856,7 @@ class WebuiPages:
         self._request_shutdown_use_case = request_shutdown_use_case
         self._retry_download_use_case = retry_download_use_case
         self._abandon_download_use_case = abandon_download_use_case
+        self._resume_download_use_case = resume_download_use_case
 
     async def health(self, request: Request) -> JSONResponse:
         # MicroProfile Health's body: a check per alert open, named by its first line, each DOWN.
@@ -1304,6 +1317,13 @@ class WebuiPages:
         self._abandon_download_use_case.abandon_download(FileId(bytes.fromhex(file_id_hex)))
         return RedirectResponse("/node?done=abandoned", status_code=303)
 
+    async def resume_download(self, request: Request) -> Response:
+        file_id_hex: str = request.path_params["file_id_hex"]
+        if not _HEX_ID.fullmatch(file_id_hex):
+            return self._templates.TemplateResponse(request, "404.html", {}, status_code=404)
+        self._resume_download_use_case.resume_download(FileId(bytes.fromhex(file_id_hex)))
+        return RedirectResponse("/node?done=resumed", status_code=303)
+
     # ------------------------------------------------------------------
     # SQL console (spec §11): a read-only power-user console over either DB.
     # A query runs OFF the event loop via ``run_in_threadpool`` so a slow query (up to its time
@@ -1400,6 +1420,7 @@ def build_app(
     request_shutdown_use_case: RequestShutdownUseCase,
     retry_download_use_case: RetryDownloadUseCase,
     abandon_download_use_case: AbandonDownloadUseCase,
+    resume_download_use_case: ResumeDownloadUseCase,
     reads_scope: WebuiReadsScope,
     run_console_query_use_case: RunConsoleQueryUseCase,
     list_node_metrics_use_case: ListNodeMetricsUseCase,
@@ -1439,6 +1460,7 @@ def build_app(
         request_shutdown_use_case=request_shutdown_use_case,
         retry_download_use_case=retry_download_use_case,
         abandon_download_use_case=abandon_download_use_case,
+        resume_download_use_case=resume_download_use_case,
     )
 
     return Starlette(
@@ -1462,6 +1484,9 @@ def build_app(
                 "/controls/downloads/{file_id_hex}/abandon",
                 pages.abandon_download,
                 methods=["POST"],
+            ),
+            Route(
+                "/controls/downloads/{file_id_hex}/resume", pages.resume_download, methods=["POST"]
             ),
             Route("/console", pages.console),
             Route("/console", pages.console_run, methods=["POST"]),

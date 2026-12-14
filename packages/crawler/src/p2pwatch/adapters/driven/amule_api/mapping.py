@@ -88,7 +88,7 @@ _MAPPED_MEDIA_KEYS = frozenset({"duration_seconds", "bitrate_kilobits_per_second
 _WAITING_STATUSES = {
     "insufficient_disk": WaitingReason.DISK_FULL,
     "paused": WaitingReason.PAUSED,
-    "stopped": WaitingReason.PAUSED,
+    "stopped": WaitingReason.STOPPED,
     "waiting": WaitingReason.LOCAL_PROCESSING,
     "hashing": WaitingReason.LOCAL_PROCESSING,
     "allocating": WaitingReason.LOCAL_PROCESSING,

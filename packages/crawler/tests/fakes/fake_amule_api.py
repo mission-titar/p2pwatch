@@ -122,6 +122,7 @@ class FakeAmuleApi:
             ("GET", "/api/v1/shared"): self._get_shared,
             ("GET", "/api/v1/downloads/{hash}/clients"): self._get_clients,
             ("DELETE", "/api/v1/downloads/{hash}"): self._cancel_download,
+            ("PATCH", "/api/v1/downloads/{hash}"): self._resume_download,
             ("GET", "/api/v1/clients/{ecid}"): self._get_client,
         }
 
@@ -210,10 +211,14 @@ class FakeAmuleApi:
         window = _page(request, rows=self.downloads)
         return httpx.Response(200, json={"downloads": window, "total": len(self.downloads)})
 
-    def _cancel_download(self, request: httpx.Request) -> httpx.Response:
+    def _download_rows(self, request: httpx.Request) -> list[dict[str, Any]]:
+        """The queue's row of the hash the path names, or none."""
         match = _DOWNLOAD_ROUTE.match(request.url.path)
         assert match is not None
-        rows = [row for row in self.downloads if row.get("hash") == match.group(1)]
+        return [row for row in self.downloads if row.get("hash") == match.group(1)]
+
+    def _cancel_download(self, request: httpx.Request) -> httpx.Response:
+        rows = self._download_rows(request)
         if not rows:
             return error(404, code="not_found", message="no download with that hash")
         refusal = _CANCEL_REFUSALS.get(str(rows[0].get("status")))
@@ -221,6 +226,15 @@ class FakeAmuleApi:
             return error(409, code=refusal, message="not now")
         self.downloads.remove(rows[0])
         return httpx.Response(204)
+
+    def _resume_download(self, request: httpx.Request) -> httpx.Response:
+        """The one action the adapter sends: the file then downloads."""
+        assert json.loads(request.content) == {"action": "resume"}
+        rows = self._download_rows(request)
+        if not rows:
+            return error(404, code="not_found", message="no download with that hash")
+        rows[0]["status"] = "downloading"
+        return httpx.Response(200, json=rows[0])
 
     def _get_shared(self, request: httpx.Request) -> httpx.Response:
         window = _page(request, rows=self.shared)

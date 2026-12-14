@@ -6,7 +6,7 @@ from p2pwatch.adapters.driven.asyncio_download_action_store import AsyncioDownlo
 from p2pwatch.application.steps.download_action_applier import DownloadActionApplier
 from p2pwatch.domain.client_errors import ClientUnreachableError, DownloadRejectedError
 from p2pwatch.domain.download.action import DownloadAction, DownloadActionKind
-from p2pwatch.domain.download.states import DownloadState, FailureReason
+from p2pwatch.domain.download.states import DownloadState, FailureReason, WaitingReason
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.store_error import StoreError
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
@@ -25,14 +25,20 @@ def _abandon(hash_hex: str) -> DownloadAction:
     return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.ABANDON)
 
 
+def _resume(hash_hex: str) -> DownloadAction:
+    return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.RESUME)
+
+
 def _track(
     tracked_download_store: FakeTrackedDownloadStore,
     *,
     hash_hex: str,
     state: DownloadState,
     failure_reason: FailureReason | None = None,
+    waiting_reason: WaitingReason | None = None,
 ) -> None:
-    """Tracks ``hash_hex``'s download in ``state``, as the round's steps leave it."""
+    """Tracks ``hash_hex``'s download in ``state``, waiting ``waiting_reason``, as the round's
+    steps leave it."""
     tracked_download_store.record_queued(
         key(hash_hex), target_id=TargetId("062A"), queued_at=_QUEUED_AT
     )
@@ -45,6 +51,7 @@ def _track(
             )
         case DownloadState.QUEUED:
             pass
+    tracked_download_store.set_seen([status(hash_hex, waiting=waiting_reason)], seen_at=_QUEUED_AT)
 
 
 def _applier(
@@ -333,3 +340,142 @@ async def test_a_cancel_whose_downloads_cannot_be_read_raises_store_error() -> N
     with pytest.raises(StoreError):
         await applier.cancel_abandoned((status(HASH_A),))
     assert download_client.cancelled == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("waiting_reason", [WaitingReason.STOPPED, WaitingReason.PAUSED], ids=str)
+async def test_a_resume_of_a_download_waiting_stopped_or_paused_is_asked_after_the_snapshot(
+    waiting_reason: WaitingReason,
+) -> None:
+    download_action_store, download_client = AsyncioDownloadActionStore(), FakeDownloadClient()
+    tracked_download_store, logger = FakeTrackedDownloadStore(), FakeLogger()
+    _track(
+        tracked_download_store,
+        hash_hex=HASH_A,
+        state=DownloadState.DOWNLOADING,
+        waiting_reason=waiting_reason,
+    )
+    download_action_store.record_action(_resume(HASH_A))
+    applier = _applier(
+        download_action_store=download_action_store,
+        tracked_download_store=tracked_download_store,
+        logger=logger,
+        download_client=download_client,
+    )
+
+    taken = applier.apply_pending_actions()
+    before_the_snapshot = (taken, download_action_store.read_pending_actions())
+    await applier.resume_pending()
+
+    assert before_the_snapshot == (True, (_resume(HASH_A),))
+    assert (download_client.resumed, download_action_store.read_pending_actions()) == (
+        [key(HASH_A)],
+        (),
+    )
+    assert logger.lines == [
+        LoggedLine(
+            level="info",
+            message=f"resume of file={HASH_A}: the client resumes its download downloading"
+            f" waiting {waiting_reason}",
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_resume_the_client_refuses_is_logged_left_pending_then_tried_again() -> None:
+    download_action_store, logger = AsyncioDownloadActionStore(), FakeLogger()
+    download_client = FakeDownloadClient(resume_failures=[DownloadRejectedError("amuled_rejected")])
+    tracked_download_store = FakeTrackedDownloadStore()
+    _track(
+        tracked_download_store,
+        hash_hex=HASH_A,
+        state=DownloadState.DOWNLOADING,
+        waiting_reason=WaitingReason.STOPPED,
+    )
+    download_action_store.record_action(_resume(HASH_A))
+    applier = _applier(
+        download_action_store=download_action_store,
+        tracked_download_store=tracked_download_store,
+        logger=logger,
+        download_client=download_client,
+    )
+
+    await applier.resume_pending()
+    refused = ([*download_client.resumed], download_action_store.read_pending_actions())
+    await applier.resume_pending()
+
+    assert refused == ([], (_resume(HASH_A),))
+    assert (download_client.resumed, download_action_store.read_pending_actions()) == (
+        [key(HASH_A)],
+        (),
+    )
+    assert logger.lines[0] == LoggedLine(
+        level="warning",
+        message=f"resume of file id {key(HASH_A).file_id.hex()} refused by the client"
+        " (amuled_rejected), left pending for the next round",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("state", "failure_reason", "waiting_reason", "described"),
+    [
+        (DownloadState.DOWNLOADING, None, None, "downloading"),
+        (DownloadState.DOWNLOADING, None, WaitingReason.NO_SOURCE, "downloading waiting no_source"),
+        (DownloadState.FAILED, FailureReason.ERROR, None, "failed as error"),
+    ],
+    ids=["downloading", "waiting-no-source", "failed-as-error"],
+)
+async def test_a_resume_of_a_download_no_longer_stopped_asks_nothing_and_is_taken(
+    *,
+    state: DownloadState,
+    failure_reason: FailureReason | None,
+    waiting_reason: WaitingReason | None,
+    described: str,
+) -> None:
+    download_action_store, download_client = AsyncioDownloadActionStore(), FakeDownloadClient()
+    tracked_download_store, logger = FakeTrackedDownloadStore(), FakeLogger()
+    _track(
+        tracked_download_store,
+        hash_hex=HASH_A,
+        state=state,
+        failure_reason=failure_reason,
+        waiting_reason=waiting_reason,
+    )
+    download_action_store.record_action(_resume(HASH_A))
+    applier = _applier(
+        download_action_store=download_action_store,
+        tracked_download_store=tracked_download_store,
+        logger=logger,
+        download_client=download_client,
+    )
+
+    await applier.resume_pending()
+
+    assert (download_client.resumed, download_action_store.read_pending_actions()) == ([], ())
+    assert logger.lines == [
+        LoggedLine(
+            level="warning",
+            message=f"resume of file={HASH_A} not applied: its download is {described}",
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_resume_of_a_file_not_tracked_asks_nothing_and_is_taken_the_others_left() -> None:
+    download_action_store, download_client = AsyncioDownloadActionStore(), FakeDownloadClient()
+    download_action_store.record_action(_retry(HASH_B))
+    download_action_store.record_action(_resume(HASH_A))
+    applier = _applier(
+        download_action_store=download_action_store,
+        tracked_download_store=FakeTrackedDownloadStore(),
+        logger=FakeLogger(),
+        download_client=download_client,
+    )
+
+    await applier.resume_pending()
+
+    assert (download_client.resumed, download_action_store.read_pending_actions()) == (
+        [],
+        (_retry(HASH_B),),
+    )

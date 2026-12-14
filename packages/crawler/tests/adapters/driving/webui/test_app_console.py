@@ -42,6 +42,9 @@ from tests.fakes.application.services.fake_list_sources_use_case import FakeList
 from tests.fakes.application.services.fake_request_shutdown_use_case import (
     FakeRequestShutdownUseCase,
 )
+from tests.fakes.application.services.fake_resume_download_use_case import (
+    FakeResumeDownloadUseCase,
+)
 from tests.fakes.application.services.fake_retry_download_use_case import (
     FakeRetryDownloadUseCase,
 )
@@ -95,6 +98,7 @@ def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
         request_shutdown_use_case=FakeRequestShutdownUseCase(),
         retry_download_use_case=FakeRetryDownloadUseCase(),
         abandon_download_use_case=FakeAbandonDownloadUseCase(),
+        resume_download_use_case=FakeResumeDownloadUseCase(),
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=FakeSummarizeCrawlUseCase(

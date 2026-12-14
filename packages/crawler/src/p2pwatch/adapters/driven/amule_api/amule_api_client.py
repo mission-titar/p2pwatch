@@ -341,13 +341,25 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
                 )
 
     async def cancel(self, file: FileKey) -> None:
-        """Deletes the partfile, never a completed file, which ``DELETE`` keeps unless confirmed; a
-        ``404`` is a file gone already, and amuled refuses one it is hashing or completing."""
+        """Deletes the partfile, never a completed file, which ``DELETE`` keeps unless confirmed;
+        amuled refuses one it is hashing or completing."""
+        await self._call_on_download(file, method="DELETE")
+
+    async def resume(self, file: FileKey) -> None:
+        """Resumes a file stopped or paused, which completes a failed completion once its cause is
+        gone, but leaves a file in error so (lot 5, C3 and C4)."""
+        await self._call_on_download(file, method="PATCH", body={"action": "resume"})
+
+    async def _call_on_download(
+        self, file: FileKey, *, method: str, body: dict[str, Any] | None = None
+    ) -> None:
+        """One call on the download of ``file``, a refusal raised as ``DownloadRejectedError``; a
+        file of another network, or a ``404``, is one amuled does not hold."""
         with _refusal_as(DownloadRejectedError):
             if file.network is not Network.ED2K:
                 return
             try:
-                await self._call("DELETE", path=f"/downloads/{file.native_id}")
+                await self._call(method, path=f"/downloads/{file.native_id}", body=body)
             except ApiNotFoundError:
                 return
 

@@ -112,6 +112,7 @@ class TrackedDownloadViewModel:
     failure_reason: str
     received: str
     retry_urls: tuple[str, ...]  # 0 or 1: the retry's form, on a download it applies to
+    resume_urls: tuple[str, ...]  # 0 or 1, as the retry's
     abandon_forms: tuple[AbandonFormViewModel, ...]  # 0 or 1, as the retry's
 
 

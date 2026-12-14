@@ -60,6 +60,7 @@ from p2pwatch.application.services.abandon_download_service import AbandonDownlo
 from p2pwatch.application.services.describe_health_service import DescribeHealthService
 from p2pwatch.application.services.list_node_metrics_service import ListNodeMetricsService
 from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
+from p2pwatch.application.services.resume_download_service import ResumeDownloadService
 from p2pwatch.application.services.retry_download_service import RetryDownloadService
 from p2pwatch.application.services.run_console_query_service import RunConsoleQueryService
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
@@ -284,6 +285,7 @@ class ProcessComposer(AppScope, WebuiReadsScope):
             request_shutdown_use_case=self.request_shutdown_service,
             retry_download_use_case=RetryDownloadService(self.download_action_store),
             abandon_download_use_case=AbandonDownloadService(self.download_action_store),
+            resume_download_use_case=ResumeDownloadService(self.download_action_store),
             reads_scope=self,
             run_console_query_use_case=self.run_console_query_service,
             list_node_metrics_use_case=ListNodeMetricsService(self.node_metric_store),

@@ -1,6 +1,6 @@
 """Download tracking: each round applies the operator's actions, such as a retry, lists the
 client's downloads, records their states and completions, queues the new candidates, cancels what
-the operator abandoned, then starts what the client does not list.
+the operator abandoned, asks for the resumes, then starts what the client does not list.
 
 Three things in it are not obvious:
 
@@ -105,7 +105,7 @@ class DownloadCycle(Job):
 
         Two distinct error DOCTRINES (anti-starvation):
 
-        - An unavailable client (``ClientUnreachableError`` from step 0, a cancel or
+        - An unavailable client (``ClientUnreachableError`` from step 0, a cancel, a resume or
           ``start_unlisted``; on the read, also a refused read, ``ReadRejectedError``) = dead
           client → ABORT the iteration ("a dead client makes everything fail"). We skip the
           rest; the next iteration retries.
@@ -177,6 +177,17 @@ class DownloadCycle(Job):
             return False
         except StoreError as error:
             self._logger.error("download cancel store failure (%s): step skipped, continues", error)
+            done = False
+        # Step 3c - RESUME: client I/O as the cancel's; a resume not asked stays pending.
+        try:
+            await self._download_action_applier.resume_pending()
+        except ClientUnreachableError as error:
+            self._logger.warning(
+                "download daemon unreachable (%s): iteration skipped, retry", error
+            )
+            return False
+        except StoreError as error:
+            self._logger.error("download resume store failure (%s): step skipped, continues", error)
             done = False
         # Step 4 - START: client I/O → ClientUnreachableError = dead daemon = ABORT. Re-reads
         # ``read_tracked_states`` FRESHLY, so it runs even if step 3 partially failed.

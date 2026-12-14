@@ -18,7 +18,7 @@ from p2pwatch.domain.client_errors import (
 )
 from p2pwatch.domain.download.action import DownloadAction, DownloadActionKind
 from p2pwatch.domain.download.policy import DownloadVerdict
-from p2pwatch.domain.download.states import DownloadState, FailureReason
+from p2pwatch.domain.download.states import DownloadState, FailureReason, WaitingReason
 from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observability.events import DownloadCompleted, Event, ProgressStalledAlert
@@ -500,6 +500,10 @@ def _abandon(hash_hex: str) -> DownloadAction:
     return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.ABANDON)
 
 
+def _resume(hash_hex: str) -> DownloadAction:
+    return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.RESUME)
+
+
 def _rejected(
     hash_hex: str, *, fail_set_untracked_for: set[str] | None = None
 ) -> FakeTrackedDownloadStore:
@@ -633,11 +637,16 @@ async def test_an_action_the_round_it_woke_left_pending_ends_no_wait_after_it() 
 
 
 def _tracked(
-    hash_hex: str, *, state: DownloadState, fail_tracked_states_read: int | None = None
+    hash_hex: str,
+    *,
+    state: DownloadState,
+    fail_tracked_states_read: int | None = None,
+    fail_read_tracked_download: bool = False,
 ) -> FakeTrackedDownloadStore:
     """A store tracking ``hash_hex``'s download in ``state``, queued or past it."""
     tracked_download_store = FakeTrackedDownloadStore(
-        fail_tracked_states_read=fail_tracked_states_read
+        fail_tracked_states_read=fail_tracked_states_read,
+        fail_read_tracked_download=fail_read_tracked_download,
     )
     tracked_download_store.record_queued(
         key(hash_hex), target_id=TargetId("062A"), queued_at=datetime(2026, 12, 14, tzinfo=UTC)
@@ -808,3 +817,102 @@ async def test_a_retry_of_an_abandoned_download_queues_and_starts_it_again() -> 
 
     assert tracked_download_store.read_tracked_states() == {key(HASH_A): DownloadState.QUEUED}
     assert started(client) == [HASH_A]
+
+
+def _waiting_reason(tracked_download_store: FakeTrackedDownloadStore) -> WaitingReason | None:
+    download = tracked_download_store.read_tracked_download(key(HASH_A).file_id)
+    assert download is not None
+    return download.waiting_reason
+
+
+@pytest.mark.asyncio
+async def test_a_file_amuled_lists_stopped_waits_stopped_then_its_resume_downloads_it() -> None:
+    download_action_store = AsyncioDownloadActionStore()
+    client = FakeDownloadClient(listed=[(status(HASH_A, waiting=WaitingReason.STOPPED),)] * 2)
+    tracked_download_store = _tracked(HASH_A, state=DownloadState.DOWNLOADING)
+    download_action_store.record_action(_resume(HASH_A))
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        download_action_store=download_action_store,
+    )
+
+    await cycle.run_once()
+    resumed_while_stopped = (_waiting_reason(tracked_download_store), [*client.resumed])
+    await cycle.run_once()
+
+    assert resumed_while_stopped == (WaitingReason.STOPPED, [key(HASH_A)])
+    assert _waiting_reason(tracked_download_store) is None
+    assert download_action_store.read_pending_actions() == ()
+
+
+@pytest.mark.asyncio
+async def test_a_resume_while_amuled_does_not_answer_is_asked_once_it_answers() -> None:
+    download_action_store = AsyncioDownloadActionStore()
+    client = FakeDownloadClient(
+        listed=[(status(HASH_A, waiting=WaitingReason.STOPPED),)],
+        list_failures=[ClientUnreachableError("daemon down")],
+    )
+    download_action_store.record_action(_resume(HASH_A))
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=_tracked(HASH_A, state=DownloadState.DOWNLOADING),
+        download_action_store=download_action_store,
+    )
+
+    await cycle.run_once()
+    unreachable = ([*client.resumed], download_action_store.read_pending_actions())
+    await cycle.run_once()
+
+    assert unreachable == ([], (_resume(HASH_A),))
+    assert client.resumed == [key(HASH_A)]
+
+
+@pytest.mark.asyncio
+async def test_a_resume_amuled_does_not_answer_ends_the_round_moving_the_downloads_not() -> None:
+    download_action_store, downloads = AsyncioDownloadActionStore(), DownloadsProgress()
+    client = FakeDownloadClient(
+        listed=[(status(HASH_A, waiting=WaitingReason.STOPPED),)],
+        resume_failures=[ClientUnreachableError("daemon down")],
+    )
+    download_action_store.record_action(_resume(HASH_A))
+    decision_reader, observation_reader = _queuing_b()
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=_tracked(HASH_A, state=DownloadState.DOWNLOADING),
+        activity_progress=downloads.activity_progress,
+        decision_reader=decision_reader,
+        observation_reader=observation_reader,
+        download_action_store=download_action_store,
+    )
+
+    assert not await downloads.moved_by(cycle)
+    assert (started(client), download_action_store.read_pending_actions()) == (
+        [],
+        (_resume(HASH_A),),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_resume_s_store_failure_starves_no_step_and_moves_the_downloads_not() -> None:
+    download_action_store, downloads = AsyncioDownloadActionStore(), DownloadsProgress()
+    client = FakeDownloadClient(listed=[(status(HASH_A, waiting=WaitingReason.STOPPED),)])
+    download_action_store.record_action(_resume(HASH_A))
+    decision_reader, observation_reader = _queuing_b()
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=_tracked(
+            HASH_A, state=DownloadState.DOWNLOADING, fail_read_tracked_download=True
+        ),
+        activity_progress=downloads.activity_progress,
+        decision_reader=decision_reader,
+        observation_reader=observation_reader,
+        download_action_store=download_action_store,
+    )
+
+    assert not await downloads.moved_by(cycle)
+    assert (client.resumed, started(client), download_action_store.read_pending_actions()) == (
+        [],
+        [HASH_B],
+        (_resume(HASH_A),),
+    )
