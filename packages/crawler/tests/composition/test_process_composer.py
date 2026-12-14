@@ -382,7 +382,8 @@ async def test_a_page_on_a_database_the_reads_cannot_open_answers_500_while_the_
         health = await http.get(f"http://{host}:{port}/health")
         serving = webui_thread.is_alive()
 
-    assert (node.status_code, health.status_code, serving) == (500, 200, True)
+    created = (tmp_path / missing).exists()  # as a read-write opening would
+    assert (node.status_code, health.status_code, serving, created) == (500, 200, True, False)
 
 
 @pytest.mark.asyncio
