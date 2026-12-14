@@ -408,7 +408,7 @@ def test_an_erroneous_download_failed_with_an_error() -> None:
     [
         ("insufficient_disk", {"total": 0}, WaitingReason.DISK_FULL),
         ("paused", {"total": 0}, WaitingReason.PAUSED),
-        ("stopped", {"total": 0}, WaitingReason.PAUSED),
+        ("stopped", {"total": 0}, WaitingReason.STOPPED),
         ("waiting", {"total": 0}, WaitingReason.LOCAL_PROCESSING),
         ("hashing", {"total": 0}, WaitingReason.LOCAL_PROCESSING),
         ("allocating", {"total": 0}, WaitingReason.LOCAL_PROCESSING),

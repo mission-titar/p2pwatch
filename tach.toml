@@ -416,6 +416,7 @@ depends_on = [
   "p2pwatch.application.ports.driving.request_shutdown_use_case",
   "p2pwatch.application.ports.driving.retry_download_use_case",
   "p2pwatch.application.ports.driving.abandon_download_use_case",
+  "p2pwatch.application.ports.driving.resume_download_use_case",
   "p2pwatch.application.ports.driving.describe_source_use_case",
   "p2pwatch.application.ports.driving.list_sources_use_case",
   "p2pwatch.application.ports.driving.describe_source_name_use_case",
@@ -510,6 +511,7 @@ depends_on = [
   "p2pwatch.application.ports.driving.request_shutdown_use_case",
   "p2pwatch.application.ports.driving.retry_download_use_case",
   "p2pwatch.application.ports.driving.abandon_download_use_case",
+  "p2pwatch.application.ports.driving.resume_download_use_case",
   "p2pwatch.application.ports.driving.describe_source_use_case",
   "p2pwatch.application.ports.driving.list_sources_use_case",
   "p2pwatch.application.ports.driving.describe_source_name_use_case",
@@ -905,6 +907,11 @@ depends_on = []
 
 [[modules]]
 path = "p2pwatch.application.ports.driving.abandon_download_use_case"
+layer = "ports"
+depends_on = ["p2pwatch.domain"]
+
+[[modules]]
+path = "p2pwatch.application.ports.driving.resume_download_use_case"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 

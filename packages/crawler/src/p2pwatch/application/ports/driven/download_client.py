@@ -8,7 +8,7 @@ from p2pwatch.domain.file_key import FileKey
 
 
 class DownloadClient(ABC):
-    """Queues downloads, cancels them and reports them."""
+    """Queues downloads, cancels or resumes them, and reports them."""
 
     @abstractmethod
     async def start(self, request: DownloadRequest) -> None:
@@ -22,3 +22,8 @@ class DownloadClient(ABC):
     async def cancel(self, file: FileKey) -> None:
         """Cancels the download of ``file`` and deletes what the client received of it; a file
         the client does not hold stays so."""
+
+    @abstractmethod
+    async def resume(self, file: FileKey) -> None:
+        """Resumes the download of ``file``, stopped or paused; a file the client does not hold
+        stays so."""

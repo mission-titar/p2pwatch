@@ -8,10 +8,12 @@ from p2pwatch.domain.client_errors import (
     DownloadRejectedError,
     ReadRejectedError,
 )
+from p2pwatch.domain.download.states import WaitingReason
 from p2pwatch.domain.file_key import FileKey
 from tests.contracts.application.ports.driven.download_client_contract import (
     COMPLETED,
     RUNNING,
+    STOPPED,
     DownloadClientContract,
 )
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
@@ -29,10 +31,19 @@ class TestFakeDownloadClient(DownloadClientContract):
         return self._download_client
 
     @pytest.fixture
+    def stopped_download_client(self, randomness: Random) -> FakeDownloadClient:
+        waiting_reason = WaitingReason.STOPPED
+        stopped = draw_download_status(randomness, file=STOPPED, waiting_reason=waiting_reason)
+        return FakeDownloadClient(listed=[(stopped,)])
+
+    @pytest.fixture
     def unreachable_download_client(self) -> FakeDownloadClient:
         unreachable = ClientUnreachableError("down")
         return FakeDownloadClient(
-            list_failures=[unreachable], start_failures=[unreachable], cancel_failures=[unreachable]
+            list_failures=[unreachable],
+            start_failures=[unreachable],
+            cancel_failures=[unreachable],
+            resume_failures=[unreachable],
         )
 
     @pytest.fixture
@@ -41,6 +52,7 @@ class TestFakeDownloadClient(DownloadClientContract):
             list_failures=[ReadRejectedError("refused")],
             start_failures=[DownloadRejectedError("refused")],
             cancel_failures=[DownloadRejectedError("refused")],
+            resume_failures=[DownloadRejectedError("refused")],
         )
 
     def queued(self) -> list[FileKey]:

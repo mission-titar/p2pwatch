@@ -27,6 +27,7 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         fail_tracked_states_read: int | None = None,  # the one read, counted from 1, that fails
         fail_set_seen: bool = False,
         fail_set_untracked_for: set[str] | None = None,
+        fail_read_tracked_download: bool = False,
     ) -> None:
         self.states: dict[str, DownloadState] = {}
         self.failures: dict[str, FailureReason | None] = {}
@@ -43,6 +44,7 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         self._tracked_states_reads = 0
         self._fail_set_seen = fail_set_seen
         self._fail_set_untracked_for = fail_set_untracked_for or set()
+        self._fail_read_tracked_download = fail_read_tracked_download
         self._target_ids: dict[str, TargetId] = {}
         self._waiting_reasons: dict[str, WaitingReason | None] = {}
         self._bytes_done: dict[str, int] = {}
@@ -98,6 +100,8 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
             values.pop(file.native_id, None)
 
     def read_tracked_download(self, file_id: FileId) -> TrackedDownload | None:
+        if self._fail_read_tracked_download:
+            raise StoreError("read_tracked_download failed")
         file = next((key for key in map(_ed2k_file, self.states) if key.file_id == file_id), None)
         if file is None:
             return None

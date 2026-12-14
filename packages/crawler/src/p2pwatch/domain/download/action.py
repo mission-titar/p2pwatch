@@ -1,10 +1,10 @@
-"""The operator's actions on a tracked download, such as a retry of one aMule rejected or an abandon
-of one downloading, and the rule of which downloads each applies to."""
+"""The operator's actions on a tracked download, such as a retry of one aMule rejected, an abandon
+of one downloading or a resume of one stopped, and the rule of which downloads each applies to."""
 
 from dataclasses import dataclass
 from enum import StrEnum
 
-from p2pwatch.domain.download.states import DownloadState, FailureReason
+from p2pwatch.domain.download.states import DownloadState, FailureReason, WaitingReason
 from p2pwatch.domain.identifiers import FileId
 
 
@@ -13,6 +13,7 @@ class DownloadActionKind(StrEnum):
 
     RETRY = "retry"
     ABANDON = "abandon"
+    RESUME = "resume"
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -37,3 +38,12 @@ def can_retry(state: DownloadState, *, failure_reason: FailureReason | None) -> 
 def can_abandon(state: DownloadState) -> bool:
     """Whether an abandon applies to a download in ``state``: one queued or downloading."""
     return state in {DownloadState.QUEUED, DownloadState.DOWNLOADING}
+
+
+def can_resume(state: DownloadState, *, waiting_reason: WaitingReason | None) -> bool:
+    """Whether a resume applies to a download in ``state``: one downloading, waiting ``stopped``
+    or ``paused``, whatever stopped it in aMule."""
+    return state is DownloadState.DOWNLOADING and waiting_reason in {
+        WaitingReason.STOPPED,
+        WaitingReason.PAUSED,
+    }

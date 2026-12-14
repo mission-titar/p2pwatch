@@ -114,6 +114,9 @@ from tests.fakes.application.services.fake_list_sources_use_case import (
 from tests.fakes.application.services.fake_request_shutdown_use_case import (
     FakeRequestShutdownUseCase,
 )
+from tests.fakes.application.services.fake_resume_download_use_case import (
+    FakeResumeDownloadUseCase,
+)
 from tests.fakes.application.services.fake_retry_download_use_case import (
     FakeRetryDownloadUseCase,
 )
@@ -149,6 +152,9 @@ class _Controls:
     abandon_download_use_case: FakeAbandonDownloadUseCase = field(
         default_factory=FakeAbandonDownloadUseCase
     )
+    resume_download_use_case: FakeResumeDownloadUseCase = field(
+        default_factory=FakeResumeDownloadUseCase
+    )
 
     @property
     def calls(self) -> list[str]:
@@ -156,7 +162,9 @@ class _Controls:
         retries = [f"retry_download {file_id.hex()}" for file_id in retry_file_ids]
         abandon_file_ids = self.abandon_download_use_case.file_ids
         abandons = [f"abandon_download {file_id.hex()}" for file_id in abandon_file_ids]
-        return [*self.request_shutdown_use_case.calls, *retries, *abandons]
+        resume_file_ids = self.resume_download_use_case.file_ids
+        resumes = [f"resume_download {file_id.hex()}" for file_id in resume_file_ids]
+        return [*self.request_shutdown_use_case.calls, *retries, *abandons, *resumes]
 
 
 # The read-path fixtures never call the controls.
@@ -286,6 +294,7 @@ def _app_on_fakes(
         request_shutdown_use_case=controls.request_shutdown_use_case,
         retry_download_use_case=controls.retry_download_use_case,
         abandon_download_use_case=controls.abandon_download_use_case,
+        resume_download_use_case=controls.resume_download_use_case,
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=summarize_crawl_use_case,
@@ -1486,6 +1495,7 @@ async def test_a_template_reading_what_its_context_lacks_raises(
         request_shutdown_use_case=_NO_CONTROLS.request_shutdown_use_case,
         retry_download_use_case=_NO_CONTROLS.retry_download_use_case,
         abandon_download_use_case=_NO_CONTROLS.abandon_download_use_case,
+        resume_download_use_case=_NO_CONTROLS.resume_download_use_case,
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=_SUMMARIZE_CRAWL_USE_CASE,
@@ -2087,15 +2097,20 @@ async def test_node_page_offers_no_retry_on_a_download_the_rule_refuses(
 
 
 @pytest.mark.parametrize(
-    ("state", "failure_reason"),
-    [(DownloadState.FAILED, FailureReason.REJECTED), (DownloadState.DOWNLOADING, None)],
-    ids=["failed-as-rejected", "downloading"],
+    ("state", "failure_reason", "waiting_reason"),
+    [
+        (DownloadState.FAILED, FailureReason.REJECTED, None),
+        (DownloadState.DOWNLOADING, None, WaitingReason.STOPPED),
+    ],
+    ids=["failed-as-rejected", "downloading-waiting-stopped"],
 )
 @pytest.mark.asyncio
 async def test_node_page_offers_no_control_on_a_node_whose_download_is_off(
-    *, state: DownloadState, failure_reason: FailureReason | None
+    *, state: DownloadState, failure_reason: FailureReason | None, waiting_reason: WaitingReason
 ) -> None:
-    download = replace(_DOWNLOAD, state=state, failure_reason=failure_reason)
+    download = replace(
+        _DOWNLOAD, state=state, failure_reason=failure_reason, waiting_reason=waiting_reason
+    )
     node_state = replace(_NODE_STATE, downloads=(download,))
     text = await _page(_app_on_fakes(node_state=node_state, download_enabled=False), url="/node")
     assert ("<form" in text, "<details>" in text) == (False, False)
@@ -2259,6 +2274,56 @@ async def test_an_abandon_of_a_malformed_file_id_is_a_404_that_asks_for_nothing(
         resp = await client.post(f"/controls/downloads/{malformed}/abandon")
     assert resp.status_code == 404
     assert controls.calls == []
+
+
+# The resume control (lot 5, D6): a form on a downloading row waiting stopped or paused.
+_RESUME_URL = f"/controls/downloads/{_DOWNLOAD.file.file_id.hex()}/resume"
+
+
+@pytest.mark.parametrize("waiting_reason", [WaitingReason.STOPPED, WaitingReason.PAUSED], ids=str)
+@pytest.mark.asyncio
+async def test_node_page_offers_a_resume_on_a_download_waiting_stopped_or_paused(
+    waiting_reason: WaitingReason,
+) -> None:
+    text = await _node_page_of(replace(_DOWNLOAD, waiting_reason=waiting_reason))
+    assert (
+        f'<form method="post" action="{_RESUME_URL}"><button type="submit">Resume</button></form>'
+    ) in re.sub(r">\s+<", "><", text)
+
+
+@pytest.mark.parametrize("waiting_reason", [None, WaitingReason.NO_SOURCE], ids=str)
+@pytest.mark.asyncio
+async def test_node_page_offers_no_resume_on_a_download_the_rule_refuses(
+    waiting_reason: WaitingReason | None,
+) -> None:
+    text = await _node_page_of(replace(_DOWNLOAD, waiting_reason=waiting_reason))
+    assert "/resume" not in text
+
+
+@pytest.mark.asyncio
+async def test_a_resume_asks_its_use_case_and_lands_on_the_node_page_s_banner(
+    controls_app: tuple[Starlette, _Controls],
+) -> None:
+    app, controls = controls_app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(_RESUME_URL)
+        node = await client.get(resp.headers["location"])
+    assert (resp.status_code, resp.headers["location"]) == (303, "/node?done=resumed")
+    assert controls.calls == [f"resume_download {_DOWNLOAD.file.file_id.hex()}"]
+    assert (
+        '<p class="control-banner" role="status">Resume requested. The next download round that'
+        " reaches aMule asks it to resume the download.</p>"
+    ) in node.text
+
+
+@pytest.mark.asyncio
+async def test_a_resume_of_a_malformed_file_id_is_a_404_that_asks_for_nothing(
+    controls_app: tuple[Starlette, _Controls],
+) -> None:
+    app, controls = controls_app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post("/controls/downloads/zz/resume")
+    assert (resp.status_code, controls.calls) == (404, [])
 
 
 _CHANNELS = (

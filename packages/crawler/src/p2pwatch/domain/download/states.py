@@ -20,6 +20,7 @@ class WaitingReason(StrEnum):
 
     DISK_FULL = "disk_full"
     PAUSED = "paused"
+    STOPPED = "stopped"  # aMule's stop, whatever its cause, a failed completion included
     LOCAL_PROCESSING = "local_processing"
     NO_SOURCE = "no_source"
     REMOTE_QUEUE = "remote_queue"

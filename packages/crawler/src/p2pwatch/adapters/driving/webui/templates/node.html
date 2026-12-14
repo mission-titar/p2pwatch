@@ -74,6 +74,11 @@
             <button type="submit">Retry</button>
           </form>
           {% endfor %}
+          {% for resume_url in dl.resume_urls %}
+          <form method="post" action="{{ resume_url }}">
+            <button type="submit">Resume</button>
+          </form>
+          {% endfor %}
           {% for abandon_form in dl.abandon_forms %}
           <details>
             <summary>Abandon</summary>
