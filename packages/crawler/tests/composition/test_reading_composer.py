@@ -1,34 +1,29 @@
-"""The reading composer: the webui's app on a reading thread's two connections, each page reading
+"""The reading composer: a page's reads on its request's two connections, each use case reading
 the database or the process's store the crawl writes it in."""
 
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from httpx import ASGITransport, AsyncClient, Response
-from starlette.applications import Starlette
 
-from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
-from p2pwatch.adapters.driven.in_memory_node_metric_store import InMemoryNodeMetricStore
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
-from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
+from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.composition.reading_composer import ReadingComposer
+from p2pwatch.domain.catalog_entry import CatalogEntrySort, SortDirection
 from p2pwatch.domain.crawler_config import LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
+from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import MatchingEngine
+from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.monotonic_instant import MonotonicInstant
-from p2pwatch.domain.observability.node_metric import GaugeSetting, NodeGauge
 from p2pwatch.domain.status_reading import ClientStatus, StatusReading
-from tests.fakes.adapters.driven.fake_last_resort_exit import FakeLastResortExit
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.support.adapters.driven.persistence_sqlite.sqlite_database_connector import (
     catalog_scope,
-    database_connector,
     local_scope,
     reader_scope,
 )
@@ -48,7 +43,6 @@ _AMULED = ClientName("amuled")
 _HASH = "a" * 32
 _FILENAME = "Keroro N°062A Les demoiselles cambrioleuses.avi"
 _TIME = FakeTime()
-_LAST_RESORT_DELAY = timedelta(seconds=15)
 
 
 def _config(tmp_path: Path) -> LoadedConfig:
@@ -84,48 +78,20 @@ def status_reading_store() -> InMemoryStatusReadingStore:
 
 
 @pytest.fixture
-def node_metric_store() -> InMemoryNodeMetricStore:
-    return InMemoryNodeMetricStore()
-
-
-@pytest.fixture
 def open_alert_store() -> InMemoryOpenAlertStore:
     return InMemoryOpenAlertStore()
 
 
 @pytest.fixture
-def shutdown_request() -> AsyncioShutdownRequestStore:
-    return AsyncioShutdownRequestStore()
-
-
-@pytest.fixture
-def armings() -> list[timedelta]:
-    return []
-
-
-@pytest.fixture
-def request_shutdown_service(
-    *, shutdown_request: AsyncioShutdownRequestStore, armings: list[timedelta]
-) -> RequestShutdownService:
-    return RequestShutdownService(
-        shutdown_request,
-        last_resort_exit=FakeLastResortExit(on_arming=armings.append),
-        last_resort_delay=_LAST_RESORT_DELAY,
-    )
-
-
-@pytest.fixture
-def app(
+def reads(
     *,
     tmp_path: Path,
     catalog: sqlite3.Connection,
     local: sqlite3.Connection,
     status_reading_store: InMemoryStatusReadingStore,
-    node_metric_store: InMemoryNodeMetricStore,
     open_alert_store: InMemoryOpenAlertStore,
-    request_shutdown_service: RequestShutdownService,
-) -> Iterator[Starlette]:
-    """The app of a reading composer on this thread's read connections to the two databases
+) -> Iterator[WebuiReads]:
+    """The reads of a reading composer on this thread's read connections to the two databases
     ``catalog`` and ``local`` created."""
     config = _config(tmp_path)
     with (
@@ -136,27 +102,14 @@ def app(
             config,
             catalog=catalog_reading,
             local=local_reading,
-            connector=database_connector(),
             engine=MatchingEngine(
                 config.matcher_config, targets=config.targets, max_filename_length=4096
             ),
             wall_clock=_TIME.wall,
             monotonic_clock=_TIME.monotonic,
             status_reading_reader=status_reading_store,
-            node_metric_reader=node_metric_store,
             open_alert_reader=open_alert_store,
-            request_shutdown_service=request_shutdown_service,
-        ).app
-
-
-async def _get(app: Starlette, *, path: str) -> Response:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        return await client.get(path)
-
-
-async def _post(app: Starlette, *, path: str, data: dict[str, str] | None = None) -> Response:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        return await client.post(path, data=data)
+        ).reads
 
 
 def _record_the_file(catalog: sqlite3.Connection) -> None:
@@ -166,57 +119,69 @@ def _record_the_file(catalog: sqlite3.Connection) -> None:
     insert_decision(catalog, native_id=_HASH, target_id="062A", tier="download")
 
 
-@pytest.mark.asyncio
-async def test_the_dashboard_reads_the_node_in_local_db_and_the_coverage_in_catalog_db(
+def test_the_crawl_summary_reads_the_node_in_local_db_and_the_coverage_in_catalog_db(
     *,
-    app: Starlette,
+    reads: WebuiReads,
     catalog: sqlite3.Connection,
     local: sqlite3.Connection,
     status_reading_store: InMemoryStatusReadingStore,
 ) -> None:
     SqliteNodeIdStore(local).record_node_id(NodeId("reading-node"), created_at=_TIME.wall.now())
     _record_the_file(catalog)
+    reading = StatusReading(
+        read_at=_TIME.wall.now(), status=ClientStatus(version="2.3.3", channels=())
+    )
     status_reading_store.set_reading(
-        _AMULED,
-        reading=StatusReading(
-            read_at=_TIME.wall.now(), status=ClientStatus(version="2.3.3", channels=())
-        ),
-        published_at=MonotonicInstant(nanoseconds=0),
+        _AMULED, reading=reading, published_at=MonotonicInstant(nanoseconds=0)
     )
 
-    dashboard = await _get(app, path="/")
+    summary = reads.summarize_crawl_use_case.summarize_crawl()
 
-    assert "<dd>reading-node</dd>" in dashboard.text
-    assert "<dd>2.3.3</dd>" in dashboard.text
-    coverage_062a = dashboard.text.split('<a href="/targets/062A">062A</a>')[1].split("</tr>")[0]
-    assert "<td>download</td>" in coverage_062a
+    best_tier_by_target = {
+        coverage.target_id: coverage.best_tier for coverage in summary.target_coverages
+    }
+    assert summary.node_state.node_id == "reading-node"
+    assert [client_summary.reading for client_summary in summary.client_summaries] == [reading]
+    assert best_tier_by_target[TargetId("062A")] is DecisionTier.DOWNLOAD
 
 
-@pytest.mark.asyncio
-async def test_the_files_page_lists_the_files_of_catalog_db(
-    *, app: Starlette, catalog: sqlite3.Connection
+def test_the_files_listing_lists_the_files_of_catalog_db(
+    *, reads: WebuiReads, catalog: sqlite3.Connection
 ) -> None:
     _record_the_file(catalog)
 
-    files = await _get(app, path="/files")
+    file_listing = reads.list_files_use_case.list_files(
+        target_id=None,
+        tier=None,
+        search_text=None,
+        matched_only=True,
+        sort=CatalogEntrySort.LATEST_SEEN,
+        direction=SortDirection.DESC,
+        page=1,
+    )
 
-    assert f'title="{_FILENAME}"' in files.text
+    assert [
+        catalog_entry.latest_observation.reported_file.filename
+        for catalog_entry in file_listing.catalog_entries
+    ] == [_FILENAME]
 
 
-@pytest.mark.asyncio
-async def test_a_file_s_page_explains_its_decision_by_the_node_s_engine(
-    *, app: Starlette, catalog: sqlite3.Connection
+def test_a_file_s_description_explains_its_decision_by_the_node_s_engine(
+    *, reads: WebuiReads, catalog: sqlite3.Connection
 ) -> None:
     _record_the_file(catalog)
 
-    file_page = await _get(app, path=f"/files/{file_id(_HASH).hex()}")
+    file_description = reads.describe_file_use_case.describe_file(
+        file_id(_HASH), requested_since=None, requested_until=None
+    )
 
-    assert "<p>Target: 062A</p>" in file_page.text
+    assert file_description is not None
+    assert file_description.explanation is not None
+    assert file_description.explanation.target_id == "062A"
 
 
-@pytest.mark.asyncio
-async def test_the_sources_page_lists_the_sources_of_catalog_db(
-    *, app: Starlette, catalog: sqlite3.Connection
+def test_the_sources_listing_lists_the_sources_of_catalog_db(
+    *, reads: WebuiReads, catalog: sqlite3.Connection
 ) -> None:
     insert_file(catalog, native_id=_HASH)
     insert_source(catalog, user_hash="b" * 32)
@@ -225,61 +190,18 @@ async def test_the_sources_page_lists_the_sources_of_catalog_db(
     )
     insert_source_observation(catalog, variant_id=variant_id, observed_at_micros=1)
 
-    sources = await _get(app, path="/sources")
+    source_listing = reads.list_sources_use_case.list_sources(search_text=None, page=1)
 
-    assert "AnimuseeFMR" in sources.text
+    assert [known_source.source_name for known_source in source_listing.known_sources] == [
+        "AnimuseeFMR"
+    ]
 
 
-@pytest.mark.asyncio
-async def test_the_node_page_and_the_health_read_the_alerts_the_crawl_opens(
-    *, app: Starlette, open_alert_store: InMemoryOpenAlertStore
+def test_the_node_s_description_reads_the_alerts_the_crawl_opens(
+    *, reads: WebuiReads, open_alert_store: InMemoryOpenAlertStore
 ) -> None:
     open_alert_store.set_open_alerts((UNREACHABLE,))
 
-    node, health = await _get(app, path="/node"), await _get(app, path="/health")
+    node_description = reads.describe_node_use_case.describe_node()
 
-    assert "amuled unreachable" in node.text
-    assert (health.status_code, health.json()["status"]) == (503, "DOWN")
-
-
-@pytest.mark.asyncio
-async def test_the_metrics_read_the_node_s_metrics_the_crawl_records(
-    *, app: Starlette, node_metric_store: InMemoryNodeMetricStore
-) -> None:
-    node_metric_store.set_gauge(
-        GaugeSetting(gauge=NodeGauge.DISK_FREE_BYTES, labels=None, value=1024.0)
-    )
-
-    metrics = await _get(app, path="/metrics")
-
-    assert "p2pwatch_download_disk_free_bytes 1024" in metrics.text
-
-
-@pytest.mark.asyncio
-async def test_the_console_reads_each_database_the_config_names(
-    *, app: Starlette, catalog: sqlite3.Connection, local: sqlite3.Connection
-) -> None:
-    insert_file(catalog, native_id=_HASH)
-    SqliteNodeIdStore(local).record_node_id(NodeId("reading-node"), created_at=_TIME.wall.now())
-
-    catalog_query = await _post(
-        app, path="/console.csv", data={"sql": "SELECT native_id FROM files", "db": "catalog"}
-    )
-    local_query = await _post(
-        app, path="/console.csv", data={"sql": "SELECT node_id FROM node_identity", "db": "local"}
-    )
-
-    assert (_HASH in catalog_query.text, "reading-node" in local_query.text) == (True, True)
-
-
-@pytest.mark.asyncio
-async def test_a_restart_requests_the_node_s_shutdown(
-    *, app: Starlette, shutdown_request: AsyncioShutdownRequestStore, armings: list[timedelta]
-) -> None:
-    restart = await _post(app, path="/controls/restart")
-
-    assert (restart.status_code, shutdown_request.is_shutdown_requested(), armings) == (
-        303,
-        True,
-        [_LAST_RESORT_DELAY],
-    )
+    assert node_description.open_alerts == (UNREACHABLE,)

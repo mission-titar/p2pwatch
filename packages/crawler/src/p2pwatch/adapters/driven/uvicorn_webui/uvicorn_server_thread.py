@@ -45,8 +45,7 @@ class _StartReportingServer(uvicorn.Server):
 
 
 class AppScope(ABC):
-    """Opens the app a thread serves, such as the webui's pages on that thread's read
-    connections."""
+    """Opens the app a thread serves, such as the webui's pages."""
 
     @abstractmethod
     def open_app(self) -> AbstractContextManager[Starlette]:
@@ -117,7 +116,6 @@ class UvicornServerThread:
     def _serve(self) -> None:
         # uvicorn ends a failed bind with ``sys.exit``, whose traceback chains the ``OSError``.
         try:
-            # Entered and left on this thread, which alone may use its connections.
             with self._app_scope.open_app() as app:
                 self._app = app
                 asyncio.run(self._server.serve())

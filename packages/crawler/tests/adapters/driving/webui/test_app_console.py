@@ -24,6 +24,7 @@ from p2pwatch.application.services.describe_health_service import DescribeHealth
 from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFailure
 from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.node_state import NodeState
+from tests.fakes.adapters.driven.fake_webui_reads_scope import FakeWebuiReadsScope
 from tests.fakes.application.services.fake_describe_file_use_case import FakeDescribeFileUseCase
 from tests.fakes.application.services.fake_describe_node_use_case import FakeDescribeNodeUseCase
 from tests.fakes.application.services.fake_describe_source_name_use_case import (
@@ -85,28 +86,30 @@ def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
         templates_directory=templates_directory,
         static_directory=static_directory,
         request_shutdown_use_case=FakeRequestShutdownUseCase(),  # the console routes never restart
-        reads=WebuiReads(
-            summarize_crawl_use_case=FakeSummarizeCrawlUseCase(
-                CrawlSummary(client_summaries=(), node_state=node_state, target_coverages=())
-            ),
-            describe_node_use_case=FakeDescribeNodeUseCase(
-                NodeDescription(node_state=node_state, open_alerts=())
-            ),
-            list_files_use_case=FakeListFilesUseCase(
-                FileListing(
-                    catalog_entries=(),
-                    has_next_page=False,
-                    matched_file_count=0,
-                    total_file_count=0,
-                    file_count_by_tier={},
-                )
-            ),
-            describe_file_use_case=FakeDescribeFileUseCase(None),
-            list_sources_use_case=FakeListSourcesUseCase(
-                SourceListing(known_sources=(), has_next_page=False, source_count=0)
-            ),
-            describe_source_use_case=FakeDescribeSourceUseCase(None),
-            describe_source_name_use_case=FakeDescribeSourceNameUseCase(None),
+        reads_scope=FakeWebuiReadsScope(
+            WebuiReads(
+                summarize_crawl_use_case=FakeSummarizeCrawlUseCase(
+                    CrawlSummary(client_summaries=(), node_state=node_state, target_coverages=())
+                ),
+                describe_node_use_case=FakeDescribeNodeUseCase(
+                    NodeDescription(node_state=node_state, open_alerts=())
+                ),
+                list_files_use_case=FakeListFilesUseCase(
+                    FileListing(
+                        catalog_entries=(),
+                        has_next_page=False,
+                        matched_file_count=0,
+                        total_file_count=0,
+                        file_count_by_tier={},
+                    )
+                ),
+                describe_file_use_case=FakeDescribeFileUseCase(None),
+                list_sources_use_case=FakeListSourcesUseCase(
+                    SourceListing(known_sources=(), has_next_page=False, source_count=0)
+                ),
+                describe_source_use_case=FakeDescribeSourceUseCase(None),
+                describe_source_name_use_case=FakeDescribeSourceNameUseCase(None),
+            )
         ),
         run_console_query_use_case=run_console_query_use_case,
         list_node_metrics_use_case=FakeListNodeMetricsUseCase(

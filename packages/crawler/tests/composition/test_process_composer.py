@@ -6,7 +6,6 @@ import signal
 import socket
 import sqlite3
 from collections.abc import Iterator
-from contextlib import AbstractContextManager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +20,7 @@ from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS, Pr
 from p2pwatch.domain.crawler_config import LoadedConfig, NotificationDestinationConfig
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.models import FileCandidate
+from p2pwatch.domain.observability.node_metric import GaugeSetting, NodeGauge
 from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.store_error import StoreError
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
@@ -35,6 +35,7 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_pre_migration_copie
 )
 from tests.support.catalog_rows import insert_decision, insert_file, insert_observation
 from tests.support.composition.crawl_composer import loaded_config
+from tests.support.domain.health_alerts import UNREACHABLE
 
 _DEADLINE_SECONDS = 10.0
 _OPERATIONS = NotificationDestinationConfig(
@@ -224,18 +225,15 @@ async def _get(app: Starlette, *, path: str) -> httpx.Response:
         return await http.get(path)
 
 
-async def _get_each(app: Starlette, *, paths: tuple[str, ...]) -> list[str]:
-    return [(await _get(app, path=path)).text for path in paths]
-
-
-def _served_in_scope(opening: AbstractContextManager[Starlette]) -> list[str]:
-    """``/node`` and ``/files``, served by the app ``opening`` yields on the thread entering it."""
-    with opening as app:
-        return asyncio.run(_get_each(app, paths=("/node", "/files")))
+async def _post(app: Starlette, *, path: str, data: dict[str, str] | None = None) -> httpx.Response:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as http:
+        return await http.post(path, data=data)
 
 
 @pytest.mark.asyncio
-async def test_the_opened_app_reads_both_databases_on_connections_the_entering_thread_opens(
+async def test_the_opened_app_reads_both_databases_on_connections_each_page_opens(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
@@ -249,30 +247,83 @@ async def test_the_opened_app_reads_both_databases_on_connections_the_entering_t
     insert_observation(catalog_connection, native_id=_HASH, filename="Keroro N°062A.avi")
     insert_decision(catalog_connection, native_id=_HASH, target_id="062A", tier="catalog")
 
-    node, files = await asyncio.to_thread(_served_in_scope, composer.open_app())
+    with composer.open_app() as app:
+        node, files = await _get(app, path="/node"), await _get(app, path="/files")
 
-    assert ("reading-node" in node, 'title="Keroro N°062A.avi"' in files) == (True, True)
+    assert ("reading-node" in node.text, 'title="Keroro N°062A.avi"' in files.text) == (True, True)
 
 
 @pytest.mark.asyncio
-async def test_both_read_connections_close_at_the_opened_app_s_exit(
+async def test_the_node_page_and_the_health_read_the_alerts_the_crawl_opens(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
+    composer = _composer(tmp_path)
+    composer.open_alert_store.set_open_alerts((UNREACHABLE,))
+
+    with composer.open_app() as app:
+        node, health = await _get(app, path="/node"), await _get(app, path="/health")
+
+    assert "amuled unreachable" in node.text
+    assert (health.status_code, health.json()["status"]) == (503, "DOWN")
+
+
+@pytest.mark.asyncio
+async def test_the_metrics_read_the_node_s_metrics_the_crawl_records(tmp_path: Path) -> None:
+    composer = _composer(tmp_path)
+    composer.node_metric_store.set_gauge(
+        GaugeSetting(gauge=NodeGauge.DISK_FREE_BYTES, labels=None, value=1024.0)
+    )
+
+    with composer.open_app() as app:
+        metrics = await _get(app, path="/metrics")
+
+    assert "p2pwatch_download_disk_free_bytes 1024" in metrics.text
+
+
+@pytest.mark.asyncio
+async def test_the_console_reads_each_database_the_config_names(
+    *,
+    tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
+) -> None:
+    composer = _composer(tmp_path)
+    insert_file(catalog_connection, native_id=_HASH)
+    SqliteNodeIdStore(local_connection).record_node_id(
+        NodeId("reading-node"), created_at=datetime(2026, 6, 12, tzinfo=UTC)
+    )
+
+    with composer.open_app() as app:
+        catalog_query = await _post(
+            app, path="/console.csv", data={"sql": "SELECT native_id FROM files", "db": "catalog"}
+        )
+        local_query = await _post(
+            app,
+            path="/console.csv",
+            data={"sql": "SELECT node_id FROM node_identity", "db": "local"},
+        )
+
+    assert (_HASH in catalog_query.text, "reading-node" in local_query.text) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_a_restart_requests_the_node_s_shutdown(tmp_path: Path) -> None:
     composer = _composer(tmp_path)
 
     with composer.open_app() as app:
-        pass
+        restart = await _post(app, path="/controls/restart")
 
-    for path in ("/node", "/files"):  # local.db's, then catalog.db's
-        with pytest.raises(StoreError, match="closed database"):
-            await _get(app, path=path)
+    assert (restart.status_code, composer.shutdown_request_store.is_shutdown_requested()) == (
+        303,
+        True,
+    )
 
 
 @pytest.mark.asyncio
-async def test_both_read_connections_close_at_the_opened_app_s_exit_on_an_error_in_its_body(
+async def test_both_read_connections_close_at_the_reads_exit(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
@@ -280,23 +331,58 @@ async def test_both_read_connections_close_at_the_opened_app_s_exit_on_an_error_
 ) -> None:
     composer = _composer(tmp_path)
 
-    with pytest.raises(RuntimeError), composer.open_app() as app:
-        raise RuntimeError("a page failed")
+    with composer.open_reads() as reads:
+        pass
 
-    for path in ("/node", "/files"):  # local.db's, then catalog.db's
-        with pytest.raises(StoreError, match="closed database"):
-            await _get(app, path=path)
+    with pytest.raises(StoreError, match="closed database"):
+        reads.describe_node_use_case.describe_node()  # local.db's
+    with pytest.raises(StoreError, match="closed database"):
+        reads.list_sources_use_case.list_sources(search_text=None, page=1)  # catalog.db's
 
 
 @pytest.mark.asyncio
-async def test_a_database_the_thread_cannot_open_fails_the_app_s_opening(
-    *, tmp_path: Path, catalog_connection: sqlite3.Connection
+async def test_both_read_connections_close_at_the_reads_exit_on_an_error_in_its_body(
+    *,
+    tmp_path: Path,
+    catalog_connection: sqlite3.Connection,
+    local_connection: sqlite3.Connection,
 ) -> None:
     composer = _composer(tmp_path)
 
-    # local.db is missing.
-    with pytest.raises(StoreError, match="unable to open database file"), composer.open_app():
-        pass
+    with pytest.raises(RuntimeError), composer.open_reads() as reads:
+        raise RuntimeError("a read failed")
+
+    with pytest.raises(StoreError, match="closed database"):
+        reads.describe_node_use_case.describe_node()  # local.db's
+    with pytest.raises(StoreError, match="closed database"):
+        reads.list_sources_use_case.list_sources(search_text=None, page=1)  # catalog.db's
+
+
+@pytest.mark.parametrize("missing", ["catalog.db", "local.db"])
+@pytest.mark.asyncio
+async def test_a_page_on_a_database_the_reads_cannot_open_answers_500_while_the_health_answers(
+    *, tmp_path: Path, missing: str
+) -> None:
+    for database, scope in (("catalog.db", catalog_scope), ("local.db", local_scope)):
+        if database != missing:
+            with scope(tmp_path / database):
+                pass
+    with socket.socket() as probe:  # once closed, nothing listens on its port
+        probe.bind(("127.0.0.1", 0))
+        host, port = probe.getsockname()
+    composer = _composer(tmp_path, webui_address=(host, port))
+    # uvicorn closes the connection of a request whose page raised: none is kept for the next.
+    no_keepalive = httpx.Limits(max_keepalive_connections=0)
+
+    async with (
+        composer.webui_thread() as webui_thread,
+        httpx.AsyncClient(limits=no_keepalive) as http,
+    ):
+        node = await http.get(f"http://{host}:{port}/node")
+        health = await http.get(f"http://{host}:{port}/health")
+        serving = webui_thread.is_alive()
+
+    assert (node.status_code, health.status_code, serving) == (500, 200, True)
 
 
 @pytest.mark.asyncio

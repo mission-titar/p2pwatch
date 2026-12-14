@@ -74,6 +74,7 @@ from p2pwatch.adapters.driving.webui.view_models import (
     TrackedDownloadViewModel,
 )
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
+from p2pwatch.adapters.driving.webui.webui_reads_scope import WebuiReadsScope
 from p2pwatch.application.ports.driving.describe_health_use_case import DescribeHealthUseCase
 from p2pwatch.application.ports.driving.list_node_metrics_use_case import ListNodeMetricsUseCase
 from p2pwatch.application.ports.driving.request_shutdown_use_case import RequestShutdownUseCase
@@ -760,14 +761,14 @@ def _to_query_answer_view_model(query_answer: QueryAnswer, *, row_cap: int) -> Q
 
 class WebuiPages:
     """The webui's pages, one method each: ``/files`` is ``files``, reading
-    ``reads.list_files_use_case``."""
+    ``reads.list_files_use_case`` on the reads its request opens."""
 
     def __init__(
         self,
         *,
         templates: Jinja2Templates,
         segment_by_id: Mapping[TargetId, TargetSegment],
-        reads: WebuiReads,
+        reads_scope: WebuiReadsScope,
         run_console_query_use_case: RunConsoleQueryUseCase,
         list_node_metrics_use_case: ListNodeMetricsUseCase,
         describe_health_use_case: DescribeHealthUseCase,
@@ -775,7 +776,7 @@ class WebuiPages:
     ) -> None:
         self._templates = templates
         self._segment_by_id = segment_by_id
-        self._reads = reads
+        self._reads_scope = reads_scope
         self._run_console_query_use_case = run_console_query_use_case
         self._list_node_metrics_use_case = list_node_metrics_use_case
         self._describe_health_use_case = describe_health_use_case
@@ -792,8 +793,13 @@ class WebuiPages:
             status_code=503 if checks else 200,
         )
 
-    async def dashboard(self, request: Request) -> Response:
-        summary = self._reads.summarize_crawl_use_case.summarize_crawl()
+    # A reading page is a ``def``: Starlette runs it in its thread pool, never on the loop.
+    def dashboard(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._dashboard(request, reads=reads)
+
+    def _dashboard(self, request: Request, *, reads: WebuiReads) -> Response:
+        summary = reads.summarize_crawl_use_case.summarize_crawl()
 
         coverage_rows = [
             TargetCoverageViewModel(
@@ -822,7 +828,11 @@ class WebuiPages:
             },
         )
 
-    async def files(self, request: Request) -> Response:
+    def files(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._files(request, reads=reads)
+
+    def _files(self, request: Request, *, reads: WebuiReads) -> Response:
         # Filters: ``param.strip() or None`` (webui-security#0). A select with an empty option
         # sent ``?target_id=`` (empty string) that matched 0 results with no message.
         target_id_param = _normalize_target_id(request.query_params.get("target_id"))
@@ -834,7 +844,7 @@ class WebuiPages:
         direction_param = _normalize_direction(request.query_params.get("direction"))
         page = _page_number(request.query_params.get("page"))
 
-        file_listing = self._reads.list_files_use_case.list_files(
+        file_listing = reads.list_files_use_case.list_files(
             target_id=target_id_param,
             tier=tier_param,
             search_text=search_text,
@@ -916,10 +926,14 @@ class WebuiPages:
             },
         )
 
-    async def sources(self, request: Request) -> Response:
+    def sources(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._sources(request, reads=reads)
+
+    def _sources(self, request: Request, *, reads: WebuiReads) -> Response:
         search_text = _normalize_param(request.query_params.get("search"))
         page = _page_number(request.query_params.get("page"))
-        source_listing = self._reads.list_sources_use_case.list_sources(
+        source_listing = reads.list_sources_use_case.list_sources(
             search_text=search_text, page=page
         )
         count = source_listing.source_count
@@ -944,12 +958,16 @@ class WebuiPages:
             },
         )
 
-    async def source(self, request: Request) -> Response:
+    def source(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._source(request, reads=reads)
+
+    def _source(self, request: Request, *, reads: WebuiReads) -> Response:
         source_id_hex: str = request.path_params["source_id_hex"]
         page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
-            self._reads.describe_source_use_case.describe_source(
+            reads.describe_source_use_case.describe_source(
                 SourceId(bytes.fromhex(source_id_hex)),
                 page=page,
                 requested_since=requested_since,
@@ -994,14 +1012,18 @@ class WebuiPages:
             },
         )
 
-    async def source_name(self, request: Request) -> Response:
+    def source_name(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._source_name(request, reads=reads)
+
+    def _source_name(self, request: Request, *, reads: WebuiReads) -> Response:
         source_name = request.query_params.get("source_name")
         page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
             None
             if source_name is None
-            else self._reads.describe_source_name_use_case.describe_source_name(
+            else reads.describe_source_name_use_case.describe_source_name(
                 source_name,
                 page=page,
                 requested_since=requested_since,
@@ -1043,12 +1065,16 @@ class WebuiPages:
             },
         )
 
-    async def file(self, request: Request) -> Response:
+    def file(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._file(request, reads=reads)
+
+    def _file(self, request: Request, *, reads: WebuiReads) -> Response:
         file_id_hex: str = request.path_params["file_id_hex"]
 
         requested_since, requested_until = _requested_ends(request)
         description = (
-            self._reads.describe_file_use_case.describe_file(
+            reads.describe_file_use_case.describe_file(
                 FileId(bytes.fromhex(file_id_hex)),
                 requested_since=requested_since,
                 requested_until=requested_until,
@@ -1133,9 +1159,13 @@ class WebuiPages:
             },
         )
 
-    async def target(self, request: Request) -> Response:
+    def target(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._target(request, reads=reads)
+
+    def _target(self, request: Request, *, reads: WebuiReads) -> Response:
         target_id = TargetId(request.path_params["target_id"])
-        file_listing = self._reads.list_files_use_case.list_files(
+        file_listing = reads.list_files_use_case.list_files(
             target_id=target_id,
             tier=None,
             search_text=None,
@@ -1166,8 +1196,12 @@ class WebuiPages:
             },
         )
 
-    async def node(self, request: Request) -> Response:
-        node_description = self._reads.describe_node_use_case.describe_node()
+    def node(self, request: Request) -> Response:
+        with self._reads_scope.open_reads() as reads:
+            return self._node(request, reads=reads)
+
+    def _node(self, request: Request, *, reads: WebuiReads) -> Response:
+        node_description = reads.describe_node_use_case.describe_node()
         node_state = node_description.node_state
         return self._templates.TemplateResponse(
             request,
@@ -1286,7 +1320,7 @@ def build_app(
     templates_directory: Path,
     static_directory: Path,
     request_shutdown_use_case: RequestShutdownUseCase,
-    reads: WebuiReads,
+    reads_scope: WebuiReadsScope,
     run_console_query_use_case: RunConsoleQueryUseCase,
     list_node_metrics_use_case: ListNodeMetricsUseCase,
     describe_health_use_case: DescribeHealthUseCase,
@@ -1297,7 +1331,7 @@ def build_app(
     ``target_segments`` arrive ALREADY PARSED from the caller, for their titles.
 
     A POST to ``/controls/restart`` calls its use case, which returns at once; the webui
-    itself holds no write connection (spec §4/§10). ``reads`` serve the pages reading a
+    itself holds no write connection (spec §4/§10). ``reads_scope`` opens a page's reads of a
     database, ``run_console_query_use_case`` the console, ``list_node_metrics_use_case`` /metrics,
     ``describe_health_use_case`` /health.
 
@@ -1318,7 +1352,7 @@ def build_app(
         templates=templates,
         # Full segment by target_id (Task 3: seasonal locator + title resolution on /files)
         segment_by_id={seg.target_id: seg for seg in target_segments},
-        reads=reads,
+        reads_scope=reads_scope,
         run_console_query_use_case=run_console_query_use_case,
         list_node_metrics_use_case=list_node_metrics_use_case,
         describe_health_use_case=describe_health_use_case,
