@@ -1,5 +1,22 @@
 {
   "worktree": {
     "baseRef": "head"
+  },
+  "env": {
+    "BASH_DEFAULT_TIMEOUT_MS": "1800000",
+    "BASH_MAX_TIMEOUT_MS": "1800000"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -e '.agent_id and (.tool_name == \"Monitor\" or .tool_input.run_in_background == true)' > /dev/null && { echo 'Refused to a teammate: nothing wakes an idle teammate when its background task ends. Run the command in the foreground, its timeout up to 30 min.' >&2; exit 2; }; exit 0"
+          }
+        ]
+      }
+    ]
   }
 }
