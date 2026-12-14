@@ -1,5 +1,5 @@
 """``InMemoryStatusReadingStore``: each client's latest reading, published by its status watcher and
-read on the webui's thread."""
+read on the webui's threads."""
 
 from collections.abc import Iterable, Mapping
 
@@ -21,7 +21,7 @@ class InMemoryStatusReadingStore(StatusReadingWriter, StatusReadingReader):
     def set_reading(
         self, client_name: ClientName, *, reading: StatusReading, published_at: MonotonicInstant
     ) -> None:
-        # A new map, never a mutation: the other thread reads whole snapshots, no lock needed.
+        # A new map, never a mutation: the other threads read whole snapshots, no lock needed.
         self._published_readings = {
             **self._published_readings,
             client_name: PublishedReading(reading=reading, published_at=published_at),

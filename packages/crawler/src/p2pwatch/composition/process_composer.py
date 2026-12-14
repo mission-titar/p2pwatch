@@ -14,6 +14,7 @@ import apprise
 import httpx
 from starlette.applications import Starlette
 
+import p2pwatch.adapters.driving.webui
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
 from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
@@ -34,6 +35,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier imp
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_search_start_store import (
     SqliteSearchStartStore,
 )
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_sql_executor import SqliteSqlExecutor
 from p2pwatch.adapters.driven.random_jitter_generator import RandomJitterGenerator
 from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
 from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
@@ -45,12 +47,18 @@ from p2pwatch.adapters.driven.uvicorn_webui.uvicorn_webui_thread import (
     serving_webui,
 )
 from p2pwatch.adapters.driving.process.posix_process import PosixProcess
+from p2pwatch.adapters.driving.webui.app import build_app as build_webui_app
+from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
+from p2pwatch.adapters.driving.webui.webui_reads_scope import WebuiReadsScope
 from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.ports.driven.webui_thread import WebuiThread
+from p2pwatch.application.services.describe_health_service import DescribeHealthService
+from p2pwatch.application.services.list_node_metrics_service import ListNodeMetricsService
 from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
+from p2pwatch.application.services.run_console_query_service import RunConsoleQueryService
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
 from p2pwatch.composition.crawl_composer import (
     WEBUI_JOIN_TIMEOUT_SECONDS,
@@ -60,6 +68,7 @@ from p2pwatch.composition.crawl_composer import (
 from p2pwatch.composition.job_time_limits import TIME_LIMIT_MARGIN
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
 from p2pwatch.composition.reading_composer import ReadingComposer
+from p2pwatch.domain.console_query import ConsoleDatabase
 from p2pwatch.domain.crawler_config import LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.engine import MatchingEngine
@@ -81,11 +90,13 @@ LAST_RESORT_MARGIN_SECONDS = 5.0
 # The time limits' margin, past which an iteration is cut anyway: 30 beats of 10 s before it fires.
 _LOOP_WATCHDOG_TIMEOUT = TIME_LIMIT_MARGIN
 _LOOP_WATCHDOG_BEAT = timedelta(seconds=10)
+# How many SQLite VM steps the SQL console runs between two checks of its query budget.
+_CONSOLE_BUDGET_CHECK_INSTRUCTIONS = 1000
 
 
-class ProcessComposer(AppScope):
+class ProcessComposer(AppScope, WebuiReadsScope):
     """Builds what the node keeps from its start to its exit, from its config files: its clocks,
-    its databases' connector, its webui's threads, its client."""
+    its databases' connector, its webui's threads and app, its client."""
 
     def __init__(
         self,
@@ -235,9 +246,44 @@ class ProcessComposer(AppScope):
             wall_clock=self.wall_clock,
         ).resolve()
 
+    @LockedCachedProperty
+    def run_console_query_service(self) -> RunConsoleQueryService:
+        """A connection of its own per query, to the database the operator chooses."""
+        return RunConsoleQueryService(
+            {
+                database: SqliteSqlExecutor(
+                    Path(path),
+                    connector=self.connector,
+                    monotonic_clock=self.monotonic_clock,
+                    budget_check_instructions=_CONSOLE_BUDGET_CHECK_INSTRUCTIONS,
+                )
+                for database, path in (
+                    (ConsoleDatabase.CATALOG, self._crawler_config.catalog_db_path),
+                    (ConsoleDatabase.LOCAL, self._crawler_config.local_db_path),
+                )
+            }
+        )
+
     @contextmanager
     def open_app(self) -> Iterator[Starlette]:
-        """The webui's app on two read connections the entering thread opens, which alone may use
+        """The webui's app, opening no connection: each page opens its own through
+        ``open_reads``."""
+        webui_package_directory = Path(p2pwatch.adapters.driving.webui.__file__).parent
+        yield build_webui_app(
+            target_segments=self._config.targets,
+            templates_directory=webui_package_directory / "templates",
+            static_directory=webui_package_directory / "static",
+            request_shutdown_use_case=self.request_shutdown_service,
+            reads_scope=self,
+            run_console_query_use_case=self.run_console_query_service,
+            list_node_metrics_use_case=ListNodeMetricsService(self.node_metric_store),
+            describe_health_use_case=DescribeHealthService(self.open_alert_store),
+            amule_url=self._crawler_config.webui.amule_url,
+        )
+
+    @contextmanager
+    def open_reads(self) -> Iterator[WebuiReads]:
+        """A page's reads on two read connections the entering thread opens, which alone may use
         them, both closed at the exit."""
         crawler_config = self._crawler_config
         with (
@@ -248,19 +294,16 @@ class ProcessComposer(AppScope):
                 self._config,
                 catalog=catalog,
                 local=local,
-                connector=self.connector,
                 engine=self.engine,
                 wall_clock=self.wall_clock,
                 monotonic_clock=self.monotonic_clock,
                 status_reading_reader=self.status_reading_store,
-                node_metric_reader=self.node_metric_store,
                 open_alert_reader=self.open_alert_store,
-                request_shutdown_service=self.request_shutdown_service,
-            ).app
+            ).reads
 
     def webui_thread(self) -> AbstractAsyncContextManager[UvicornWebuiThread]:
-        """The read-only webui, served once entered on threads of its own, each serving the app of
-        a reading composer on the connections it opens."""
+        """The read-only webui, served once entered on threads of its own, each serving the app
+        ``open_app`` builds."""
         return serving_webui(
             self,
             address=self._webui_address,

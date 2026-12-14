@@ -16,7 +16,7 @@ from p2pwatch.application.ports.driving.summarize_crawl_use_case import Summariz
 @dataclass(kw_only=True, frozen=True)
 class WebuiReads:
     """The seven use cases reading a database, such as the files list behind ``/files``, built on
-    the connections of the thread that serves the pages."""
+    the connections of a page's request."""
 
     summarize_crawl_use_case: SummarizeCrawlUseCase
     describe_node_use_case: DescribeNodeUseCase

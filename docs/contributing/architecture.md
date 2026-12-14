@@ -257,12 +257,12 @@ flowchart TB
   les trois fichiers et en liste chaque problème, puis ouvre chaque ressource du crawler dans un seul
   `async with`, dans son ordre (les signaux du processus, la borne de l'arrêt, `catalog.db`,
   `local.db`, la webui, le client aMule), qui les ferme dans l'ordre inverse ; aucune autre de ses
-  fonctions n'ouvre l'une de ces ressources, le thread de la webui ouvrant ses propres connexions en
-  lecture. Trois composeurs construisent ce qu'elle assemble, chaque objet une
+  fonctions n'ouvre l'une de ces ressources, chaque page de la webui ouvrant ses propres connexions
+  en lecture. Trois composeurs construisent ce qu'elle assemble, chaque objet une
   fois, à sa première lecture : celui du processus (`ProcessComposer`) ce qui vit autant que lui,
   ses ressources comprises, celui du crawl (`CrawlComposer`) ce qui vit tant qu'elles sont
-  ouvertes, et celui d'un thread qui lit pour la webui (`ReadingComposer`) ce qui vit autant que ce
-  thread, sur les deux connexions en lecture seule qu'il ouvre à son départ et ferme à sa fin.
+  ouvertes, et celui de la requête d'une page de la webui (`ReadingComposer`) ce qui vit autant
+  qu'elle, sur les deux connexions en lecture seule qu'elle ouvre et ferme.
   Dans son corps, elle résout le `node_id` une fois les ressources ouvertes, demande au
   premier le second, qui donne le `node_id` à chaque étape qui l'écrit, puis lance
   `CrawlerLifecycle` (`application/crawler_lifecycle.py`), la racine du graphe : sous le chien de
@@ -907,7 +907,7 @@ nomment d'après leur sujet et leur règle (`ClientUnreachableAlert`) ou d'aprè
 (`DiskSpaceLowAlert`, `SendsFailedAlert`), celui de la fin suffixé `Ended`. Chaque
 règle d'une dépendance porte la sienne, que le type exige : mypy refuse une règle sans alerte comme
 une alerte sans fin. `NodeHealth` publie les ouvertes, chacune avec l'instant de son ouverture, dans
-`InMemoryOpenAlertStore`, que le thread de la webui lit sans verrou : la page Node les liste en
+`InMemoryOpenAlertStore`, que les threads de la webui lisent sans verrou : la page Node les liste en
 leurs deux lignes, et `/health` répond 503 tant qu'une est ouverte, chacune nommée par sa première
 ligne (§13). Elles ne survivent pas à un redémarrage : « node online » a pour seconde ligne
 `alerts reset`, qui dit de lire comme finies celles d'avant. Une panne envoie plusieurs alertes :
@@ -974,11 +974,13 @@ jobs ; sans destination configurée, rien n'est laissé à envoyer, et le notifi
 La webui n'est pas reconstruite : la composition la sert dès le démarrage sur un thread neuf, par
 l'adapter `UvicornWebuiThread` du port `WebuiThread` (`adapters/driven/uvicorn_webui/`), qui garde
 le dernier, que l'arrêt du nœud arrête ; un démarrage coupé pendant que le thread se lie arrête ce
-thread. Chaque thread ouvre son app sur ses propres connexions de lecture, par
-`ProcessComposer.open_app` (l'`AppScope` de l'adapter). Sa
+thread. Chaque thread ouvre son app par `ProcessComposer.open_app` (l'`AppScope` de l'adapter), qui
+n'ouvre aucune connexion : chaque page lit, dans le pool de threads de Starlette, sur deux connexions
+qu'elle ouvre par `ProcessComposer.open_reads` (le `WebuiReadsScope` de l'adapter) et ferme avec sa
+requête, si bien qu'une page lente ne retient ni `/health`, ni `/metrics`, ni une autre page. Sa
 surveillance (`WebuiThreadWatch`, `webui thread watch` dans le journal) regarde chaque minute si le
-thread tourne encore : un thread terminé est relancé (le dernier arrêté, un thread neuf, une app
-neuve et des connexions de lecture neuves), puis compte comme un bug de la surveillance. Un port
+thread tourne encore : un thread terminé est relancé (le dernier arrêté, un thread neuf et une app
+neuve), puis compte comme un bug de la surveillance. Un port
 pris ailleurs ne fait pas lever la relance : le thread neuf se termine, relancé chaque minute, et
 l'alerte de la surveillance s'ouvre au troisième. Une webui dont le thread vit mais qui ne répond
 plus, seul le healthcheck de Docker la voit (§13).
@@ -1027,7 +1029,7 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 
 | Sous-système | Emplacement (sous `packages/crawler/src/p2pwatch/` sauf mention) |
 |---|---|
-| Câblage | `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/job_time_limits.py` (`AmuleJobTimeLimits`, la limite de temps de chaque job), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque job du `Supervisor` compris), `composition/reading_composer.py` (`ReadingComposer`, ce qui vit autant qu'un thread qui lit pour la webui, les lectures de ses pages sur ses deux connexions), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads) |
+| Câblage | `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/job_time_limits.py` (`AmuleJobTimeLimits`, la limite de temps de chaque job), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque job du `Supervisor` compris), `composition/reading_composer.py` (`ReadingComposer`, ce qui vit autant que la requête d'une page de la webui, ses lectures sur ses deux connexions), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads) |
 | Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/job.py` (`Job`, `SupervisedJob`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health` : chaque sous-commande lue, son issue en lignes et en code de sortie) |
 | Les jobs | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un job, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un job), `download_cycle.py` (`DownloadCycle`, un job, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un job), `webui_thread_watch.py` (`WebuiThreadWatch`, un job), `stall_watch.py` (`StallWatch`, un job), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |

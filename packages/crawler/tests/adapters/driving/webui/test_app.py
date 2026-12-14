@@ -1,6 +1,8 @@
 """TDD tests for the Starlette application (adapters/driving/webui/app.py, Task 11)."""
 
+import asyncio
 import re
+import threading
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePath
@@ -39,7 +41,11 @@ from p2pwatch.application.ports.driving.list_node_metrics_use_case import (
 )
 from p2pwatch.application.ports.driving.list_sources_use_case import SourceListing
 from p2pwatch.application.ports.driving.run_console_query_use_case import ConsoleQueryRun
-from p2pwatch.application.ports.driving.summarize_crawl_use_case import ClientSummary, CrawlSummary
+from p2pwatch.application.ports.driving.summarize_crawl_use_case import (
+    ClientSummary,
+    CrawlSummary,
+    SummarizeCrawlUseCase,
+)
 from p2pwatch.application.services.describe_health_service import DescribeHealthService
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.console_query import QueryFailure
@@ -73,6 +79,7 @@ from p2pwatch.domain.source_history import SourceHistory, SourceNameHistory, Sou
 from p2pwatch.domain.status_reading import ChannelStatus, ClientStatus, StatusReading
 from p2pwatch.domain.watched_activity import WatchedCrawl
 from tests.fakes.adapters.driven.fake_time import FakeTime
+from tests.fakes.adapters.driven.fake_webui_reads_scope import FakeWebuiReadsScope
 from tests.fakes.application.services.fake_describe_file_use_case import (
     DescribeFileCall,
     FakeDescribeFileUseCase,
@@ -85,6 +92,9 @@ from tests.fakes.application.services.fake_describe_source_name_use_case import 
 from tests.fakes.application.services.fake_describe_source_use_case import (
     DescribeSourceCall,
     FakeDescribeSourceUseCase,
+)
+from tests.fakes.application.services.fake_held_summarize_crawl_use_case import (
+    FakeHeldSummarizeCrawlUseCase,
 )
 from tests.fakes.application.services.fake_list_files_use_case import (
     FakeListFilesUseCase,
@@ -227,7 +237,7 @@ _FILE_DESCRIPTION = FileDescription(
 
 def _app_on_fakes(
     *,
-    crawl_summary: CrawlSummary = _CRAWL_SUMMARY,
+    summarize_crawl_use_case: SummarizeCrawlUseCase = _SUMMARIZE_CRAWL_USE_CASE,
     node_state: NodeState = _NODE_STATE,
     list_files_use_case: FakeListFilesUseCase = _NO_LIST_FILES_USE_CASE,
     describe_file_use_case: FakeDescribeFileUseCase = _NO_DESCRIBE_FILE_USE_CASE,
@@ -252,16 +262,18 @@ def _app_on_fakes(
         templates_directory=webui_directory / "templates",
         static_directory=webui_directory / "static",
         request_shutdown_use_case=controls.request_shutdown_use_case,
-        reads=WebuiReads(
-            summarize_crawl_use_case=FakeSummarizeCrawlUseCase(crawl_summary),
-            describe_node_use_case=FakeDescribeNodeUseCase(
-                NodeDescription(node_state=node_state, open_alerts=open_alerts)
-            ),
-            list_files_use_case=list_files_use_case,
-            describe_file_use_case=describe_file_use_case,
-            list_sources_use_case=list_sources_use_case,
-            describe_source_use_case=describe_source_use_case,
-            describe_source_name_use_case=describe_source_name_use_case,
+        reads_scope=FakeWebuiReadsScope(
+            WebuiReads(
+                summarize_crawl_use_case=summarize_crawl_use_case,
+                describe_node_use_case=FakeDescribeNodeUseCase(
+                    NodeDescription(node_state=node_state, open_alerts=open_alerts)
+                ),
+                list_files_use_case=list_files_use_case,
+                describe_file_use_case=describe_file_use_case,
+                list_sources_use_case=list_sources_use_case,
+                describe_source_use_case=describe_source_use_case,
+                describe_source_name_use_case=describe_source_name_use_case,
+            )
         ),
         amule_url=amule_url,
         run_console_query_use_case=_NO_RUN_CONSOLE_QUERY_USE_CASE,
@@ -447,9 +459,33 @@ async def test_metrics_serve_the_listing_as_prometheus_text_whatever_the_accept_
     assert "p2pwatch_download_disk_free_bytes 5000.0" in resp.text.splitlines()
 
 
+@pytest.mark.asyncio
+async def test_a_slow_page_holds_neither_the_health_the_metrics_nor_another_page() -> None:
+    release = threading.Event()
+    summarize_crawl_use_case = FakeHeldSummarizeCrawlUseCase(
+        _CRAWL_SUMMARY, release=release, timeout_seconds=5.0
+    )
+    app = _app_on_fakes(summarize_crawl_use_case=summarize_crawl_use_case)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        dashboard = asyncio.create_task(client.get("/"))
+        await asyncio.to_thread(summarize_crawl_use_case.reading.wait, 5.0)
+        meanwhile = await asyncio.wait_for(
+            asyncio.gather(*(client.get(path) for path in ("/health", "/metrics", "/node"))), 1.0
+        )
+        release.set()
+        await dashboard
+
+    # Released by the test, not at the end of its 5 s: the three answered while it waited.
+    assert summarize_crawl_use_case.released
+    assert [response.status_code for response in meanwhile] == [200, 200, 200]
+
+
 async def _coverage_cells(coverage: TargetCoverage) -> list[str]:
     summary = replace(_CRAWL_SUMMARY, target_coverages=(coverage,))
-    text = await _page(_app_on_fakes(crawl_summary=summary), url="/")
+    text = await _page(
+        _app_on_fakes(summarize_crawl_use_case=FakeSummarizeCrawlUseCase(summary)), url="/"
+    )
     return re.findall(r"<td>(.*?)</td>", text[text.index("<h2>Target coverage</h2>") :])
 
 
@@ -1394,14 +1430,16 @@ async def test_a_template_reading_what_its_context_lacks_raises(
         templates_directory=templates_directory,
         static_directory=Path(p2pwatch.adapters.driving.webui.__file__).parent / "static",
         request_shutdown_use_case=_NO_CONTROLS.request_shutdown_use_case,
-        reads=WebuiReads(
-            summarize_crawl_use_case=_SUMMARIZE_CRAWL_USE_CASE,
-            describe_node_use_case=_DESCRIBE_NODE_USE_CASE,
-            list_files_use_case=_NO_LIST_FILES_USE_CASE,
-            describe_file_use_case=_NO_DESCRIBE_FILE_USE_CASE,
-            list_sources_use_case=_NO_LIST_SOURCES_USE_CASE,
-            describe_source_use_case=_NO_DESCRIBE_SOURCE_USE_CASE,
-            describe_source_name_use_case=_NO_DESCRIBE_SOURCE_NAME_USE_CASE,
+        reads_scope=FakeWebuiReadsScope(
+            WebuiReads(
+                summarize_crawl_use_case=_SUMMARIZE_CRAWL_USE_CASE,
+                describe_node_use_case=_DESCRIBE_NODE_USE_CASE,
+                list_files_use_case=_NO_LIST_FILES_USE_CASE,
+                describe_file_use_case=_NO_DESCRIBE_FILE_USE_CASE,
+                list_sources_use_case=_NO_LIST_SOURCES_USE_CASE,
+                describe_source_use_case=_NO_DESCRIBE_SOURCE_USE_CASE,
+                describe_source_name_use_case=_NO_DESCRIBE_SOURCE_NAME_USE_CASE,
+            )
         ),
         amule_url=_AMULE_URL,
         run_console_query_use_case=_NO_RUN_CONSOLE_QUERY_USE_CASE,
@@ -1947,7 +1985,9 @@ async def _clients_section(reading: StatusReading | None, *, is_fresh: bool = Tr
         client_name=ClientName("amuled"), reading=reading, is_fresh=is_fresh
     )
     summary = replace(_CRAWL_SUMMARY, client_summaries=(client_summary,))
-    text = await _page(_app_on_fakes(crawl_summary=summary), url="/")
+    text = await _page(
+        _app_on_fakes(summarize_crawl_use_case=FakeSummarizeCrawlUseCase(summary)), url="/"
+    )
     return text[text.index("<h2>Clients</h2>") : text.index("<h2>Crawl</h2>")]
 
 
