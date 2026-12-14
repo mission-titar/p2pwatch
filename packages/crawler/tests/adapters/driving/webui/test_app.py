@@ -172,7 +172,7 @@ _CRAWL_SUMMARY = CrawlSummary(
 )
 _SUMMARIZE_CRAWL_USE_CASE = FakeSummarizeCrawlUseCase(_CRAWL_SUMMARY)
 _DESCRIBE_NODE_USE_CASE = FakeDescribeNodeUseCase(
-    NodeDescription(node_state=_NODE_STATE, open_alerts=())
+    NodeDescription(node_state=_NODE_STATE, open_alerts=(), download_enabled=True)
 )
 _NO_LIST_FILES_USE_CASE = FakeListFilesUseCase(
     FileListing(
@@ -260,6 +260,7 @@ def _app_on_fakes(
     amule_url: str = _AMULE_URL,
     list_node_metrics_use_case: ListNodeMetricsUseCase = _NO_LIST_NODE_METRICS_USE_CASE,
     open_alerts: tuple[OpenAlert, ...] = (),
+    download_enabled: bool = True,
 ) -> Starlette:
     import p2pwatch.adapters.driving.webui
 
@@ -276,7 +277,11 @@ def _app_on_fakes(
             WebuiReads(
                 summarize_crawl_use_case=summarize_crawl_use_case,
                 describe_node_use_case=FakeDescribeNodeUseCase(
-                    NodeDescription(node_state=node_state, open_alerts=open_alerts)
+                    NodeDescription(
+                        node_state=node_state,
+                        open_alerts=open_alerts,
+                        download_enabled=download_enabled,
+                    )
                 ),
                 list_files_use_case=list_files_use_case,
                 describe_file_use_case=describe_file_use_case,
@@ -2054,6 +2059,14 @@ async def test_node_page_offers_no_retry_on_a_download_the_rule_refuses(
 ) -> None:
     download = replace(_DOWNLOAD, state=state, failure_reason=failure_reason)
     text = await _node_page(replace(_NODE_STATE, downloads=(download,)))
+    assert "<form" not in text
+
+
+@pytest.mark.asyncio
+async def test_node_page_offers_no_retry_on_a_node_whose_download_is_off() -> None:
+    download = replace(_DOWNLOAD, state=DownloadState.FAILED, failure_reason=FailureReason.REJECTED)
+    node_state = replace(_NODE_STATE, downloads=(download,))
+    text = await _page(_app_on_fakes(node_state=node_state, download_enabled=False), url="/node")
     assert "<form" not in text
 
 

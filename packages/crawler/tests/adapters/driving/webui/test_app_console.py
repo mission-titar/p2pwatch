@@ -97,7 +97,7 @@ def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
                     CrawlSummary(client_summaries=(), node_state=node_state, target_coverages=())
                 ),
                 describe_node_use_case=FakeDescribeNodeUseCase(
-                    NodeDescription(node_state=node_state, open_alerts=())
+                    NodeDescription(node_state=node_state, open_alerts=(), download_enabled=True)
                 ),
                 list_files_use_case=FakeListFilesUseCase(
                     FileListing(

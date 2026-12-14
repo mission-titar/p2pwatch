@@ -670,13 +670,15 @@ def _reason_text(reason: StrEnum | None) -> str:
     return "" if reason is None else reason.value
 
 
-def _retry_urls(download: TrackedDownload) -> tuple[str, ...]:
-    if not can_retry(download.state, failure_reason=download.failure_reason):
+def _retry_urls(download: TrackedDownload, *, controls_offered: bool) -> tuple[str, ...]:
+    if not (controls_offered and can_retry(download.state, failure_reason=download.failure_reason)):
         return ()
     return (f"/controls/downloads/{download.file.file_id.hex()}/retry",)
 
 
-def _node_state_view_model(node_state: NodeState) -> NodeStateViewModel:
+def _node_state_view_model(node_state: NodeState, *, controls_offered: bool) -> NodeStateViewModel:
+    """The controls on a download offered where ``controls_offered``: the Node page of a node whose
+    download is on, since off, no round applies an action."""
     return NodeStateViewModel(
         node_id=node_state.node_id or "",
         created_at=_iso_instant(node_state.created_at),
@@ -690,7 +692,7 @@ def _node_state_view_model(node_state: NodeState) -> NodeStateViewModel:
                 latest_progress_at=_iso_instant(download.latest_progress_at),
                 waiting_reason=_reason_text(download.waiting_reason),
                 failure_reason=_reason_text(download.failure_reason),
-                retry_urls=_retry_urls(download),
+                retry_urls=_retry_urls(download, controls_offered=controls_offered),
             )
             for download in node_state.downloads
         ),
@@ -844,7 +846,8 @@ class WebuiPages:
             "dashboard.html",
             {
                 "coverage_rows": coverage_rows,
-                "node_state": _node_state_view_model(summary.node_state),
+                # The dashboard lists no download, so it offers no control on one.
+                "node_state": _node_state_view_model(summary.node_state, controls_offered=False),
                 "clients": _client_lines(summary.client_summaries),
                 "messages": _control_messages(request),
             },
@@ -1229,7 +1232,9 @@ class WebuiPages:
                     _open_alert_view_model(open_alert)
                     for open_alert in node_description.open_alerts
                 ),
-                "node_state": _node_state_view_model(node_state),
+                "node_state": _node_state_view_model(
+                    node_state, controls_offered=node_description.download_enabled
+                ),
                 "backoff_states": _backoff_state_view_models(node_state),
                 "messages": _control_messages(request),
             },
