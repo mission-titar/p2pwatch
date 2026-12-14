@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Node · p2pwatch{% endblock %}
 {% block content %}
+{% for message in messages %}
+<p class="control-banner" role="status">{{ message }}</p>
+{% endfor %}
+
 <section>
   <h2>Alerts</h2>
   <table>
@@ -48,6 +52,7 @@
         <th>Last progress</th>
         <th>Waiting</th>
         <th>Failure</th>
+        <th>Control</th>
       </tr>
     </thead>
     <tbody>
@@ -61,9 +66,16 @@
         <td>{{ dl.latest_progress_at }}</td>
         <td>{{ dl.waiting_reason }}</td>
         <td>{{ dl.failure_reason }}</td>
+        <td>
+          {% for retry_url in dl.retry_urls %}
+          <form method="post" action="{{ retry_url }}">
+            <button type="submit">Retry</button>
+          </form>
+          {% endfor %}
+        </td>
       </tr>
       {% else %}
-      <tr><td colspan="8">No downloads.</td></tr>
+      <tr><td colspan="9">No downloads.</td></tr>
       {% endfor %}
     </tbody>
   </table>

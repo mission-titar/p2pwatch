@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePath
 
+from p2pwatch.adapters.driven.asyncio_download_action_store import AsyncioDownloadActionStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store import (
     SqliteTrackedDownloadStore,
 )
@@ -12,6 +13,7 @@ from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.steps.activity_progress import ActivityProgress
+from p2pwatch.application.steps.download_action_applier import DownloadActionApplier
 from p2pwatch.application.steps.download_cycle import DownloadCycle
 from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
@@ -139,8 +141,10 @@ def build_cycle(
     waker: FakeWaker | None = None,
     wait_clock: MonotonicClock | None = None,  # the wait's own: the tracker reads fake_time's
     activity_progress: ActivityProgress | None = None,
+    download_action_store: AsyncioDownloadActionStore | None = None,
 ) -> DownloadCycle:
     fake_time = fake_time or FakeTime()
+    download_action_store = download_action_store or AsyncioDownloadActionStore()
     wall_clock = wall_clock or fake_time.wall
     decision_reader = decision_reader or FakeDecisionReader()
     observation_reader = observation_reader or FakeObservationReader()
@@ -171,6 +175,14 @@ def build_cycle(
     return DownloadCycle(
         client_name=ClientName("amuled"),
         download_client=client,
+        download_action_applier=DownloadActionApplier(
+            download_action_reader=download_action_store,
+            download_action_writer=download_action_store,
+            tracked_download_reader=tracked_download_store,
+            tracked_download_writer=tracked_download_store,
+            logger=logger,
+        ),
+        download_action_reader=download_action_store,
         download_tracker=download_tracker,
         download_decider=DownloadDecider(
             free_space_meter=free_space_meter or FakeFreeSpaceMeter(free),

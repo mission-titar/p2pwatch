@@ -28,6 +28,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier imp
 from p2pwatch.composition.locked_cached_property import LockedCachedProperty
 from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS, ProcessComposer
 from p2pwatch.domain.crawler_config import LoadedConfig, NotificationDestinationConfig
+from p2pwatch.domain.download.action import DownloadAction, DownloadActionKind
+from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import NodeId
 from p2pwatch.domain.matching.models import FileCandidate
 from p2pwatch.domain.observability.node_metric import GaugeSetting, NodeGauge
@@ -373,6 +375,20 @@ async def test_a_restart_requests_the_node_s_shutdown(tmp_path: Path) -> None:
     assert (restart.status_code, composer.shutdown_request_store.is_shutdown_requested()) == (
         303,
         True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_retry_records_its_action_for_the_crawl(tmp_path: Path) -> None:
+    composer = _composer(tmp_path)
+    file_id = FileKey(network=Network.ED2K, native_id=_HASH).file_id
+
+    with composer.open_app() as app:
+        retry = await _post(app, path=f"/controls/downloads/{file_id.hex()}/retry")
+
+    assert (retry.status_code, composer.download_action_store.read_pending_actions()) == (
+        303,
+        (DownloadAction(file_id=file_id, kind=DownloadActionKind.RETRY),),
     )
 
 

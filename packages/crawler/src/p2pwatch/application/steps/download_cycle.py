@@ -1,5 +1,6 @@
-"""Download tracking: each round lists the client's downloads, records their states and
-completions, queues the new candidates, then starts what the client does not list.
+"""Download tracking: each round applies the operator's actions, such as a retry, lists the
+client's downloads, records their states and completions, queues the new candidates, then starts
+what the client does not list.
 
 Three things in it are not obvious:
 
@@ -21,11 +22,13 @@ import asyncio
 from contextlib import suppress
 from datetime import timedelta
 
+from p2pwatch.application.ports.driven.download_action_reader import DownloadActionReader
 from p2pwatch.application.ports.driven.download_client import DownloadClient
 from p2pwatch.application.ports.driven.logger import Logger
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.steps.activity_progress import ActivityProgress
+from p2pwatch.application.steps.download_action_applier import DownloadActionApplier
 from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_starter import DownloadStarter
 from p2pwatch.application.steps.download_tracker import DownloadTracker
@@ -43,13 +46,15 @@ _UNAVAILABLE = (ClientUnreachableError, ReadRejectedError)
 
 class DownloadCycle(Job):
     """Tracks the client's downloads, one round per iteration: the first at once, each next one
-    after ``poll_interval_seconds`` or as soon as a download decision wakes it."""
+    after ``poll_interval_seconds`` or as soon as a download decision or an action wakes it."""
 
     def __init__(
         self,
         *,
         client_name: ClientName,
         download_client: DownloadClient,
+        download_action_applier: DownloadActionApplier,
+        download_action_reader: DownloadActionReader,
         download_tracker: DownloadTracker,
         download_decider: DownloadDecider,
         download_starter: DownloadStarter,
@@ -61,6 +66,8 @@ class DownloadCycle(Job):
     ) -> None:
         self._client_name = client_name
         self._download_client = download_client
+        self._download_action_applier = download_action_applier
+        self._download_action_reader = download_action_reader
         self._download_tracker = download_tracker
         self._download_decider = download_decider
         self._download_starter = download_starter
@@ -76,16 +83,17 @@ class DownloadCycle(Job):
         return f"download tracking {self._client_name}"
 
     async def wait_for_next_iteration(self) -> None:
-        """Returns at once before the first iteration, then after the poll interval or the download
-        wake, whichever comes first."""
+        """Returns at once before the first iteration, then after the poll interval, the download
+        wake or an action recorded, whichever comes first."""
         if not self._iteration_taken:
             return
         sleep = asyncio.ensure_future(self._monotonic_clock.sleep(self._poll_interval))
         wake = asyncio.ensure_future(self._waker.wait(WakeSubject.DOWNLOAD))
+        action = asyncio.ensure_future(self._download_action_reader.wait_until_action_recorded())
         try:
-            await asyncio.wait({sleep, wake}, return_when=asyncio.FIRST_COMPLETED)
-        finally:  # whichever has not ended is cancelled, both at the shutdown
-            for task in (sleep, wake):
+            await asyncio.wait({sleep, wake, action}, return_when=asyncio.FIRST_COMPLETED)
+        finally:  # whichever has not ended is cancelled, each at the shutdown
+            for task in (sleep, wake, action):
                 if not task.done():
                     task.cancel()
                     with suppress(asyncio.CancelledError):
@@ -126,6 +134,8 @@ class DownloadCycle(Job):
     async def _round(self) -> bool:
         """Takes the round's steps in order; returns whether each was done, its every write
         passed included."""
+        # The operator's actions first: they change rows alone, a client down holds none.
+        actions_taken = self._download_action_applier.apply_pending_actions()
         # Step 0 - SNAPSHOT: client I/O → unreachable or refused = dead daemon = ABORT.
         try:
             listed_statuses = await self._download_client.downloads()
@@ -140,7 +150,7 @@ class DownloadCycle(Job):
             max(status.size_bytes - status.bytes_done, 0) for status in listed_statuses
         )
         # Steps 1, 2 and 2b - STATES, COMPLETIONS, PRESENCE + LOSS: only StoreError, isolated.
-        done = self._download_tracker.track(listed_statuses)
+        done = self._download_tracker.track(listed_statuses) and actions_taken
         # Step 3 - CANDIDATES: no client I/O; a refused measure admits nothing, the cycle goes on.
         try:
             self._download_decider.queue_new_candidates(outstanding_bytes)

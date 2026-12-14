@@ -1,8 +1,10 @@
 import asyncio
-from datetime import timedelta
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from p2pwatch.adapters.driven.asyncio_download_action_store import AsyncioDownloadActionStore
 from p2pwatch.application.ports.driven.free_space_meter import FreeSpaceMeter
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.steps.activity_progress import ActivityProgress
@@ -14,8 +16,9 @@ from p2pwatch.domain.client_errors import (
     DownloadRejectedError,
     ReadRejectedError,
 )
+from p2pwatch.domain.download.action import DownloadAction, DownloadActionKind
 from p2pwatch.domain.download.policy import DownloadVerdict
-from p2pwatch.domain.download.states import DownloadState
+from p2pwatch.domain.download.states import DownloadState, FailureReason
 from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.observability.events import Event, ProgressStalledAlert
@@ -39,6 +42,7 @@ from tests.support.application.steps.download_cycle import (
     DownloadsProgress,
     build_cycle,
     candidate,
+    key,
     observation,
     started,
     status,
@@ -486,3 +490,139 @@ def test_download_tracking_is_named_after_its_client() -> None:
         client=FakeDownloadClient(), tracked_download_store=FakeTrackedDownloadStore()
     )
     assert str(cycle) == "download tracking amuled"
+
+
+def _retry(hash_hex: str) -> DownloadAction:
+    return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.RETRY)
+
+
+def _rejected(
+    hash_hex: str, *, fail_set_untracked_for: set[str] | None = None
+) -> FakeTrackedDownloadStore:
+    """A store tracking ``hash_hex``'s download as aMule's rejection left it."""
+    tracked_download_store = FakeTrackedDownloadStore(fail_set_untracked_for=fail_set_untracked_for)
+    tracked_download_store.record_queued(
+        key(hash_hex), target_id=TargetId("062A"), queued_at=datetime(2026, 12, 14, tzinfo=UTC)
+    )
+    tracked_download_store.set_state(
+        key(hash_hex), state=DownloadState.FAILED, failure_reason=FailureReason.REJECTED
+    )
+    return tracked_download_store
+
+
+@pytest.mark.asyncio
+async def test_a_retry_untracks_its_download_and_the_same_round_queues_and_starts_it() -> None:
+    client, download_action_store = FakeDownloadClient(), AsyncioDownloadActionStore()
+    tracked_download_store = _rejected(HASH_A)
+    download_action_store.record_action(_retry(HASH_A))
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        decision_reader=FakeDecisionReader(
+            candidates=(candidate(HASH_A, target_id=TargetId("062A")),)
+        ),
+        observation_reader=FakeObservationReader(
+            observations={HASH_A: observation(HASH_A, filename="a.avi", size_bytes=100)}
+        ),
+        download_action_store=download_action_store,
+    )
+
+    await cycle.run_once()
+
+    assert tracked_download_store.read_tracked_states() == {key(HASH_A): DownloadState.QUEUED}
+    assert started(client) == [HASH_A]
+    assert download_action_store.read_pending_actions() == ()
+
+
+@pytest.mark.asyncio
+async def test_a_retry_is_applied_while_amuled_does_not_answer() -> None:
+    download_action_store = AsyncioDownloadActionStore()
+    tracked_download_store = _rejected(HASH_A)
+    download_action_store.record_action(_retry(HASH_A))
+    cycle = build_cycle(
+        client=FakeDownloadClient(list_failures=[ClientUnreachableError("daemon down")]),
+        tracked_download_store=tracked_download_store,
+        download_action_store=download_action_store,
+    )
+
+    await cycle.run_once()
+
+    assert tracked_download_store.read_tracked_states() == {}
+    assert download_action_store.read_pending_actions() == ()
+
+
+@pytest.mark.asyncio
+async def test_an_action_s_store_failure_starves_no_step_and_moves_the_downloads_not() -> None:
+    client, download_action_store = FakeDownloadClient(), AsyncioDownloadActionStore()
+    tracked_download_store = _rejected(HASH_A, fail_set_untracked_for={HASH_A})
+    download_action_store.record_action(_retry(HASH_A))
+    downloads = DownloadsProgress()
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        decision_reader=FakeDecisionReader(
+            candidates=(candidate(HASH_B, target_id=TargetId("062A")),)
+        ),
+        observation_reader=FakeObservationReader(
+            observations={HASH_B: observation(HASH_B, filename="b.avi", size_bytes=100)}
+        ),
+        activity_progress=downloads.activity_progress,
+        download_action_store=download_action_store,
+    )
+
+    assert not await downloads.moved_by(cycle)
+    assert download_action_store.read_pending_actions() == (_retry(HASH_A),)
+    assert started(client) == [HASH_B]
+
+
+@pytest.mark.asyncio
+async def test_an_action_recorded_during_the_wait_ends_it_and_cancels_the_polls_sleep() -> None:
+    download_action_store = AsyncioDownloadActionStore()
+    cycle = build_cycle(
+        client=FakeDownloadClient(),
+        tracked_download_store=FakeTrackedDownloadStore(),
+        wait_clock=FakeBlockingMonotonicClock(),
+        download_action_store=download_action_store,
+    )
+    await cycle.run_once()
+    wait = asyncio.ensure_future(cycle.wait_for_next_iteration())
+    await _a_few_loop_turns()
+
+    await asyncio.to_thread(download_action_store.record_action, _retry(HASH_A))
+
+    await asyncio.wait_for(wait, timeout=1.0)
+    assert _other_tasks() == set()
+
+
+async def _a_few_loop_turns() -> None:
+    """Far more turns than a wait takes to return on a wake already set, its others cancelled."""
+    for _ in range(20):
+        await asyncio.sleep(0)  # noqa: TID251
+
+
+@pytest.mark.asyncio
+async def test_an_action_the_round_it_woke_left_pending_ends_no_wait_after_it() -> None:
+    download_action_store = AsyncioDownloadActionStore()
+    cycle = build_cycle(
+        client=FakeDownloadClient(list_failures=[ClientUnreachableError("daemon down")] * 2),
+        tracked_download_store=_rejected(HASH_A, fail_set_untracked_for={HASH_A}),
+        wait_clock=FakeBlockingMonotonicClock(),
+        download_action_store=download_action_store,
+    )
+    await cycle.run_once()
+    woken = asyncio.ensure_future(cycle.wait_for_next_iteration())
+    await _a_few_loop_turns()
+    download_action_store.record_action(_retry(HASH_A))
+    await asyncio.wait_for(woken, timeout=1.0)
+    await cycle.run_once()  # the retry's row refused, amuled down: the retry stays pending
+
+    wait = asyncio.ensure_future(cycle.wait_for_next_iteration())
+    await _a_few_loop_turns()
+
+    assert (wait.done(), download_action_store.read_pending_actions()) == (
+        False,
+        (_retry(HASH_A),),
+    )
+    wait.cancel()
+    with suppress(asyncio.CancelledError):
+        await wait

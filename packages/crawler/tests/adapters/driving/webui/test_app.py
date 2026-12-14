@@ -110,6 +110,9 @@ from tests.fakes.application.services.fake_list_sources_use_case import (
 from tests.fakes.application.services.fake_request_shutdown_use_case import (
     FakeRequestShutdownUseCase,
 )
+from tests.fakes.application.services.fake_retry_download_use_case import (
+    FakeRetryDownloadUseCase,
+)
 from tests.fakes.application.services.fake_run_console_query_use_case import (
     FakeRunConsoleQueryUseCase,
 )
@@ -131,15 +134,20 @@ _WALL_CLOCK = _FAKE_TIME.wall
 
 @dataclass(kw_only=True, frozen=True)
 class _Controls:
-    """The restart use case's fake, ``calls`` the operations the routes called on it."""
+    """The controls' use cases' fakes, ``calls`` the operations the routes called on them."""
 
     request_shutdown_use_case: FakeRequestShutdownUseCase = field(
         default_factory=FakeRequestShutdownUseCase
     )
+    retry_download_use_case: FakeRetryDownloadUseCase = field(
+        default_factory=FakeRetryDownloadUseCase
+    )
 
     @property
     def calls(self) -> list[str]:
-        return self.request_shutdown_use_case.calls
+        retry_file_ids = self.retry_download_use_case.file_ids
+        retries = [f"retry_download {file_id.hex()}" for file_id in retry_file_ids]
+        return [*self.request_shutdown_use_case.calls, *retries]
 
 
 # The read-path fixtures never call the controls.
@@ -263,6 +271,7 @@ def _app_on_fakes(
         templates_directory=webui_directory / "templates",
         static_directory=webui_directory / "static",
         request_shutdown_use_case=controls.request_shutdown_use_case,
+        retry_download_use_case=controls.retry_download_use_case,
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=summarize_crawl_use_case,
@@ -1455,6 +1464,7 @@ async def test_a_template_reading_what_its_context_lacks_raises(
         templates_directory=templates_directory,
         static_directory=Path(p2pwatch.adapters.driving.webui.__file__).parent / "static",
         request_shutdown_use_case=_NO_CONTROLS.request_shutdown_use_case,
+        retry_download_use_case=_NO_CONTROLS.retry_download_use_case,
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=_SUMMARIZE_CRAWL_USE_CASE,
@@ -2012,6 +2022,84 @@ async def test_each_control_followed_lands_on_its_dashboard_banner(
     assert resp.status_code == 200
     assert f'<p class="control-banner" role="status">{banner}</p>' in resp.text
     assert len(controls.calls) == 1
+
+
+# The retry control (lot 5, D4): a form on each row the rule admits, its POST redirecting to /node.
+_RETRY_URL = f"/controls/downloads/{_DOWNLOAD.file.file_id.hex()}/retry"
+_RETRIED = (
+    "Retry requested. The next download round removes the failed download, then queues the file"
+    " again if it is still a candidate."
+)
+
+
+@pytest.mark.parametrize("failure_reason", [FailureReason.REJECTED, FailureReason.LOST], ids=str)
+@pytest.mark.asyncio
+async def test_node_page_offers_a_retry_on_a_download_failed_as_rejected_or_lost(
+    failure_reason: FailureReason,
+) -> None:
+    download = replace(_DOWNLOAD, state=DownloadState.FAILED, failure_reason=failure_reason)
+    text = await _node_page(replace(_NODE_STATE, downloads=(download,)))
+    assert text.count('<form method="post"') == 1
+    assert f'<form method="post" action="{_RETRY_URL}">' in text
+
+
+@pytest.mark.parametrize(
+    ("state", "failure_reason"),
+    [(DownloadState.FAILED, FailureReason.ERROR), (DownloadState.DOWNLOADING, None)],
+    ids=["failed-as-error", "downloading"],
+)
+@pytest.mark.asyncio
+async def test_node_page_offers_no_retry_on_a_download_the_rule_refuses(
+    *, state: DownloadState, failure_reason: FailureReason | None
+) -> None:
+    download = replace(_DOWNLOAD, state=state, failure_reason=failure_reason)
+    text = await _node_page(replace(_NODE_STATE, downloads=(download,)))
+    assert "<form" not in text
+
+
+@pytest.mark.asyncio
+async def test_a_retry_asks_its_use_case_and_redirects_to_the_node_page(
+    controls_app: tuple[Starlette, _Controls],
+) -> None:
+    app, controls = controls_app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(_RETRY_URL)
+    assert (resp.status_code, resp.headers["location"]) == (303, "/node?done=retried")
+    assert controls.calls == [f"retry_download {_DOWNLOAD.file.file_id.hex()}"]
+
+
+@pytest.mark.asyncio
+async def test_a_retry_followed_lands_on_the_node_page_s_banner(
+    controls_app: tuple[Starlette, _Controls],
+) -> None:
+    app, _ = controls_app
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", follow_redirects=True
+    ) as client:
+        resp = await client.post(_RETRY_URL)
+    assert resp.status_code == 200
+    assert f'<p class="control-banner" role="status">{_RETRIED}</p>' in resp.text
+
+
+@pytest.mark.asyncio
+async def test_node_page_without_done_shows_no_banner() -> None:
+    assert "control-banner" not in await _page(_app_on_fakes(), url="/node")
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    ["zz", _FILE.file_id.hex().upper(), _FILE.file_id.hex()[:31]],
+    ids=["not-hex", "upper-case", "short"],
+)
+@pytest.mark.asyncio
+async def test_a_retry_of_a_malformed_file_id_is_a_404_that_asks_for_nothing(
+    *, controls_app: tuple[Starlette, _Controls], malformed: str
+) -> None:
+    app, controls = controls_app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(f"/controls/downloads/{malformed}/retry")
+    assert resp.status_code == 404
+    assert controls.calls == []
 
 
 _CHANNELS = (

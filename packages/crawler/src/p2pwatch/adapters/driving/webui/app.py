@@ -79,10 +79,12 @@ from p2pwatch.adapters.driving.webui.webui_reads_scope import WebuiReadsScope
 from p2pwatch.application.ports.driving.describe_health_use_case import DescribeHealthUseCase
 from p2pwatch.application.ports.driving.list_node_metrics_use_case import ListNodeMetricsUseCase
 from p2pwatch.application.ports.driving.request_shutdown_use_case import RequestShutdownUseCase
+from p2pwatch.application.ports.driving.retry_download_use_case import RetryDownloadUseCase
 from p2pwatch.application.ports.driving.run_console_query_use_case import RunConsoleQueryUseCase
 from p2pwatch.application.ports.driving.summarize_crawl_use_case import ClientSummary
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFailure
+from p2pwatch.domain.download.action import can_retry
 from p2pwatch.domain.ed2k_link import build_ed2k_link
 from p2pwatch.domain.file_key import Network
 from p2pwatch.domain.health.open_alert import OpenAlert
@@ -96,7 +98,7 @@ from p2pwatch.domain.known_source import KnownSource
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.identifiers import TargetId
 from p2pwatch.domain.matching.models import TargetSegment
-from p2pwatch.domain.node_state import NodeState
+from p2pwatch.domain.node_state import NodeState, TrackedDownload
 from p2pwatch.domain.observability.notification import RelayedLogLine
 from p2pwatch.domain.observability.policy import plan_observability
 from p2pwatch.domain.observation import FileObservation
@@ -583,7 +585,16 @@ async def _add_security_headers(request: Request, call_next: RequestResponseEndp
 # from this mapping (or no ``done`` at all) renders NO banner.
 _CONTROL_MESSAGES: dict[str, str] = {
     "restarted": "Restart requested. The service goes offline briefly, then returns.",
+    "retried": "Retry requested. The next download round removes the failed download, then queues"
+    " the file again if it is still a candidate.",
 }
+
+
+def _control_messages(request: Request) -> tuple[str, ...]:
+    """The banner of the control ``?done=`` names, 0 or 1 message for the template's loop."""
+    done = request.query_params.get("done")
+    message = _CONTROL_MESSAGES.get(done) if done is not None else None
+    return (message,) if message is not None else ()
 
 
 _YES_NO: dict[bool | None, str] = {True: "yes", False: "no", None: "unknown"}
@@ -659,6 +670,12 @@ def _reason_text(reason: StrEnum | None) -> str:
     return "" if reason is None else reason.value
 
 
+def _retry_urls(download: TrackedDownload) -> tuple[str, ...]:
+    if not can_retry(download.state, failure_reason=download.failure_reason):
+        return ()
+    return (f"/controls/downloads/{download.file.file_id.hex()}/retry",)
+
+
 def _node_state_view_model(node_state: NodeState) -> NodeStateViewModel:
     return NodeStateViewModel(
         node_id=node_state.node_id or "",
@@ -673,6 +690,7 @@ def _node_state_view_model(node_state: NodeState) -> NodeStateViewModel:
                 latest_progress_at=_iso_instant(download.latest_progress_at),
                 waiting_reason=_reason_text(download.waiting_reason),
                 failure_reason=_reason_text(download.failure_reason),
+                retry_urls=_retry_urls(download),
             )
             for download in node_state.downloads
         ),
@@ -778,6 +796,7 @@ class WebuiPages:
         list_node_metrics_use_case: ListNodeMetricsUseCase,
         describe_health_use_case: DescribeHealthUseCase,
         request_shutdown_use_case: RequestShutdownUseCase,
+        retry_download_use_case: RetryDownloadUseCase,
     ) -> None:
         self._templates = templates
         self._segment_by_id = segment_by_id
@@ -786,6 +805,7 @@ class WebuiPages:
         self._list_node_metrics_use_case = list_node_metrics_use_case
         self._describe_health_use_case = describe_health_use_case
         self._request_shutdown_use_case = request_shutdown_use_case
+        self._retry_download_use_case = retry_download_use_case
 
     async def health(self, request: Request) -> JSONResponse:
         # MicroProfile Health's body: a check per alert open, named by its first line, each DOWN.
@@ -819,8 +839,6 @@ class WebuiPages:
             for coverage in summary.target_coverages
         ]
 
-        done = request.query_params.get("done")
-        message = _CONTROL_MESSAGES.get(done) if done is not None else None
         return self._templates.TemplateResponse(
             request,
             "dashboard.html",
@@ -828,8 +846,7 @@ class WebuiPages:
                 "coverage_rows": coverage_rows,
                 "node_state": _node_state_view_model(summary.node_state),
                 "clients": _client_lines(summary.client_summaries),
-                # 0-or-1-element tuple the template iterates with {% for %} (no {% if %}, W-D8).
-                "messages": (message,) if message is not None else (),
+                "messages": _control_messages(request),
             },
         )
 
@@ -1214,18 +1231,26 @@ class WebuiPages:
                 ),
                 "node_state": _node_state_view_model(node_state),
                 "backoff_states": _backoff_state_view_models(node_state),
+                "messages": _control_messages(request),
             },
         )
 
     # ------------------------------------------------------------------
-    # The restart control (phase P6a): its POST calls its use case, then redirects
-    # (PRG) to ``/?done=<code>``, where the dashboard shows a 0-or-1 message banner.
+    # The controls: each POST calls its use case, then redirects (PRG) to ``?done=<code>`` on the
+    # dashboard for the restart, on /node for a download's, each page showing a 0-or-1 banner.
     # NO CSRF token: consistent with the no-auth, network-trust-boundary posture (spec §12).
     # ------------------------------------------------------------------
 
     async def restart(self, request: Request) -> Response:
         self._request_shutdown_use_case.request_shutdown()
         return RedirectResponse("/?done=restarted", status_code=303)
+
+    async def retry_download(self, request: Request) -> Response:
+        file_id_hex: str = request.path_params["file_id_hex"]
+        if not _HEX_ID.fullmatch(file_id_hex):
+            return self._templates.TemplateResponse(request, "404.html", {}, status_code=404)
+        self._retry_download_use_case.retry_download(FileId(bytes.fromhex(file_id_hex)))
+        return RedirectResponse("/node?done=retried", status_code=303)
 
     # ------------------------------------------------------------------
     # SQL console (spec §11): a read-only power-user console over either DB.
@@ -1321,6 +1346,7 @@ def build_app(
     templates_directory: Path,
     static_directory: Path,
     request_shutdown_use_case: RequestShutdownUseCase,
+    retry_download_use_case: RetryDownloadUseCase,
     reads_scope: WebuiReadsScope,
     run_console_query_use_case: RunConsoleQueryUseCase,
     list_node_metrics_use_case: ListNodeMetricsUseCase,
@@ -1331,10 +1357,10 @@ def build_app(
 
     ``target_segments`` arrive ALREADY PARSED from the caller, for their titles.
 
-    A POST to ``/controls/restart`` calls its use case, which returns at once; the webui
-    itself holds no write connection (spec §4/§10). ``reads_scope`` opens a page's reads of a
-    database, ``run_console_query_use_case`` the console, ``list_node_metrics_use_case`` /metrics,
-    ``describe_health_use_case`` /health.
+    A POST to ``/controls/restart`` or to a download's control calls its use case, which returns
+    at once; the webui itself holds no write connection (spec §4/§10). ``reads_scope`` opens a
+    page's reads of a database, ``run_console_query_use_case`` the console,
+    ``list_node_metrics_use_case`` /metrics, ``describe_health_use_case`` /health.
 
     ``amule_url`` is the base the nav's aMule entry points at (design §9); the caller reads it
     from ``webui.amule_url``."""
@@ -1358,6 +1384,7 @@ def build_app(
         list_node_metrics_use_case=list_node_metrics_use_case,
         describe_health_use_case=describe_health_use_case,
         request_shutdown_use_case=request_shutdown_use_case,
+        retry_download_use_case=retry_download_use_case,
     )
 
     return Starlette(
@@ -1374,6 +1401,9 @@ def build_app(
             Route("/targets/{target_id}", pages.target),
             Route("/node", pages.node),
             Route("/controls/restart", pages.restart, methods=["POST"]),
+            Route(
+                "/controls/downloads/{file_id_hex}/retry", pages.retry_download, methods=["POST"]
+            ),
             Route("/console", pages.console),
             Route("/console", pages.console_run, methods=["POST"]),
             Route("/console.csv", pages.console_csv, methods=["POST"]),

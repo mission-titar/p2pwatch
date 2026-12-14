@@ -6,7 +6,9 @@ from datetime import datetime
 
 from p2pwatch.domain.download.states import DownloadState
 from p2pwatch.domain.file_key import FileKey
+from p2pwatch.domain.identifiers import FileId
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.node_state import TrackedDownload
 
 
 class TrackedDownloadReader(ABC):
@@ -15,6 +17,11 @@ class TrackedDownloadReader(ABC):
     @abstractmethod
     def is_tracked(self, file: FileKey) -> bool:
         """Whether ``file`` has a row, whatever its state."""
+
+    @abstractmethod
+    def read_tracked_download(self, file_id: FileId) -> TrackedDownload | None:
+        """The download of ``file_id`` as its row holds it, such as one failed as ``rejected``;
+        ``None`` when it is not tracked."""
 
     @abstractmethod
     def read_latest_seen_at_by_file(self) -> dict[FileKey, datetime]:

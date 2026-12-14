@@ -246,6 +246,15 @@ depends_on = [
 ]
 
 [[modules]]
+path = "p2pwatch.adapters.driven.asyncio_download_action_store"
+layer = "adapters"
+depends_on = [
+  "p2pwatch.domain",
+  "p2pwatch.application.ports.driven.download_action_reader",
+  "p2pwatch.application.ports.driven.download_action_writer",
+]
+
+[[modules]]
 path = "p2pwatch.adapters.driven.asyncio_monotonic_clock"
 layer = "adapters"
 depends_on = ["p2pwatch.domain", "p2pwatch.application.ports.driven.monotonic_clock"]
@@ -405,6 +414,7 @@ depends_on = [
   "p2pwatch.application.ports.driving.describe_node_use_case",
   "p2pwatch.application.ports.driving.list_node_metrics_use_case",
   "p2pwatch.application.ports.driving.request_shutdown_use_case",
+  "p2pwatch.application.ports.driving.retry_download_use_case",
   "p2pwatch.application.ports.driving.describe_source_use_case",
   "p2pwatch.application.ports.driving.list_sources_use_case",
   "p2pwatch.application.ports.driving.describe_source_name_use_case",
@@ -431,6 +441,8 @@ depends_on = [
   "p2pwatch.application.ports.driven.status_reading_writer",
   "p2pwatch.application.ports.driven.decision_reader",
   "p2pwatch.application.ports.driven.decision_writer",
+  "p2pwatch.application.ports.driven.download_action_reader",
+  "p2pwatch.application.ports.driven.download_action_writer",
   "p2pwatch.application.ports.driven.download_client",
   "p2pwatch.application.ports.driven.event_dispatcher",
   "p2pwatch.application.ports.driven.tracked_download_reader",
@@ -472,6 +484,7 @@ depends_on = [
   "p2pwatch.application.ports.driven.status_reading_reader",
   "p2pwatch.application.ports.driven.config_checker",
   "p2pwatch.application.ports.driven.coverage_reader",
+  "p2pwatch.application.ports.driven.download_action_writer",
   "p2pwatch.application.ports.driven.health_endpoint_client",
   "p2pwatch.application.ports.driven.last_resort_exit",
   "p2pwatch.application.ports.driven.logger",
@@ -494,6 +507,7 @@ depends_on = [
   "p2pwatch.application.ports.driving.describe_node_use_case",
   "p2pwatch.application.ports.driving.list_node_metrics_use_case",
   "p2pwatch.application.ports.driving.request_shutdown_use_case",
+  "p2pwatch.application.ports.driving.retry_download_use_case",
   "p2pwatch.application.ports.driving.describe_source_use_case",
   "p2pwatch.application.ports.driving.list_sources_use_case",
   "p2pwatch.application.ports.driving.describe_source_name_use_case",
@@ -504,6 +518,7 @@ depends_on = [
 path = "p2pwatch.composition"
 layer = "composition"
 depends_on = [
+  "p2pwatch.adapters.driven.asyncio_download_action_store",
   "p2pwatch.adapters.driven.asyncio_pending_notification_store",
   "p2pwatch.adapters.driven.asyncio_shutdown_request_store",
   "p2pwatch.adapters.driven.asyncio_shutdown_deadline",
@@ -531,6 +546,8 @@ depends_on = [
   "p2pwatch.adapters.driving.process",
   "p2pwatch.adapters.driving.webui",
   "p2pwatch.application.crawler_lifecycle",
+  "p2pwatch.application.ports.driven.download_action_reader",
+  "p2pwatch.application.ports.driven.download_action_writer",
   "p2pwatch.application.ports.driven.jitter_generator",
   "p2pwatch.application.ports.driven.loop_watchdog",
   "p2pwatch.application.ports.driven.monotonic_clock",
@@ -611,6 +628,16 @@ depends_on = ["p2pwatch.domain"]
 
 [[modules]]
 path = "p2pwatch.application.ports.driven.decision_writer"
+layer = "ports"
+depends_on = ["p2pwatch.domain"]
+
+[[modules]]
+path = "p2pwatch.application.ports.driven.download_action_reader"
+layer = "ports"
+depends_on = ["p2pwatch.domain"]
+
+[[modules]]
+path = "p2pwatch.application.ports.driven.download_action_writer"
 layer = "ports"
 depends_on = ["p2pwatch.domain"]
 
@@ -873,6 +900,11 @@ depends_on = ["p2pwatch.domain"]
 path = "p2pwatch.application.ports.driving.request_shutdown_use_case"
 layer = "ports"
 depends_on = []
+
+[[modules]]
+path = "p2pwatch.application.ports.driving.retry_download_use_case"
+layer = "ports"
+depends_on = ["p2pwatch.domain"]
 
 [[modules]]
 path = "p2pwatch.application.ports.driving.describe_source_use_case"

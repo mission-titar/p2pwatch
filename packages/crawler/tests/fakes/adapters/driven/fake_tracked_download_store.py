@@ -4,10 +4,12 @@ from typing import Literal
 
 from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDownloadReader
 from p2pwatch.application.ports.driven.tracked_download_writer import TrackedDownloadWriter
-from p2pwatch.domain.download.states import DownloadState, FailureReason
+from p2pwatch.domain.download.states import DownloadState, FailureReason, WaitingReason
 from p2pwatch.domain.download.status import DownloadStatus
 from p2pwatch.domain.file_key import FileKey, Network
+from p2pwatch.domain.identifiers import FileId
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.node_state import TrackedDownload
 from p2pwatch.domain.store_error import StoreError
 
 
@@ -24,6 +26,7 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         fail_tracked_states: bool = False,
         fail_tracked_states_read: int | None = None,  # the one read, counted from 1, that fails
         fail_set_seen: bool = False,
+        fail_set_untracked_for: set[str] | None = None,
     ) -> None:
         self.states: dict[str, DownloadState] = {}
         self.failures: dict[str, FailureReason | None] = {}
@@ -39,7 +42,11 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         self._fail_tracked_states_read = fail_tracked_states_read
         self._tracked_states_reads = 0
         self._fail_set_seen = fail_set_seen
+        self._fail_set_untracked_for = fail_set_untracked_for or set()
         self._target_ids: dict[str, TargetId] = {}
+        self._waiting_reasons: dict[str, WaitingReason | None] = {}
+        self._bytes_done: dict[str, int] = {}
+        self._latest_progress_at: dict[str, datetime] = {}
 
     def read_queued_target_id(self, file: FileKey) -> TargetId | None:
         return self._target_ids.get(file.native_id)
@@ -53,6 +60,7 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         self._target_ids[file.native_id] = target_id
         self.queued_at[file.native_id] = queued_at
         self.latest_seen_at[file.native_id] = queued_at
+        self._bytes_done[file.native_id] = 0
 
     def set_completed(self, file: FileKey, *, completed_at: datetime) -> None:
         if file.native_id in self._fail_set_completed_for:
@@ -73,6 +81,38 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         self.states[file.native_id] = state
         self.failures[file.native_id] = failure_reason
 
+    def set_untracked(self, file: FileKey) -> None:
+        if file.native_id in self._fail_set_untracked_for:
+            raise StoreError(f"set_untracked({file.native_id}) failed")
+        for values in (
+            self.states,
+            self.failures,
+            self.queued_at,
+            self.completed_at,
+            self.latest_seen_at,
+            self._target_ids,
+            self._waiting_reasons,
+            self._bytes_done,
+            self._latest_progress_at,
+        ):
+            values.pop(file.native_id, None)
+
+    def read_tracked_download(self, file_id: FileId) -> TrackedDownload | None:
+        file = next((key for key in map(_ed2k_file, self.states) if key.file_id == file_id), None)
+        if file is None:
+            return None
+        native_id = file.native_id
+        return TrackedDownload(
+            file=file,
+            target_id=self._target_ids[native_id],
+            state=self.states[native_id],
+            queued_at=self.queued_at[native_id],
+            completed_at=self.completed_at.get(native_id),
+            latest_progress_at=self._latest_progress_at.get(native_id),
+            waiting_reason=self._waiting_reasons.get(native_id),
+            failure_reason=self.failures.get(native_id),
+        )
+
     def is_tracked(self, file: FileKey) -> bool:
         return file.native_id in self.states
 
@@ -83,6 +123,14 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         self.seen.append({status.file.native_id for status in statuses})
         self.seen_at.append(seen_at)
         self.latest_seen_at.update({s.file.native_id: seen_at for s in statuses})
+        for status in statuses:
+            native_id = status.file.native_id
+            if native_id not in self.states:
+                continue
+            if status.bytes_done > self._bytes_done.get(native_id, 0):
+                self._latest_progress_at[native_id] = seen_at
+            self._bytes_done[native_id] = status.bytes_done
+            self._waiting_reasons[native_id] = status.waiting_reason
 
     def read_latest_seen_at_by_file(self) -> dict[FileKey, datetime]:
         return {
@@ -101,3 +149,7 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         return {
             FileKey(network=Network.ED2K, native_id=h): state for h, state in self.states.items()
         }
+
+
+def _ed2k_file(native_id: str) -> FileKey:
+    return FileKey(network=Network.ED2K, native_id=native_id)

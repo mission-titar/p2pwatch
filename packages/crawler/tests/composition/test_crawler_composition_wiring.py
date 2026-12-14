@@ -39,6 +39,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
 from p2pwatch.adapters.driven.system_wall_clock import SystemWallClock
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.composition.crawler_composition import CrawlerComposition
+from p2pwatch.domain.download.states import DownloadState, FailureReason
 from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import Channel, ClientName, NodeId
 from p2pwatch.domain.matching.identifiers import TargetId
@@ -63,6 +64,7 @@ from tests.support.adapters.driven.persistence_sqlite.sqlite_pre_migration_copie
 )
 from tests.support.catalog_rows import (
     decision_node_ids,
+    insert_decision,
     insert_file,
     insert_observation,
     observation_node_ids,
@@ -346,6 +348,65 @@ async def test_download_tracking_records_a_tracked_downloads_sources_under_the_n
 
     with catalog_scope(tmp_path / "catalog.db") as catalog:
         assert source_variant_node_ids(catalog) == {"wired-node"}
+
+
+def _has_listed_the_downloads(api: FakeAmuleApi) -> bool:
+    """A round's listing, after its actions: a retry from then on waits for the next round."""
+    return "/api/v1/downloads" in [request.url.path for request in api.requests]
+
+
+@pytest.mark.asyncio
+async def test_a_retry_on_the_node_page_wakes_the_tracking_which_starts_the_file_again(
+    *, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    file = FileKey(network=Network.ED2K, native_id=_HASH)
+    with catalog_scope(tmp_path / "catalog.db") as catalog:
+        insert_file(catalog, native_id=_HASH)
+        insert_observation(catalog, native_id=_HASH, filename=str(_RESULT["name"]))
+        insert_decision(catalog, native_id=_HASH, target_id="062A", tier="download")
+    with local_scope(tmp_path / "local.db") as local:
+        store = SqliteTrackedDownloadStore(local)
+        store.record_queued(file, target_id=TargetId("062A"), queued_at=SystemWallClock().now())
+        store.set_state(file, state=DownloadState.FAILED, failure_reason=FailureReason.REJECTED)
+    download = {
+        "enabled": True,
+        # Past the wait below: only the retry's wake starts a round in time.
+        "poll_interval_seconds": 3 * _WAIT_SECONDS,
+        "min_free_bytes": 1,
+        "lost_after_seconds": 86400,
+        "output_dir": str(tmp_path),
+        "reappeared_after_seconds": 43200,
+        "sources_interval_seconds": 300,
+    }
+    config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path, download=download))
+    targets_path = tmp_path / "targets.yml"
+    targets_path.write_text(_TARGET_062A, encoding="utf-8")
+    api = FakeAmuleApi()
+    default_sigterm = signal.getsignal(signal.SIGTERM)
+
+    with FakeAmuleApiServer(api) as server, caplog.at_level(logging.INFO):
+        run = _crawl(server, config_path=config_path, targets_path=targets_path)
+        assert await asyncio.to_thread(
+            server.wait_for, _has_listed_the_downloads, timeout_seconds=_WAIT_SECONDS
+        )
+        host, port = _webui_bound_address(caplog.messages)
+        async with httpx.AsyncClient() as http:
+            retry = await http.post(
+                f"http://{host}:{port}/controls/downloads/{file.file_id.hex()}/retry"
+            )
+        started = await asyncio.to_thread(
+            server.wait_for, lambda seen: bool(seen.added_links), timeout_seconds=_WAIT_SECONDS
+        )
+        _send_sigterm(default_sigterm)
+        await asyncio.wait_for(run, _WAIT_SECONDS)
+
+    assert (retry.status_code, started) == (303, True)
+    assert _HASH in api.added_links[0].lower()
+    assert (
+        "p2pwatch.application.steps.download_action_applier",
+        f"retry of file={_HASH}: its download failed as rejected is no longer tracked, the file"
+        " is decided again",
+    ) in [(record.name, record.getMessage()) for record in caplog.records]
 
 
 def _download_tracking_has_listed_twice(api: FakeAmuleApi) -> bool:

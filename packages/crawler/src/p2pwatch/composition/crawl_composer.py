@@ -32,6 +32,8 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store i
 from p2pwatch.adapters.driven.shutil_free_space_meter import ShutilFreeSpaceMeter
 from p2pwatch.adapters.driven.stdlib_logger import StdlibLogger
 from p2pwatch.application.crawler_lifecycle import CrawlerLifecycle
+from p2pwatch.application.ports.driven.download_action_reader import DownloadActionReader
+from p2pwatch.application.ports.driven.download_action_writer import DownloadActionWriter
 from p2pwatch.application.ports.driven.jitter_generator import JitterGenerator
 from p2pwatch.application.ports.driven.loop_watchdog import LoopWatchdog
 from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
@@ -48,6 +50,7 @@ from p2pwatch.application.steps.backoff_registry import BackoffPolicy, BackoffRe
 from p2pwatch.application.steps.backoff_saver import BackoffSaver
 from p2pwatch.application.steps.catalog_reevaluator import CatalogReevaluator
 from p2pwatch.application.steps.cataloguer import Cataloguer
+from p2pwatch.application.steps.download_action_applier import DownloadActionApplier
 from p2pwatch.application.steps.download_cycle import DownloadCycle
 from p2pwatch.application.steps.download_decider import DownloadDecider
 from p2pwatch.application.steps.download_labeler import DownloadLabeler
@@ -105,6 +108,8 @@ class CrawlComposer:
         status_reading_writer: StatusReadingWriter,
         node_metric_writer: NodeMetricWriter,
         open_alert_writer: OpenAlertWriter,
+        download_action_reader: DownloadActionReader,
+        download_action_writer: DownloadActionWriter,
         shutdown_request_reader: ShutdownRequestReader,
         loop_watchdog: LoopWatchdog,
         notifier: Notifier,
@@ -126,6 +131,8 @@ class CrawlComposer:
         self._status_reading_writer = status_reading_writer
         self._node_metric_writer = node_metric_writer
         self._open_alert_writer = open_alert_writer
+        self._download_action_reader = download_action_reader
+        self._download_action_writer = download_action_writer
         self._shutdown_request_reader = shutdown_request_reader
         self._loop_watchdog = loop_watchdog
         self._notifier = notifier
@@ -348,6 +355,14 @@ class CrawlComposer:
                 job=DownloadCycle(
                     client_name=self._client_name,
                     download_client=self._amule_client,
+                    download_action_applier=DownloadActionApplier(
+                        download_action_reader=self._download_action_reader,
+                        download_action_writer=self._download_action_writer,
+                        tracked_download_reader=self.tracked_download_store,
+                        tracked_download_writer=self.tracked_download_store,
+                        logger=StdlibLogger(DownloadActionApplier.__module__),
+                    ),
+                    download_action_reader=self._download_action_reader,
                     download_tracker=tracker,
                     download_decider=DownloadDecider(
                         free_space_meter=ShutilFreeSpaceMeter(),

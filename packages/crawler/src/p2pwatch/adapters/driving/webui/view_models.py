@@ -102,6 +102,7 @@ class TrackedDownloadViewModel:
     latest_progress_at: str
     waiting_reason: str
     failure_reason: str
+    retry_urls: tuple[str, ...]  # 0 or 1: the retry's form, on a download it applies to
 
 
 @dataclass(kw_only=True, frozen=True)
