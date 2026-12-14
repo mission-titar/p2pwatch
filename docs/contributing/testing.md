@@ -233,8 +233,9 @@ demandé : sans lui, la file ne montre que ce qui transfère.
 ( cd packages/crawler && uv run pytest -m download_integration --no-cov )
 ```
 
-**Attendu.** 1 test passé (`test_start_then_appears_in_downloads`). Une complétion réelle n'est pas
-atteignable (pas de sources eD2k) : seul le cycle start, liste, statut est validé.
+**Attendu.** 3 tests passés (`test_amuled_download.py`) : le démarrage, l'annulation puis le même
+lien accepté de nouveau, l'arrêt puis la reprise. Une complétion réelle n'est pas atteignable (pas
+de sources eD2k) : seul le cycle start, liste, statut est validé.
 
 ---
 
