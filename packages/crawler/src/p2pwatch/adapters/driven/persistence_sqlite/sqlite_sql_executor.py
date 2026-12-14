@@ -10,12 +10,14 @@ PER-QUERY progress handler (the monotonic budget's abort) and a runaway query is
 isolating that on its own connection keeps it from disturbing the connections the pages read on.
 The connection is closed at its scope's exit.
 
-Three guardrails make this structurally safe against a hostile / clumsy operator (writes are
+Its guardrails make this structurally safe against a hostile / clumsy operator (writes are
 already impossible, so these are the real risks, spec §11/§12):
 
 - **Read-only** is doubly enforced by the connector's ``reader`` it opens its connection through
   (OS-level ``mode=ro`` PLUS ``PRAGMA query_only=ON``): a write raises ``sqlite3.OperationalError``
   ("attempt to write a readonly database"), mapped to a clear read-only error.
+- **One database**: ``SQLITE_LIMIT_ATTACHED`` set to 0 refuses ``ATTACH`` and ``VACUUM INTO``,
+  which create their file whatever ``mode=ro`` and ``query_only`` say.
 - **Single statement**: ``Cursor.execute`` runs exactly one statement and rejects a second
   ("SELECT 1; SELECT 2") with ``sqlite3.ProgrammingError`` ("You can only execute one statement at
   a time"), mapped to a single-statement error.
@@ -123,9 +125,10 @@ def _run_query(
 ) -> QueryAnswer | QueryFailure:
     """Run ``sql`` on the read-only ``connection``.
 
-    See the module docstring for the read-only / single-statement / timeout / row-cap guardrails
-    and the deliberate absorption of ``sqlite3.Error`` into a ``QueryFailure``.
+    See the module docstring for the guardrails and the deliberate absorption of
+    ``sqlite3.Error`` into a ``QueryFailure``.
     """
+    connection.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
     start = monotonic_clock.now()
     query_budget = _QueryBudget(monotonic_clock=monotonic_clock, start=start, budget=budget)
     connection.set_progress_handler(query_budget, budget_check_instructions)
@@ -147,6 +150,10 @@ def _run_query(
             seconds = budget.total_seconds()
             return QueryFailure(
                 message=f"Query aborted: it exceeded the {seconds:g} second time limit."
+            )
+        if "too many attached databases" in str(exc):
+            return QueryFailure(
+                message="ATTACH and VACUUM INTO are not allowed: they open another database file."
             )
         if "readonly" in str(exc):
             return QueryFailure(
