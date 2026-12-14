@@ -9,7 +9,7 @@ from p2pwatch.application.ports.driving.describe_source_name_use_case import (
     DescribeSourceNameUseCase,
     SourceNameDescription,
 )
-from p2pwatch.application.services.paging import PAGE_SIZE
+from p2pwatch.application.services.paging import PAGE_SIZE, page_to_read
 from p2pwatch.domain.interval import requested_interval
 from p2pwatch.domain.sharing_period import PeriodWindow
 
@@ -32,10 +32,11 @@ class DescribeSourceNameService(DescribeSourceNameUseCase):
     ) -> SourceNameDescription | None:
         now = self._wall_clock.now().replace(microsecond=0)
         interval = requested_interval(requested_since, requested_until=requested_until, now=now)
+        page_read = page_to_read(page)
         source_name_history = self._source_reader.read_source_name_history(
             source_name,
             limit=PAGE_SIZE,
-            offset=(page - 1) * PAGE_SIZE,
+            offset=(page_read - 1) * PAGE_SIZE,
             window=PeriodWindow(
                 since=interval.since, until=interval.until, gap=self._source_period_gap
             ),
@@ -44,6 +45,7 @@ class DescribeSourceNameService(DescribeSourceNameUseCase):
             return None
         return SourceNameDescription(
             source_name_history=source_name_history,
+            page=page_read,
             # A full page offers the next one, even when it turns out empty.
             has_next_page=len(source_name_history.sources_under_name) >= PAGE_SIZE,
             interval=interval,

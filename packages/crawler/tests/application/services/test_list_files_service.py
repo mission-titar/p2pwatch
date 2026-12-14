@@ -63,6 +63,7 @@ def test_the_listing_holds_the_page_read_and_the_counts_of_the_files_passing_the
 
     assert listing == FileListing(
         catalog_entries=(_ENTRY,),
+        page=1,
         has_next_page=False,
         matched_file_count=3,
         total_file_count=7,
@@ -93,9 +94,18 @@ def test_the_listing_holds_the_page_read_and_the_counts_of_the_files_passing_the
 def test_a_page_starts_after_the_files_of_the_pages_before_it() -> None:
     reader = _reader()
 
-    _list_files(reader, page=3)
+    listing = _list_files(reader, page=3)
 
     assert reader.calls[0][1]["offset"] == 2 * PAGE_SIZE == 100
+    assert listing.page == 3
+
+
+def test_a_page_past_the_largest_offset_reads_the_first() -> None:
+    reader = _reader()
+
+    listing = _list_files(reader, page=10**20)
+
+    assert (reader.calls[0][1]["offset"], listing.page) == (0, 1)
 
 
 def test_only_a_full_page_offers_a_next_one() -> None:

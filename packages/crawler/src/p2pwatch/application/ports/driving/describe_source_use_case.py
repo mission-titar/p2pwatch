@@ -11,7 +11,8 @@ from p2pwatch.domain.source_history import SourceHistory
 
 @dataclass(kw_only=True, frozen=True)
 class SourceDescription:
-    source_history: SourceHistory  # its names on the page asked for
+    source_history: SourceHistory  # its names on ``page``
+    page: int  # the one read, the first for a page asked past the largest offset
     has_next_page: bool  # the page of names is full, so the next one may hold more
     interval: Interval  # the one read, resolved from the request
     now: datetime  # to the second: the interval's presets end there

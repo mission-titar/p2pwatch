@@ -847,7 +847,6 @@ class WebuiPages:
         show_unmatched = request.query_params.get("show_unmatched") is not None
         sort_param = _normalize_sort(request.query_params.get("sort"))
         direction_param = _normalize_direction(request.query_params.get("direction"))
-        page = _page_number(request.query_params.get("page"))
 
         file_listing = reads.list_files_use_case.list_files(
             target_id=target_id_param,
@@ -856,7 +855,7 @@ class WebuiPages:
             matched_only=not show_unmatched,
             sort=sort_param,
             direction=direction_param,
-            page=page,
+            page=_page_number(request.query_params.get("page")),
         )
 
         view_model_rows = _catalog_entry_view_models(
@@ -913,7 +912,7 @@ class WebuiPages:
         filter_bar = FilterBarViewModel(searchbar=searchbar, facets=facets)
 
         nav = _page_nav(
-            page,
+            file_listing.page,
             has_next_page=file_listing.has_next_page,
             base_path="/files",
             kept_params={**filter_params, **sort_params},
@@ -937,9 +936,8 @@ class WebuiPages:
 
     def _sources(self, request: Request, *, reads: WebuiReads) -> Response:
         search_text = _normalize_param(request.query_params.get("search"))
-        page = _page_number(request.query_params.get("page"))
         source_listing = reads.list_sources_use_case.list_sources(
-            search_text=search_text, page=page
+            search_text=search_text, page=_page_number(request.query_params.get("page"))
         )
         count = source_listing.source_count
         kept_params = {} if search_text is None else {"search": search_text}
@@ -949,7 +947,7 @@ class WebuiPages:
             {
                 "rows": tuple(map(_known_source_view_model, source_listing.known_sources)),
                 "nav": _page_nav(
-                    page,
+                    source_listing.page,
                     has_next_page=source_listing.has_next_page,
                     base_path="/sources",
                     kept_params=kept_params,
@@ -969,12 +967,11 @@ class WebuiPages:
 
     def _source(self, request: Request, *, reads: WebuiReads) -> Response:
         source_id_hex: str = request.path_params["source_id_hex"]
-        page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
             reads.describe_source_use_case.describe_source(
                 SourceId(bytes.fromhex(source_id_hex)),
-                page=page,
+                page=_page_number(request.query_params.get("page")),
                 requested_since=requested_since,
                 requested_until=requested_until,
             )
@@ -1003,7 +1000,7 @@ class WebuiPages:
                     for period in source_history.sharing_periods
                 ),
                 "nav": _page_nav(
-                    page,
+                    description.page,
                     has_next_page=description.has_next_page,
                     base_path=path,
                     kept_params=_interval_params(request),
@@ -1012,7 +1009,7 @@ class WebuiPages:
                     description.interval,
                     now=description.now,
                     path=path,
-                    kept_params=_page_param(page),
+                    kept_params=_page_param(description.page),
                 ),
             },
         )
@@ -1023,14 +1020,13 @@ class WebuiPages:
 
     def _source_name(self, request: Request, *, reads: WebuiReads) -> Response:
         source_name = request.query_params.get("source_name")
-        page = _page_number(request.query_params.get("page"))
         requested_since, requested_until = _requested_ends(request)
         description = (
             None
             if source_name is None
             else reads.describe_source_name_use_case.describe_source_name(
                 source_name,
-                page=page,
+                page=_page_number(request.query_params.get("page")),
                 requested_since=requested_since,
                 requested_until=requested_until,
             )
@@ -1056,7 +1052,7 @@ class WebuiPages:
                     for period in source_name_history.sharing_periods
                 ),
                 "nav": _page_nav(
-                    page,
+                    description.page,
                     has_next_page=description.has_next_page,
                     base_path=path,
                     kept_params={**source_name_params, **_interval_params(request)},
@@ -1065,7 +1061,7 @@ class WebuiPages:
                     description.interval,
                     now=description.now,
                     path=path,
-                    kept_params={**source_name_params, **_page_param(page)},
+                    kept_params={**source_name_params, **_page_param(description.page)},
                 ),
             },
         )

@@ -34,7 +34,7 @@ def test_the_listing_holds_the_page_read_and_the_count_of_the_sources_passing_th
     listing = _list_sources(reader)
 
     assert listing == SourceListing(
-        known_sources=(_KNOWN_SOURCE,), has_next_page=False, source_count=7
+        known_sources=(_KNOWN_SOURCE,), page=1, has_next_page=False, source_count=7
     )
     assert reader.calls == [
         ("read_known_sources", {"search_text": "FMR", "limit": PAGE_SIZE, "offset": 0}),
@@ -45,9 +45,18 @@ def test_the_listing_holds_the_page_read_and_the_count_of_the_sources_passing_th
 def test_a_page_starts_after_the_sources_of_the_pages_before_it() -> None:
     reader = _reader()
 
-    _list_sources(reader, page=3)
+    listing = _list_sources(reader, page=3)
 
     assert reader.calls[0][1]["offset"] == 2 * PAGE_SIZE == 100
+    assert listing.page == 3
+
+
+def test_a_page_past_the_largest_offset_reads_the_first() -> None:
+    reader = _reader()
+
+    listing = _list_sources(reader, page=10**20)
+
+    assert (reader.calls[0][1]["offset"], listing.page) == (0, 1)
 
 
 def test_only_a_full_page_offers_a_next_one() -> None:

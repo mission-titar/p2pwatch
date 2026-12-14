@@ -8,7 +8,8 @@ from p2pwatch.domain.known_source import KnownSource
 
 @dataclass(kw_only=True, frozen=True)
 class SourceListing:
-    known_sources: tuple[KnownSource, ...]  # the page asked for
+    known_sources: tuple[KnownSource, ...]  # those of ``page``
+    page: int  # the one read, the first for a page asked past the largest offset
     has_next_page: bool  # the page is full, so the next one may hold more
     source_count: int  # every source passing the search, on every page
 

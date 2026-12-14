@@ -169,6 +169,7 @@ _DESCRIBE_NODE_USE_CASE = FakeDescribeNodeUseCase(
 _NO_LIST_FILES_USE_CASE = FakeListFilesUseCase(
     FileListing(
         catalog_entries=(),
+        page=1,
         has_next_page=False,
         matched_file_count=0,
         total_file_count=0,
@@ -187,7 +188,7 @@ _DEFAULT_CALL = ListFilesCall(
 )
 _NO_DESCRIBE_FILE_USE_CASE = FakeDescribeFileUseCase(None)
 _NO_LIST_SOURCES_USE_CASE = FakeListSourcesUseCase(
-    SourceListing(known_sources=(), has_next_page=False, source_count=0)
+    SourceListing(known_sources=(), page=1, has_next_page=False, source_count=0)
 )
 _NO_DESCRIBE_SOURCE_USE_CASE = FakeDescribeSourceUseCase(None)
 _NO_DESCRIBE_SOURCE_NAME_USE_CASE = FakeDescribeSourceNameUseCase(None)
@@ -292,6 +293,7 @@ async def _page(app: Starlette, *, url: str) -> str:
 def _listing(*catalog_entries: CatalogEntry) -> FileListing:
     return FileListing(
         catalog_entries=catalog_entries,
+        page=1,
         has_next_page=False,
         matched_file_count=0,
         total_file_count=0,
@@ -812,7 +814,9 @@ _KNOWN_SOURCE = KnownSource(
     file_count=1,
 )
 # One source on a list counting two.
-_TWO_SOURCES = SourceListing(known_sources=(_KNOWN_SOURCE,), has_next_page=False, source_count=2)
+_TWO_SOURCES = SourceListing(
+    known_sources=(_KNOWN_SOURCE,), page=1, has_next_page=False, source_count=2
+)
 
 
 async def _sources_page(app: Starlette, *, url: str) -> str:
@@ -847,7 +851,9 @@ async def test_sources_lists_each_source_with_its_links_latest_seen_and_files() 
 
 @pytest.mark.asyncio
 async def test_sources_search_keeps_its_text_and_counts_its_matches() -> None:
-    listing = SourceListing(known_sources=(_KNOWN_SOURCE,), has_next_page=False, source_count=1)
+    listing = SourceListing(
+        known_sources=(_KNOWN_SOURCE,), page=1, has_next_page=False, source_count=1
+    )
     page, call = await _source_listing_page("/sources?search=+shinob+", source_listing=listing)
     assert call == ListSourcesCall(search_text="shinob", page=1)
     assert "Sources matching the search: 1." in page
@@ -865,7 +871,7 @@ async def test_sources_ignore_the_4x_search_key() -> None:
 async def test_sources_without_a_source_says_so() -> None:
     page, call = await _source_listing_page(
         "/sources?page=nope",
-        source_listing=SourceListing(known_sources=(), has_next_page=False, source_count=0),
+        source_listing=SourceListing(known_sources=(), page=1, has_next_page=False, source_count=0),
     )
     assert call == ListSourcesCall(search_text=None, page=1)
     assert '<td colspan="4">No source found.</td>' in page
@@ -874,9 +880,13 @@ async def test_sources_without_a_source_says_so() -> None:
 
 @pytest.mark.asyncio
 async def test_sources_pages_keep_the_search() -> None:
-    full = SourceListing(known_sources=(_KNOWN_SOURCE,), has_next_page=True, source_count=51)
+    full = SourceListing(
+        known_sources=(_KNOWN_SOURCE,), page=1, has_next_page=True, source_count=51
+    )
     first, _ = await _source_listing_page("/sources?search=FMR", source_listing=full)
-    second, call = await _source_listing_page("/sources?search=FMR&page=2")
+    second, call = await _source_listing_page(
+        "/sources?search=FMR&page=2", source_listing=replace(_TWO_SOURCES, page=2)
+    )
     assert call == ListSourcesCall(search_text="FMR", page=2)
     assert 'href="/sources?search=FMR&amp;page=2"' in first
     assert 'href="/sources?search=FMR&amp;page=1"' in second
@@ -885,9 +895,22 @@ async def test_sources_pages_keep_the_search() -> None:
 
 
 @pytest.mark.asyncio
+async def test_sources_past_the_largest_offset_show_the_first_page_their_listing_read() -> None:
+    page, call = await _source_listing_page(
+        f"/sources?search=FMR&page={10**20}",
+        source_listing=replace(_TWO_SOURCES, page=1, has_next_page=True),
+    )
+    assert call == ListSourcesCall(search_text="FMR", page=10**20)
+    assert "<span>Page 1</span>" in page
+    assert '<a href="/sources?search=FMR&amp;page=2">Next →</a>' in page
+    assert "Previous" not in page
+
+
+@pytest.mark.asyncio
 async def test_sources_list_a_source_without_a_name_as_unknown_unlinked() -> None:
     listing = SourceListing(
         known_sources=(replace(_KNOWN_SOURCE, source_name=None),),
+        page=1,
         has_next_page=False,
         source_count=1,
     )
@@ -946,6 +969,7 @@ _SOURCE_DESCRIPTION = SourceDescription(
             _OTHER_FILE: "keroro_s2e62b_vf.avi",
         },
     ),
+    page=1,
     has_next_page=False,
     interval=_WEEK,
     now=_WALL_CLOCK.now(),
@@ -976,6 +1000,7 @@ _SOURCE_NAME_DESCRIPTION = SourceNameDescription(
         ),
         best_filename_by_file={_OTHER_FILE: "keroro_s2e62b_vf.avi"},
     ),
+    page=1,
     has_next_page=False,
     interval=_WEEK,
     now=_WALL_CLOCK.now(),
@@ -1570,12 +1595,27 @@ async def test_files_page_shows_pagination_navigation() -> None:
     first, _ = await _files_page(
         "/files?search=x", file_listing=replace(_listing(), has_next_page=True)
     )
-    second, call = await _files_page("/files?search=x&page=2")
+    second, call = await _files_page(
+        "/files?search=x&page=2",
+        file_listing=replace(_one_file(_decision(TargetId("062A"), tier="catalog")), page=2),
+    )
     assert call == replace(_DEFAULT_CALL, search_text="x", page=2)
     assert '<a href="/files?search=x&amp;page=2">Next →</a>' in first
     assert "Previous" not in first
     assert '<a href="/files?search=x&amp;page=1">← Previous</a>' in second
     assert "Next" not in second
+
+
+@pytest.mark.asyncio
+async def test_files_past_the_largest_offset_show_the_first_page_their_listing_read() -> None:
+    text, call = await _files_page(
+        f"/files?search=x&page={10**20}",
+        file_listing=replace(_listing(), page=1, has_next_page=True),
+    )
+    assert call == replace(_DEFAULT_CALL, search_text="x", page=10**20)
+    assert "<span>Page 1</span>" in text
+    assert '<a href="/files?search=x&amp;page=2">Next →</a>' in text
+    assert "Previous" not in text
 
 
 @pytest.mark.asyncio
@@ -2387,6 +2427,7 @@ async def test_the_source_and_name_pages_keep_their_parameters_and_their_interva
     *, path: str, kept: dict[str, str]
 ) -> None:
     shown: dict[str, Any] = {
+        "page": 2,
         "has_next_page": True,
         "interval": Interval(since=_OCT_8, until=_OCT_11),
     }
@@ -2408,3 +2449,37 @@ async def test_the_source_and_name_pages_keep_their_parameters_and_their_interva
     assert f'<a {same_interval}&amp;page=1">← Previous</a>' in page
     assert f'<a {same_interval}&amp;page=3">Next →</a>' in page
     assert _EDGES in page
+
+
+@pytest.mark.parametrize(
+    ("path", "kept"),
+    [(_USER_PAGE, {}), ("/sources/name", {"source_name": "AnimuseeFMR"})],
+    ids=["source", "name"],
+)
+@pytest.mark.asyncio
+async def test_the_source_and_name_pages_past_the_largest_offset_show_the_first_page_read(
+    *, path: str, kept: dict[str, str]
+) -> None:
+    shown: dict[str, Any] = {
+        "page": 1,
+        "has_next_page": True,
+        "interval": Interval(since=_OCT_8, until=_OCT_11),
+    }
+    app = _app_on_fakes(
+        describe_source_use_case=FakeDescribeSourceUseCase(replace(_SOURCE_DESCRIPTION, **shown)),
+        describe_source_name_use_case=FakeDescribeSourceNameUseCase(
+            replace(_SOURCE_NAME_DESCRIPTION, **shown)
+        ),
+    )
+    asked = {**kept, "page": str(10**20)}
+    page = await _sources_page(app, url=f"{path}?{_query(_OCT_8, until=_OCT_11, **asked)}")
+    hidden = "".join(
+        f'<input type="hidden" name="{name}" value="{value}">' for name, value in kept.items()
+    )
+    assert f'<form method="get">{hidden}<label>' in page
+    previous_interval = _href(path, since=_OCT_8 - timedelta(days=3), until=_OCT_8, **kept)
+    assert f"<a {previous_interval}>← Previous</a>" in page
+    same_interval = _href(path, since=_OCT_8, until=_OCT_11, **kept).removesuffix('"')
+    assert f'<a {same_interval}&amp;page=2">Next →</a>' in page
+    assert "<span>Page 1</span>" in page
+    assert page.count("← Previous") == 1
