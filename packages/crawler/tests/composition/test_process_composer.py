@@ -2,6 +2,7 @@
 whichever thread reads it first, and the crawl's composer it builds on the run's resources."""
 
 import asyncio
+import os
 import signal
 import socket
 import sqlite3
@@ -15,7 +16,16 @@ import pytest
 from starlette.applications import Starlette
 
 from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterruptedError
+from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import Migration
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
+    MigratedReadWriteConnectionScope,
+    SqliteDatabaseConnector,
+)
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_pre_migration_copier import (
+    SqlitePreMigrationCopier,
+)
+from p2pwatch.composition.locked_cached_property import LockedCachedProperty
 from p2pwatch.composition.process_composer import LAST_RESORT_MARGIN_SECONDS, ProcessComposer
 from p2pwatch.domain.crawler_config import LoadedConfig, NotificationDestinationConfig
 from p2pwatch.domain.identifiers import NodeId
@@ -23,6 +33,10 @@ from p2pwatch.domain.matching.models import FileCandidate
 from p2pwatch.domain.observability.node_metric import GaugeSetting, NodeGauge
 from p2pwatch.domain.observability.notification_destination import Audience, NotificationDestination
 from p2pwatch.domain.store_error import StoreError
+from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
+from tests.fakes.adapters.driven.fake_memory_releaser import FakeMemoryReleaser
+from tests.fakes.adapters.driven.fake_ticker import FakeTicker
+from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.fake_amule_api import PASSWORD, FakeAmuleApi
 from tests.fakes.fake_amule_api_server import FakeAmuleApiServer
 from tests.support.adapters.driven.persistence_sqlite.older_catalog import catalog_scope_at
@@ -61,6 +75,41 @@ def _config(tmp_path: Path) -> LoadedConfig:
             observability=replace(crawler_config.observability, notifications=(_OPERATIONS,)),
         ),
     )
+
+
+class _ReadingOnlyConnector(SqliteDatabaseConnector):
+    """A connector whose read-write openings raise: whatever opens through it reads alone."""
+
+    def catalog(self, path: Path, *, exclusive: bool = False) -> MigratedReadWriteConnectionScope:
+        raise AssertionError(f"{path.name} opened read-write")
+
+    def local(self, path: Path) -> MigratedReadWriteConnectionScope:
+        raise AssertionError(f"{path.name} opened read-write")
+
+    def database(
+        self, path: Path, *, scripts: tuple[Migration, ...], exclusive: bool = False
+    ) -> MigratedReadWriteConnectionScope:
+        raise AssertionError(f"{path.name} opened read-write")
+
+
+class _ReadingOnlyProcessComposer(ProcessComposer):
+    """The process's composer on a ``_ReadingOnlyConnector``."""
+
+    @LockedCachedProperty
+    def connector(self) -> SqliteDatabaseConnector:
+        free_space_meter = FakeFreeSpaceMeter(1 << 62)
+        return _ReadingOnlyConnector(
+            SqlitePreMigrationCopier(
+                FakeTime().wall,
+                ticker=FakeTicker(),
+                free_space_meter=free_space_meter,
+                link=os.link,
+            ),
+            ticker=FakeTicker(),
+            free_space_meter=free_space_meter,
+            memory_releaser=FakeMemoryReleaser(),
+            shutdown_request_reader=self.shutdown_request_store,
+        )
 
 
 def _composer(
@@ -233,13 +282,18 @@ async def _post(app: Starlette, *, path: str, data: dict[str, str] | None = None
 
 
 @pytest.mark.asyncio
-async def test_the_opened_app_reads_both_databases_on_connections_each_page_opens(
+async def test_the_opened_app_reads_both_databases_on_read_connections_each_page_opens(
     *,
     tmp_path: Path,
     catalog_connection: sqlite3.Connection,
     local_connection: sqlite3.Connection,
 ) -> None:
-    composer = _composer(tmp_path)
+    composer = _ReadingOnlyProcessComposer(
+        _config(tmp_path),
+        webui_address=("127.0.0.1", 0),
+        amule_api_address=("127.0.0.1", 9),
+        amule_api_timeout_seconds=_WAIT_SECONDS,
+    )
     SqliteNodeIdStore(local_connection).record_node_id(
         NodeId("reading-node"), created_at=datetime(2026, 6, 12, tzinfo=UTC)
     )
@@ -382,8 +436,7 @@ async def test_a_page_on_a_database_the_reads_cannot_open_answers_500_while_the_
         health = await http.get(f"http://{host}:{port}/health")
         serving = webui_thread.is_alive()
 
-    created = (tmp_path / missing).exists()  # as a read-write opening would
-    assert (node.status_code, health.status_code, serving, created) == (500, 200, True, False)
+    assert (node.status_code, health.status_code, serving) == (500, 200, True)
 
 
 @pytest.mark.asyncio
