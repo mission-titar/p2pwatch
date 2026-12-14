@@ -7,6 +7,8 @@ The tests seed a real ``catalog.db`` via the writer (``catalog``) so ``reader`` 
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
+
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_sql_executor import SqliteSqlExecutor
 from p2pwatch.domain.console_query import QueryAnswer, QueryFailure
 from p2pwatch.domain.file_key import FileKey, Network
@@ -146,6 +148,35 @@ def test_multi_statement_is_rejected(tmp_path: Path) -> None:
         time_limit=_TIME_LIMIT,
     )
     assert query_answer == QueryFailure(message="Only a single SQL statement is allowed per query.")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "ATTACH DATABASE '{path}' AS x",
+        "ATTACH DATABASE 'file:{path}?mode=rwc' AS x",
+        "VACUUM INTO '{path}'",
+    ],
+)
+def test_attach_and_vacuum_into_are_refused_and_create_no_file(
+    *, tmp_path: Path, statement: str
+) -> None:
+    """``mode=ro`` and ``query_only`` let ``ATTACH`` create its file, and ``VACUUM INTO`` leave
+    its own."""
+    path = tmp_path / "catalog.db"
+    _seed_catalog(path)
+    directory = tmp_path / "elsewhere"
+    directory.mkdir()
+    query_answer = SqliteSqlExecutor(
+        path,
+        connector=database_connector(),
+        monotonic_clock=FakeTime().monotonic,
+        budget_check_instructions=_BUDGET_CHECK_INSTRUCTIONS,
+    ).execute(statement.format(path=directory / "x.db"), row_cap=1000, time_limit=_TIME_LIMIT)
+    assert query_answer == QueryFailure(
+        message="ATTACH and VACUUM INTO are not allowed: they open another database file."
+    )
+    assert list(directory.iterdir()) == []
 
 
 def test_row_cap_truncates_and_flags(tmp_path: Path) -> None:
