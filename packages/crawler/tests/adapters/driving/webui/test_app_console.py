@@ -138,6 +138,22 @@ async def _post(
     return response, run_console_query_use_case.calls
 
 
+async def _post_body(path: str, *, body: bytes) -> tuple[Response, list[RunConsoleQueryCall]]:
+    """The response to ``body`` posted to ``path`` as a form, as a browser sees it, and the use
+    case's calls."""
+    run_console_query_use_case = FakeRunConsoleQueryUseCase(_CONSOLE_QUERY_RUN)
+    app = _build(run_console_query_use_case)
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            path,
+            content=body,
+            headers={"content-type": "application/x-www-form-urlencoded"},
+        )
+    return response, run_console_query_use_case.calls
+
+
 # ---------------------------------------------------------------------------
 # GET /console
 # ---------------------------------------------------------------------------
@@ -301,3 +317,25 @@ async def test_post_console_csv_query_failure_returns_400() -> None:
     assert resp.status_code == 400
     assert resp.headers["content-type"].startswith("text/plain")
     assert resp.text == "SQL error: near FROM"
+
+
+# ---------------------------------------------------------------------------
+# The form's encoding, on both routes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["/console", "/console.csv"])
+@pytest.mark.parametrize(
+    "body",
+    [b"sql=SELECT '\xe9'&db=catalog", b"sql=SELECT '%E9'&db=catalog"],
+    ids=["latin-1 byte", "latin-1 escape"],
+)
+@pytest.mark.asyncio
+async def test_post_console_form_not_in_utf8_returns_400_and_runs_nothing(
+    *, path: str, body: bytes
+) -> None:
+    resp, calls = await _post_body(path, body=body)
+    assert resp.status_code == 400
+    assert resp.headers["content-type"].startswith("text/plain")
+    assert resp.text == "The form must be encoded in UTF-8."
+    assert calls == []
