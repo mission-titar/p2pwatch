@@ -393,6 +393,20 @@ async def test_a_retry_records_its_action_for_the_crawl(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_abandon_records_its_action_for_the_crawl(tmp_path: Path) -> None:
+    composer = _composer(tmp_path)
+    file_id = FileKey(network=Network.ED2K, native_id=_HASH).file_id
+
+    with composer.open_app() as app:
+        abandon = await _post(app, path=f"/controls/downloads/{file_id.hex()}/abandon")
+
+    assert (abandon.status_code, composer.download_action_store.read_pending_actions()) == (
+        303,
+        (DownloadAction(file_id=file_id, kind=DownloadActionKind.ABANDON),),
+    )
+
+
+@pytest.mark.asyncio
 async def test_both_read_connections_close_at_the_reads_exit(
     *,
     tmp_path: Path,

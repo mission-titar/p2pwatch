@@ -41,6 +41,7 @@ def _queued(file: FileKey, *, target_id: TargetId, queued_at: datetime) -> Track
         state=DownloadState.QUEUED,
         queued_at=queued_at,
         completed_at=None,
+        bytes_done=0,
         latest_progress_at=None,
         waiting_reason=None,
         failure_reason=None,
@@ -148,6 +149,23 @@ class TrackedDownloadStoreContract(ABC):
             failed: DownloadState.FAILED,
         }
 
+    def test_an_abandoned_download_stays_tracked_without_its_failure_and_is_never_listed(
+        self, *, randomness: Random, writer: TrackedDownloadWriter, reader: TrackedDownloadReader
+    ) -> None:
+        queued_at = draw_instant(randomness)
+        kept = _queue_drawn_file(randomness, writer=writer, queued_at=queued_at)
+        abandoned = _queue_drawn_file(randomness, writer=writer, queued_at=queued_at)
+        writer.set_state(abandoned, state=DownloadState.FAILED, failure_reason=FailureReason.ERROR)
+        writer.set_state(abandoned, state=DownloadState.ABANDONED)
+        download = reader.read_tracked_download(abandoned.file_id)
+        assert download is not None
+        assert (download.state, download.failure_reason) == (DownloadState.ABANDONED, None)
+        assert reader.read_tracked_states() == {
+            kept: DownloadState.QUEUED,
+            abandoned: DownloadState.ABANDONED,
+        }
+        assert reader.read_latest_seen_at_by_file() == {kept: queued_at}
+
     def test_a_completed_download_stays_tracked_as_completed(
         self, *, randomness: Random, writer: TrackedDownloadWriter, reader: TrackedDownloadReader
     ) -> None:
@@ -246,7 +264,7 @@ class TrackedDownloadStoreContract(ABC):
         assert download is not None
         assert (download.state, download.completed_at) == (DownloadState.COMPLETED, completed_at)
 
-    def test_a_listed_download_is_read_with_its_waiting_reason_and_its_latest_progress(
+    def test_a_listed_download_is_read_with_its_bytes_its_waiting_reason_and_latest_progress(
         self, *, randomness: Random, writer: TrackedDownloadWriter, reader: TrackedDownloadReader
     ) -> None:
         queued_at, listed_at = draw_instants(randomness, count=2)
@@ -261,11 +279,12 @@ class TrackedDownloadStoreContract(ABC):
         writer.set_seen([status], seen_at=listed_at)
         download = reader.read_tracked_download(file.file_id)
         assert download is not None
-        assert (download.state, download.waiting_reason, download.latest_progress_at) == (
-            DownloadState.DOWNLOADING,
-            WaitingReason.REMOTE_QUEUE,
-            listed_at,
-        )
+        assert (
+            download.state,
+            download.bytes_done,
+            download.waiting_reason,
+            download.latest_progress_at,
+        ) == (DownloadState.DOWNLOADING, status.bytes_done, WaitingReason.REMOTE_QUEUE, listed_at)
 
     def test_a_download_untracked_is_read_nowhere_the_others_kept(
         self, *, randomness: Random, writer: TrackedDownloadWriter, reader: TrackedDownloadReader

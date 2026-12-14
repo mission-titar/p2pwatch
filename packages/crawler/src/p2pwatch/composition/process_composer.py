@@ -56,6 +56,7 @@ from p2pwatch.application.ports.driven.monotonic_clock import MonotonicClock
 from p2pwatch.application.ports.driven.waker import Waker
 from p2pwatch.application.ports.driven.wall_clock import WallClock
 from p2pwatch.application.ports.driven.webui_thread import WebuiThread
+from p2pwatch.application.services.abandon_download_service import AbandonDownloadService
 from p2pwatch.application.services.describe_health_service import DescribeHealthService
 from p2pwatch.application.services.list_node_metrics_service import ListNodeMetricsService
 from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
@@ -282,6 +283,7 @@ class ProcessComposer(AppScope, WebuiReadsScope):
             static_directory=webui_package_directory / "static",
             request_shutdown_use_case=self.request_shutdown_service,
             retry_download_use_case=RetryDownloadService(self.download_action_store),
+            abandon_download_use_case=AbandonDownloadService(self.download_action_store),
             reads_scope=self,
             run_console_query_use_case=self.run_console_query_service,
             list_node_metrics_use_case=ListNodeMetricsService(self.node_metric_store),

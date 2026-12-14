@@ -340,6 +340,17 @@ class AmuleApiClient(SearchClient, DownloadClient, SourceClient, StatusClient):
                     f"POST /downloads refused the link: {_outcome_reason(outcome)}"
                 )
 
+    async def cancel(self, file: FileKey) -> None:
+        """Deletes the partfile, never a completed file, which ``DELETE`` keeps unless confirmed; a
+        ``404`` is a file gone already, and amuled refuses one it is hashing or completing."""
+        with _refusal_as(DownloadRejectedError):
+            if file.network is not Network.ED2K:
+                return
+            try:
+                await self._call("DELETE", path=f"/downloads/{file.native_id}")
+            except ApiNotFoundError:
+                return
+
     async def downloads(self) -> tuple[DownloadStatus, ...]:
         """The queue with its completed entries, then the shared files it no longer lists. Queue
         first: a file cleared between the two reads is then shared, not missing from both."""

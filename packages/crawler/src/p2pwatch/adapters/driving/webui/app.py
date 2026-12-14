@@ -35,6 +35,7 @@ from p2pwatch.adapters.driving.webui.format import (
     seasonal_locator,
     short_hash,
     short_timestamp,
+    size_in_mib,
     utc_timestamp,
 )
 from p2pwatch.adapters.driving.webui.prometheus_text import (
@@ -42,6 +43,7 @@ from p2pwatch.adapters.driving.webui.prometheus_text import (
     prometheus_text,
 )
 from p2pwatch.adapters.driving.webui.view_models import (
+    AbandonFormViewModel,
     BackoffStateViewModel,
     CatalogEntryViewModel,
     ChannelLineViewModel,
@@ -76,6 +78,7 @@ from p2pwatch.adapters.driving.webui.view_models import (
 )
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.adapters.driving.webui.webui_reads_scope import WebuiReadsScope
+from p2pwatch.application.ports.driving.abandon_download_use_case import AbandonDownloadUseCase
 from p2pwatch.application.ports.driving.describe_health_use_case import DescribeHealthUseCase
 from p2pwatch.application.ports.driving.list_node_metrics_use_case import ListNodeMetricsUseCase
 from p2pwatch.application.ports.driving.request_shutdown_use_case import RequestShutdownUseCase
@@ -84,9 +87,9 @@ from p2pwatch.application.ports.driving.run_console_query_use_case import RunCon
 from p2pwatch.application.ports.driving.summarize_crawl_use_case import ClientSummary
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFailure
-from p2pwatch.domain.download.action import can_retry
+from p2pwatch.domain.download.action import can_abandon, can_retry
 from p2pwatch.domain.ed2k_link import build_ed2k_link
-from p2pwatch.domain.file_key import Network
+from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.health.open_alert import OpenAlert
 from p2pwatch.domain.identifiers import FileId, SourceId
 from p2pwatch.domain.interval import (
@@ -585,8 +588,10 @@ async def _add_security_headers(request: Request, call_next: RequestResponseEndp
 # from this mapping (or no ``done`` at all) renders NO banner.
 _CONTROL_MESSAGES: dict[str, str] = {
     "restarted": "Restart requested. The service goes offline briefly, then returns.",
-    "retried": "Retry requested. The next download round removes the failed download, then queues"
-    " the file again if it is still a candidate.",
+    "retried": "Retry requested. The next download round removes the download, then queues the file"
+    " again if it is still a candidate.",
+    "abandoned": "Abandon requested. The next download round marks the download abandoned, then"
+    " aMule cancels it and deletes what it received.",
 }
 
 
@@ -676,7 +681,34 @@ def _retry_urls(download: TrackedDownload, *, controls_offered: bool) -> tuple[s
     return (f"/controls/downloads/{download.file.file_id.hex()}/retry",)
 
 
-def _node_state_view_model(node_state: NodeState, *, controls_offered: bool) -> NodeStateViewModel:
+def _abandon_forms(
+    download: TrackedDownload, *, controls_offered: bool
+) -> tuple[AbandonFormViewModel, ...]:
+    if not (controls_offered and can_abandon(download.state)):
+        return ()
+    deleted = (
+        "what it received of this file"
+        if download.bytes_done is None
+        else f"the {size_in_mib(download.bytes_done)} received"
+    )
+    return (
+        AbandonFormViewModel(
+            url=f"/controls/downloads/{download.file.file_id.hex()}/abandon",
+            confirmation=f"Confirm: aMule deletes {deleted}",
+        ),
+    )
+
+
+def _received(download: TrackedDownload, *, size_bytes_by_file: Mapping[FileKey, int]) -> str:
+    """``700.0 MiB of 1433.6 MiB``, a dot for a value unknown."""
+    size_bytes = size_bytes_by_file.get(download.file)
+    received = "·" if download.bytes_done is None else size_in_mib(download.bytes_done)
+    return f"{received} of {'·' if size_bytes is None else size_in_mib(size_bytes)}"
+
+
+def _node_state_view_model(
+    node_state: NodeState, *, controls_offered: bool, size_bytes_by_file: Mapping[FileKey, int]
+) -> NodeStateViewModel:
     """The controls on a download offered where ``controls_offered``: the Node page of a node whose
     download is on, since off, no round applies an action."""
     return NodeStateViewModel(
@@ -692,7 +724,9 @@ def _node_state_view_model(node_state: NodeState, *, controls_offered: bool) -> 
                 latest_progress_at=_iso_instant(download.latest_progress_at),
                 waiting_reason=_reason_text(download.waiting_reason),
                 failure_reason=_reason_text(download.failure_reason),
+                received=_received(download, size_bytes_by_file=size_bytes_by_file),
                 retry_urls=_retry_urls(download, controls_offered=controls_offered),
+                abandon_forms=_abandon_forms(download, controls_offered=controls_offered),
             )
             for download in node_state.downloads
         ),
@@ -799,6 +833,7 @@ class WebuiPages:
         describe_health_use_case: DescribeHealthUseCase,
         request_shutdown_use_case: RequestShutdownUseCase,
         retry_download_use_case: RetryDownloadUseCase,
+        abandon_download_use_case: AbandonDownloadUseCase,
     ) -> None:
         self._templates = templates
         self._segment_by_id = segment_by_id
@@ -808,6 +843,7 @@ class WebuiPages:
         self._describe_health_use_case = describe_health_use_case
         self._request_shutdown_use_case = request_shutdown_use_case
         self._retry_download_use_case = retry_download_use_case
+        self._abandon_download_use_case = abandon_download_use_case
 
     async def health(self, request: Request) -> JSONResponse:
         # MicroProfile Health's body: a check per alert open, named by its first line, each DOWN.
@@ -846,8 +882,10 @@ class WebuiPages:
             "dashboard.html",
             {
                 "coverage_rows": coverage_rows,
-                # The dashboard lists no download, so it offers no control on one.
-                "node_state": _node_state_view_model(summary.node_state, controls_offered=False),
+                # The dashboard lists no download, so it offers no control on one, nor its size.
+                "node_state": _node_state_view_model(
+                    summary.node_state, controls_offered=False, size_bytes_by_file={}
+                ),
                 "clients": _client_lines(summary.client_summaries),
                 "messages": _control_messages(request),
             },
@@ -1233,7 +1271,9 @@ class WebuiPages:
                     for open_alert in node_description.open_alerts
                 ),
                 "node_state": _node_state_view_model(
-                    node_state, controls_offered=node_description.download_enabled
+                    node_state,
+                    controls_offered=node_description.download_enabled,
+                    size_bytes_by_file=node_description.size_bytes_by_file,
                 ),
                 "backoff_states": _backoff_state_view_models(node_state),
                 "messages": _control_messages(request),
@@ -1256,6 +1296,13 @@ class WebuiPages:
             return self._templates.TemplateResponse(request, "404.html", {}, status_code=404)
         self._retry_download_use_case.retry_download(FileId(bytes.fromhex(file_id_hex)))
         return RedirectResponse("/node?done=retried", status_code=303)
+
+    async def abandon_download(self, request: Request) -> Response:
+        file_id_hex: str = request.path_params["file_id_hex"]
+        if not _HEX_ID.fullmatch(file_id_hex):
+            return self._templates.TemplateResponse(request, "404.html", {}, status_code=404)
+        self._abandon_download_use_case.abandon_download(FileId(bytes.fromhex(file_id_hex)))
+        return RedirectResponse("/node?done=abandoned", status_code=303)
 
     # ------------------------------------------------------------------
     # SQL console (spec §11): a read-only power-user console over either DB.
@@ -1352,6 +1399,7 @@ def build_app(
     static_directory: Path,
     request_shutdown_use_case: RequestShutdownUseCase,
     retry_download_use_case: RetryDownloadUseCase,
+    abandon_download_use_case: AbandonDownloadUseCase,
     reads_scope: WebuiReadsScope,
     run_console_query_use_case: RunConsoleQueryUseCase,
     list_node_metrics_use_case: ListNodeMetricsUseCase,
@@ -1390,6 +1438,7 @@ def build_app(
         describe_health_use_case=describe_health_use_case,
         request_shutdown_use_case=request_shutdown_use_case,
         retry_download_use_case=retry_download_use_case,
+        abandon_download_use_case=abandon_download_use_case,
     )
 
     return Starlette(
@@ -1408,6 +1457,11 @@ def build_app(
             Route("/controls/restart", pages.restart, methods=["POST"]),
             Route(
                 "/controls/downloads/{file_id_hex}/retry", pages.retry_download, methods=["POST"]
+            ),
+            Route(
+                "/controls/downloads/{file_id_hex}/abandon",
+                pages.abandon_download,
+                methods=["POST"],
             ),
             Route("/console", pages.console),
             Route("/console", pages.console_run, methods=["POST"]),

@@ -90,6 +90,14 @@ class DecisionViewModel:
 
 
 @dataclass(kw_only=True, frozen=True)
+class AbandonFormViewModel:
+    """The abandon of a download, its button the second click that confirms it."""
+
+    url: str
+    confirmation: str
+
+
+@dataclass(kw_only=True, frozen=True)
 class TrackedDownloadViewModel:
     """One line of /node's downloads, its instants in ISO-8601 to the microsecond, an unknown
     one blank."""
@@ -102,7 +110,9 @@ class TrackedDownloadViewModel:
     latest_progress_at: str
     waiting_reason: str
     failure_reason: str
+    received: str
     retry_urls: tuple[str, ...]  # 0 or 1: the retry's form, on a download it applies to
+    abandon_forms: tuple[AbandonFormViewModel, ...]  # 0 or 1, as the retry's
 
 
 @dataclass(kw_only=True, frozen=True)

@@ -22,11 +22,12 @@ _ROW: dict[str, Any] = {
     "state": "failed",
     "queued_at_micros": 1_780_000_000_000_000,
     "completed_at_micros": 1_780_000_000_000_001,
+    "bytes_done": 734_003_200,
     "latest_progress_at_micros": 1_780_000_000_000_002,
     "waiting_reason": "paused",
     "failure_reason": "lost",
 }
-_UNKNOWN = {"completed_at_micros": None, "latest_progress_at_micros": None}
+_UNKNOWN = {"completed_at_micros": None, "bytes_done": None, "latest_progress_at_micros": None}
 
 
 def test_a_row_is_read_as_its_tracked_download() -> None:
@@ -36,22 +37,24 @@ def test_a_row_is_read_as_its_tracked_download() -> None:
         state=DownloadState.FAILED,
         queued_at=micros_to_instant(1_780_000_000_000_000),
         completed_at=micros_to_instant(1_780_000_000_000_001),
+        bytes_done=734_003_200,
         latest_progress_at=micros_to_instant(1_780_000_000_000_002),
         waiting_reason=WaitingReason.PAUSED,
         failure_reason=FailureReason.LOST,
     )
 
 
-def test_a_row_s_unknown_instants_and_reasons_are_read_as_none() -> None:
+def test_a_row_s_unknown_instants_bytes_and_reasons_are_read_as_none() -> None:
     download = tracked_download_from_row(
         NamedRow(_ROW | _UNKNOWN | {"waiting_reason": None, "failure_reason": None})
     )
     assert (
         download.completed_at,
+        download.bytes_done,
         download.latest_progress_at,
         download.waiting_reason,
         download.failure_reason,
-    ) == (None, None, None, None)
+    ) == (None, None, None, None, None)
 
 
 @pytest.mark.parametrize(

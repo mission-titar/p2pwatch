@@ -9,8 +9,11 @@ import httpx
 from p2pwatch.domain.client_errors import ClientAuthError, ClientUnreachableError
 
 # Error codes that report a failed OPERATION rather than a failed daemon: the request is dead,
-# the transport is not. `not_found` is the search evicted from amuled's 20-entry ring (§7.2).
-_OPERATION_CODES = frozenset({"amuled_rejected", "not_found"})
+# the transport is not. `not_found` is the search evicted from amuled's 20-entry ring (§7.2);
+# the two `download_` codes, a cancel of a file amuled is hashing or completing.
+_OPERATION_CODES = frozenset(
+    {"amuled_rejected", "not_found", "download_hashing", "download_completed"}
+)
 
 
 class ApiError(Exception):

@@ -31,13 +31,16 @@ class TestFakeDownloadClient(DownloadClientContract):
     @pytest.fixture
     def unreachable_download_client(self) -> FakeDownloadClient:
         unreachable = ClientUnreachableError("down")
-        return FakeDownloadClient(list_failures=[unreachable], start_failures=[unreachable])
+        return FakeDownloadClient(
+            list_failures=[unreachable], start_failures=[unreachable], cancel_failures=[unreachable]
+        )
 
     @pytest.fixture
     def refusing_download_client(self) -> FakeDownloadClient:
         return FakeDownloadClient(
             list_failures=[ReadRejectedError("refused")],
             start_failures=[DownloadRejectedError("refused")],
+            cancel_failures=[DownloadRejectedError("refused")],
         )
 
     def queued(self) -> list[FileKey]:

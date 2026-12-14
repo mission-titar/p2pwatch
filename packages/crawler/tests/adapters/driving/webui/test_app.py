@@ -3,6 +3,7 @@
 import asyncio
 import re
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePath
@@ -80,6 +81,9 @@ from p2pwatch.domain.status_reading import ChannelStatus, ClientStatus, StatusRe
 from p2pwatch.domain.watched_activity import WatchedCrawl
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_webui_reads_scope import FakeWebuiReadsScope
+from tests.fakes.application.services.fake_abandon_download_use_case import (
+    FakeAbandonDownloadUseCase,
+)
 from tests.fakes.application.services.fake_describe_file_use_case import (
     DescribeFileCall,
     FakeDescribeFileUseCase,
@@ -142,12 +146,17 @@ class _Controls:
     retry_download_use_case: FakeRetryDownloadUseCase = field(
         default_factory=FakeRetryDownloadUseCase
     )
+    abandon_download_use_case: FakeAbandonDownloadUseCase = field(
+        default_factory=FakeAbandonDownloadUseCase
+    )
 
     @property
     def calls(self) -> list[str]:
         retry_file_ids = self.retry_download_use_case.file_ids
         retries = [f"retry_download {file_id.hex()}" for file_id in retry_file_ids]
-        return [*self.request_shutdown_use_case.calls, *retries]
+        abandon_file_ids = self.abandon_download_use_case.file_ids
+        abandons = [f"abandon_download {file_id.hex()}" for file_id in abandon_file_ids]
+        return [*self.request_shutdown_use_case.calls, *retries, *abandons]
 
 
 # The read-path fixtures never call the controls.
@@ -172,7 +181,9 @@ _CRAWL_SUMMARY = CrawlSummary(
 )
 _SUMMARIZE_CRAWL_USE_CASE = FakeSummarizeCrawlUseCase(_CRAWL_SUMMARY)
 _DESCRIBE_NODE_USE_CASE = FakeDescribeNodeUseCase(
-    NodeDescription(node_state=_NODE_STATE, open_alerts=(), download_enabled=True)
+    NodeDescription(
+        node_state=_NODE_STATE, open_alerts=(), size_bytes_by_file={}, download_enabled=True
+    )
 )
 _NO_LIST_FILES_USE_CASE = FakeListFilesUseCase(
     FileListing(
@@ -261,6 +272,7 @@ def _app_on_fakes(
     list_node_metrics_use_case: ListNodeMetricsUseCase = _NO_LIST_NODE_METRICS_USE_CASE,
     open_alerts: tuple[OpenAlert, ...] = (),
     download_enabled: bool = True,
+    size_bytes_by_file: Mapping[FileKey, int] | None = None,
 ) -> Starlette:
     import p2pwatch.adapters.driving.webui
 
@@ -273,6 +285,7 @@ def _app_on_fakes(
         static_directory=webui_directory / "static",
         request_shutdown_use_case=controls.request_shutdown_use_case,
         retry_download_use_case=controls.retry_download_use_case,
+        abandon_download_use_case=controls.abandon_download_use_case,
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=summarize_crawl_use_case,
@@ -280,6 +293,7 @@ def _app_on_fakes(
                     NodeDescription(
                         node_state=node_state,
                         open_alerts=open_alerts,
+                        size_bytes_by_file=size_bytes_by_file or {},
                         download_enabled=download_enabled,
                     )
                 ),
@@ -1353,6 +1367,7 @@ _DOWNLOAD = TrackedDownload(
     state=DownloadState.DOWNLOADING,
     queued_at=datetime(2026, 10, 10, tzinfo=UTC),
     completed_at=None,
+    bytes_done=None,
     latest_progress_at=None,
     waiting_reason=None,
     failure_reason=None,
@@ -1470,6 +1485,7 @@ async def test_a_template_reading_what_its_context_lacks_raises(
         static_directory=Path(p2pwatch.adapters.driving.webui.__file__).parent / "static",
         request_shutdown_use_case=_NO_CONTROLS.request_shutdown_use_case,
         retry_download_use_case=_NO_CONTROLS.retry_download_use_case,
+        abandon_download_use_case=_NO_CONTROLS.abandon_download_use_case,
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=_SUMMARIZE_CRAWL_USE_CASE,
@@ -2032,17 +2048,25 @@ async def test_each_control_followed_lands_on_its_dashboard_banner(
 # The retry control (lot 5, D4): a form on each row the rule admits, its POST redirecting to /node.
 _RETRY_URL = f"/controls/downloads/{_DOWNLOAD.file.file_id.hex()}/retry"
 _RETRIED = (
-    "Retry requested. The next download round removes the failed download, then queues the file"
-    " again if it is still a candidate."
+    "Retry requested. The next download round removes the download, then queues the file again"
+    " if it is still a candidate."
 )
 
 
-@pytest.mark.parametrize("failure_reason", [FailureReason.REJECTED, FailureReason.LOST], ids=str)
+@pytest.mark.parametrize(
+    ("state", "failure_reason"),
+    [
+        (DownloadState.FAILED, FailureReason.REJECTED),
+        (DownloadState.FAILED, FailureReason.LOST),
+        (DownloadState.ABANDONED, None),
+    ],
+    ids=["failed-as-rejected", "failed-as-lost", "abandoned"],
+)
 @pytest.mark.asyncio
-async def test_node_page_offers_a_retry_on_a_download_failed_as_rejected_or_lost(
-    failure_reason: FailureReason,
+async def test_node_page_offers_a_retry_on_a_download_abandoned_or_failed_as_rejected_or_lost(
+    *, state: DownloadState, failure_reason: FailureReason | None
 ) -> None:
-    download = replace(_DOWNLOAD, state=DownloadState.FAILED, failure_reason=failure_reason)
+    download = replace(_DOWNLOAD, state=state, failure_reason=failure_reason)
     text = await _node_page(replace(_NODE_STATE, downloads=(download,)))
     assert text.count('<form method="post"') == 1
     assert f'<form method="post" action="{_RETRY_URL}">' in text
@@ -2059,15 +2083,22 @@ async def test_node_page_offers_no_retry_on_a_download_the_rule_refuses(
 ) -> None:
     download = replace(_DOWNLOAD, state=state, failure_reason=failure_reason)
     text = await _node_page(replace(_NODE_STATE, downloads=(download,)))
-    assert "<form" not in text
+    assert "/retry" not in text
 
 
+@pytest.mark.parametrize(
+    ("state", "failure_reason"),
+    [(DownloadState.FAILED, FailureReason.REJECTED), (DownloadState.DOWNLOADING, None)],
+    ids=["failed-as-rejected", "downloading"],
+)
 @pytest.mark.asyncio
-async def test_node_page_offers_no_retry_on_a_node_whose_download_is_off() -> None:
-    download = replace(_DOWNLOAD, state=DownloadState.FAILED, failure_reason=FailureReason.REJECTED)
+async def test_node_page_offers_no_control_on_a_node_whose_download_is_off(
+    *, state: DownloadState, failure_reason: FailureReason | None
+) -> None:
+    download = replace(_DOWNLOAD, state=state, failure_reason=failure_reason)
     node_state = replace(_NODE_STATE, downloads=(download,))
     text = await _page(_app_on_fakes(node_state=node_state, download_enabled=False), url="/node")
-    assert "<form" not in text
+    assert ("<form" in text, "<details>" in text) == (False, False)
 
 
 @pytest.mark.asyncio
@@ -2111,6 +2142,121 @@ async def test_a_retry_of_a_malformed_file_id_is_a_404_that_asks_for_nothing(
     app, controls = controls_app
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.post(f"/controls/downloads/{malformed}/retry")
+    assert resp.status_code == 404
+    assert controls.calls == []
+
+
+# The abandon control (lot 5, D5, D8): a <details> on a queued or downloading row, its button
+# naming the bytes received; the bytes received of the size on each row.
+_ABANDON_URL = f"/controls/downloads/{_DOWNLOAD.file.file_id.hex()}/abandon"
+_ABANDONED = (
+    "Abandon requested. The next download round marks the download abandoned, then aMule"
+    " cancels it and deletes what it received."
+)
+_RECEIVED_BYTES, _SIZE_BYTES = 734_003_200, 1_503_238_554  # 700.0 MiB of 1.4 GiB
+
+
+async def _node_page_of(download: TrackedDownload, *, size_known: bool = True) -> str:
+    node_state = replace(_NODE_STATE, downloads=(download,))
+    size_bytes_by_file = {download.file: _SIZE_BYTES} if size_known else {}
+    app = _app_on_fakes(node_state=node_state, size_bytes_by_file=size_bytes_by_file)
+    return await _page(app, url="/node")
+
+
+@pytest.mark.parametrize("state", [DownloadState.QUEUED, DownloadState.DOWNLOADING], ids=str)
+@pytest.mark.asyncio
+async def test_node_page_offers_an_abandon_confirmed_by_a_second_click_naming_the_bytes_received(
+    state: DownloadState,
+) -> None:
+    text = await _node_page_of(replace(_DOWNLOAD, state=state, bytes_done=_RECEIVED_BYTES))
+    assert text.count('<form method="post"') == 1
+    assert (
+        f'<details><summary>Abandon</summary><form method="post" action="{_ABANDON_URL}">'
+        '<button type="submit">Confirm: aMule deletes the 700.0 MiB received</button>'
+        "</form></details>"
+    ) in re.sub(r">\s+<", "><", text)
+
+
+@pytest.mark.asyncio
+async def test_an_abandon_whose_bytes_are_unknown_confirms_without_them() -> None:
+    text = await _node_page_of(replace(_DOWNLOAD, bytes_done=None))
+    assert "Confirm: aMule deletes what it received of this file" in text
+
+
+@pytest.mark.parametrize(
+    ("state", "failure_reason"),
+    [
+        (DownloadState.FAILED, FailureReason.ERROR),
+        (DownloadState.COMPLETED, None),
+        (DownloadState.ABANDONED, None),
+    ],
+    ids=["failed-as-error", "completed", "abandoned"],
+)
+@pytest.mark.asyncio
+async def test_node_page_offers_no_abandon_on_a_download_the_rule_refuses(
+    *, state: DownloadState, failure_reason: FailureReason | None
+) -> None:
+    text = await _node_page_of(replace(_DOWNLOAD, state=state, failure_reason=failure_reason))
+    assert ("<details>" in text, "/abandon" in text) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("bytes_done", "size_known", "received"),
+    [
+        (_RECEIVED_BYTES, True, "700.0 MiB of 1433.6 MiB"),
+        (None, True, "· of 1433.6 MiB"),
+        (_RECEIVED_BYTES, False, "700.0 MiB of ·"),
+    ],
+    ids=["both-known", "bytes-unknown", "size-unknown"],
+)
+@pytest.mark.asyncio
+async def test_node_page_shows_each_download_s_bytes_received_of_its_size_a_dot_where_unknown(
+    *, bytes_done: int | None, size_known: bool, received: str
+) -> None:
+    text = await _node_page_of(
+        replace(_DOWNLOAD, state=DownloadState.COMPLETED, bytes_done=bytes_done),
+        size_known=size_known,
+    )
+    assert "<th>Received</th>" in text
+    assert f"<td>{received}</td>" in text
+
+
+@pytest.mark.asyncio
+async def test_an_abandon_asks_its_use_case_and_redirects_to_the_node_page(
+    controls_app: tuple[Starlette, _Controls],
+) -> None:
+    app, controls = controls_app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(_ABANDON_URL)
+    assert (resp.status_code, resp.headers["location"]) == (303, "/node?done=abandoned")
+    assert controls.calls == [f"abandon_download {_DOWNLOAD.file.file_id.hex()}"]
+
+
+@pytest.mark.asyncio
+async def test_an_abandon_followed_lands_on_the_node_page_s_banner(
+    controls_app: tuple[Starlette, _Controls],
+) -> None:
+    app, _ = controls_app
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", follow_redirects=True
+    ) as client:
+        resp = await client.post(_ABANDON_URL)
+    assert resp.status_code == 200
+    assert f'<p class="control-banner" role="status">{_ABANDONED}</p>' in resp.text
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    ["zz", _FILE.file_id.hex().upper(), _FILE.file_id.hex()[:31]],
+    ids=["not-hex", "upper-case", "short"],
+)
+@pytest.mark.asyncio
+async def test_an_abandon_of_a_malformed_file_id_is_a_404_that_asks_for_nothing(
+    *, controls_app: tuple[Starlette, _Controls], malformed: str
+) -> None:
+    app, controls = controls_app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(f"/controls/downloads/{malformed}/abandon")
     assert resp.status_code == 404
     assert controls.calls == []
 

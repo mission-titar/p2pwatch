@@ -12,10 +12,14 @@ import pytest
 from p2pwatch.adapters.driven.in_memory_open_alert_store import InMemoryOpenAlertStore
 from p2pwatch.adapters.driven.in_memory_status_reading_store import InMemoryStatusReadingStore
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import SqliteNodeIdStore
+from p2pwatch.adapters.driven.persistence_sqlite.sqlite_tracked_download_store import (
+    SqliteTrackedDownloadStore,
+)
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.composition.reading_composer import ReadingComposer
 from p2pwatch.domain.catalog_entry import CatalogEntrySort, SortDirection
 from p2pwatch.domain.crawler_config import DownloadConfig, LoadedConfig
+from p2pwatch.domain.file_key import FileKey, Network
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import MatchingEngine
@@ -237,3 +241,17 @@ def test_the_node_s_description_says_whether_the_config_turns_its_download_on(
     node_description = reads.describe_node_use_case.describe_node()
 
     assert node_description.download_enabled is download_enabled
+
+
+def test_the_node_s_description_reads_a_tracked_download_s_size_in_catalog_db(
+    *, reads: WebuiReads, catalog: sqlite3.Connection, local: sqlite3.Connection
+) -> None:
+    file = FileKey(network=Network.ED2K, native_id=_HASH)
+    insert_file(catalog, native_id=_HASH, size_bytes=734_003_200)
+    SqliteTrackedDownloadStore(local).record_queued(
+        file, target_id=TargetId("062A"), queued_at=_TIME.wall.now()
+    )
+
+    node_description = reads.describe_node_use_case.describe_node()
+
+    assert node_description.size_bytes_by_file == {file: 734_003_200}

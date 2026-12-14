@@ -40,6 +40,7 @@ def _queue(
         state=DownloadState.QUEUED,
         queued_at=queued_at,
         completed_at=None,
+        bytes_done=0,
         latest_progress_at=None,
         waiting_reason=None,
         failure_reason=None,
@@ -129,7 +130,9 @@ class NodeStateReaderContract(ABC):
                 randomness, file=queued.file, waiting_reason=None, bytes_done=bytes_done
             )
             tracked_download_writer.set_seen([status], seen_at=seen_at)
-        assert reader.read_node_state().downloads == (replace(queued, latest_progress_at=grown_at),)
+        assert reader.read_node_state().downloads == (
+            replace(queued, bytes_done=more_bytes, latest_progress_at=grown_at),
+        )
 
     def test_a_failed_download_is_read_with_its_reasons_as_the_domain_s_members(
         self,
@@ -156,6 +159,7 @@ class NodeStateReaderContract(ABC):
         assert download == replace(
             queued,
             state=DownloadState.FAILED,
+            bytes_done=status.bytes_done,
             latest_progress_at=listed_at,
             waiting_reason=WaitingReason.NO_SOURCE,
             failure_reason=FailureReason.ERROR,
@@ -186,6 +190,7 @@ class NodeStateReaderContract(ABC):
                 queued,
                 state=DownloadState.COMPLETED,
                 completed_at=completed_at,
+                bytes_done=status.bytes_done,
                 latest_progress_at=listed_at,
             ),
         )

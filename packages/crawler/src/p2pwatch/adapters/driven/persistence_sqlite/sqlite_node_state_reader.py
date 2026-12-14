@@ -34,6 +34,7 @@ SELECT
     state,
     queued_at_micros,
     completed_at_micros,
+    bytes_done,
     latest_progress_at_micros,
     waiting_reason,
     failure_reason

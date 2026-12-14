@@ -27,10 +27,11 @@ class TrackedDownloadWriter(ABC):
         self,
         file: FileKey,
         *,
-        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED],
+        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED, DownloadState.ABANDONED],
         failure_reason: FailureReason | None = None,
     ) -> None:
-        """Moves ``file`` to ``state``, with its failure reason."""
+        """Moves ``file`` to ``state``, with its failure reason, such as ``abandoned`` at the
+        operator's request."""
 
     @abstractmethod
     def set_untracked(self, file: FileKey) -> None:

@@ -9,7 +9,7 @@ All SQL lives in module constants, parameterized (no value interpolation).
 """
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 from p2pwatch.adapters.driven.persistence_sqlite.errors import (
@@ -191,6 +191,10 @@ AND target_id != ''
 AND tier IN ({_DECISION_TIERS})
 ORDER BY target_id
 """
+
+
+# A file's size, the one it was first recorded at: its observations carry none of their own.
+_SQL_FILE_SIZE = "SELECT size_bytes FROM files WHERE file_id = ?"
 
 
 def _filter_clauses(
@@ -380,3 +384,13 @@ class SqliteCatalogFileReader(CatalogFileReader):
             decisions=decisions,
             known_filenames=known_filenames(connection, file=file),
         )
+
+    @wrap_sqlite_errors()
+    def read_file_sizes(self, files: Iterable[FileKey]) -> Mapping[FileKey, int]:
+        """One lookup on the primary key per file: a node tracks few downloads."""
+        size_bytes_by_file: dict[FileKey, int] = {}
+        for file in files:
+            row = self._connection.execute(_SQL_FILE_SIZE, (file.file_id,)).fetchone()
+            if row is not None:
+                size_bytes_by_file[file] = row["size_bytes"]
+        return size_bytes_by_file

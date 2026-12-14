@@ -21,7 +21,7 @@ from p2pwatch.domain.download.policy import DownloadVerdict
 from p2pwatch.domain.download.states import DownloadState, FailureReason
 from p2pwatch.domain.identifiers import ClientName
 from p2pwatch.domain.matching.identifiers import TargetId
-from p2pwatch.domain.observability.events import Event, ProgressStalledAlert
+from p2pwatch.domain.observability.events import DownloadCompleted, Event, ProgressStalledAlert
 from p2pwatch.domain.wake_subject import WakeSubject
 from tests.fakes.adapters.driven.fake_blocking_monotonic_clock import FakeBlockingMonotonicClock
 from tests.fakes.adapters.driven.fake_broken_free_space_meter import FakeBrokenFreeSpaceMeter
@@ -29,7 +29,7 @@ from tests.fakes.adapters.driven.fake_decision_reader import FakeDecisionReader
 from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
 from tests.fakes.adapters.driven.fake_event_dispatcher import FakeEventDispatcher
 from tests.fakes.adapters.driven.fake_free_space_meter import FakeFreeSpaceMeter
-from tests.fakes.adapters.driven.fake_logger import FakeLogger
+from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_observation_reader import FakeObservationReader
 from tests.fakes.adapters.driven.fake_time import FakeTime
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
@@ -496,6 +496,10 @@ def _retry(hash_hex: str) -> DownloadAction:
     return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.RETRY)
 
 
+def _abandon(hash_hex: str) -> DownloadAction:
+    return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.ABANDON)
+
+
 def _rejected(
     hash_hex: str, *, fail_set_untracked_for: set[str] | None = None
 ) -> FakeTrackedDownloadStore:
@@ -626,3 +630,181 @@ async def test_an_action_the_round_it_woke_left_pending_ends_no_wait_after_it() 
     wait.cancel()
     with suppress(asyncio.CancelledError):
         await wait
+
+
+def _tracked(
+    hash_hex: str, *, state: DownloadState, fail_tracked_states_read: int | None = None
+) -> FakeTrackedDownloadStore:
+    """A store tracking ``hash_hex``'s download in ``state``, queued or past it."""
+    tracked_download_store = FakeTrackedDownloadStore(
+        fail_tracked_states_read=fail_tracked_states_read
+    )
+    tracked_download_store.record_queued(
+        key(hash_hex), target_id=TargetId("062A"), queued_at=datetime(2026, 12, 14, tzinfo=UTC)
+    )
+    if state is not DownloadState.QUEUED:
+        tracked_download_store.states[hash_hex] = state
+    return tracked_download_store
+
+
+def _queuing_b() -> tuple[FakeDecisionReader, FakeObservationReader]:
+    """What makes a round queue then start ``HASH_B``'s file, the other steps' witness."""
+    return (
+        FakeDecisionReader(candidates=(candidate(HASH_B, target_id=TargetId("062A")),)),
+        FakeObservationReader(
+            observations={HASH_B: observation(HASH_B, filename="b.avi", size_bytes=100)}
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_abandon_marks_its_download_and_the_same_round_cancels_it_listed_no_more() -> None:
+    download_action_store = AsyncioDownloadActionStore()
+    client = FakeDownloadClient(listed=[(status(HASH_A, done=10, total=100),)] * 2)
+    tracked_download_store = _tracked(HASH_A, state=DownloadState.DOWNLOADING)
+    download_action_store.record_action(_abandon(HASH_A))
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        download_action_store=download_action_store,
+    )
+
+    await cycle.run_once()
+    await cycle.run_once()
+
+    assert tracked_download_store.read_tracked_states() == {key(HASH_A): DownloadState.ABANDONED}
+    assert client.cancelled == [key(HASH_A)]
+    assert download_action_store.read_pending_actions() == ()
+
+
+@pytest.mark.asyncio
+async def test_an_abandon_while_amuled_does_not_answer_is_cancelled_once_it_answers() -> None:
+    download_action_store = AsyncioDownloadActionStore()
+    client = FakeDownloadClient(
+        listed=[(status(HASH_A),)], list_failures=[ClientUnreachableError("daemon down")]
+    )
+    tracked_download_store = _tracked(HASH_A, state=DownloadState.DOWNLOADING)
+    download_action_store.record_action(_abandon(HASH_A))
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        download_action_store=download_action_store,
+    )
+
+    await cycle.run_once()
+    abandoned_unreachable = (tracked_download_store.read_tracked_states(), [*client.cancelled])
+    await cycle.run_once()
+
+    assert abandoned_unreachable == ({key(HASH_A): DownloadState.ABANDONED}, [])
+    assert client.cancelled == [key(HASH_A)]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_amuled_refuses_is_logged_the_round_going_on_then_tried_again() -> None:
+    client = FakeDownloadClient(
+        listed=[(status(HASH_A),)] * 2,
+        cancel_failures=[DownloadRejectedError("409 download_hashing")],
+    )
+    logger, downloads = FakeLogger(), DownloadsProgress()
+    decision_reader, observation_reader = _queuing_b()
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=_tracked(HASH_A, state=DownloadState.ABANDONED),
+        logger=logger,
+        activity_progress=downloads.activity_progress,
+        decision_reader=decision_reader,
+        observation_reader=observation_reader,
+    )
+
+    moved = await downloads.moved_by(cycle)
+    refused = ([*client.cancelled], started(client))
+    await cycle.run_once()
+
+    assert (moved, refused) == (True, ([], [HASH_B]))
+    assert [line for line in logger.lines if line.level == "warning"] == [
+        LoggedLine(
+            level="warning",
+            message=f"cancel of abandoned file={HASH_A} refused by the client"
+            " (409 download_hashing): tried again at the next round",
+        )
+    ]
+    assert client.cancelled == [key(HASH_A)]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_amuled_does_not_answer_ends_the_round_moving_the_downloads_not() -> None:
+    client = FakeDownloadClient(
+        listed=[(status(HASH_A),)], cancel_failures=[ClientUnreachableError("daemon down")]
+    )
+    downloads = DownloadsProgress()
+    decision_reader, observation_reader = _queuing_b()
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=_tracked(HASH_A, state=DownloadState.ABANDONED),
+        activity_progress=downloads.activity_progress,
+        decision_reader=decision_reader,
+        observation_reader=observation_reader,
+    )
+
+    assert not await downloads.moved_by(cycle)
+    assert (client.cancelled, started(client)) == ([], [])
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_s_store_failure_starves_no_step_and_moves_the_downloads_not() -> None:
+    client, downloads = FakeDownloadClient(listed=[(status(HASH_A),)]), DownloadsProgress()
+    decision_reader, observation_reader = _queuing_b()
+    cycle = build_cycle(
+        client=client,
+        # The round's third read of the states, the cancel's: the tracker's two come first.
+        tracked_download_store=_tracked(
+            HASH_A, state=DownloadState.ABANDONED, fail_tracked_states_read=3
+        ),
+        activity_progress=downloads.activity_progress,
+        decision_reader=decision_reader,
+        observation_reader=observation_reader,
+    )
+
+    assert not await downloads.moved_by(cycle)
+    assert (client.cancelled, started(client)) == ([], [HASH_B])
+
+
+@pytest.mark.asyncio
+async def test_an_abandoned_download_amuled_lists_completed_completes_uncancelled() -> None:
+    client = FakeDownloadClient(listed=[(status(HASH_A, done=100, total=100, completed=True),)])
+    event_dispatcher = FakeEventDispatcher()
+    tracked_download_store = _tracked(HASH_A, state=DownloadState.ABANDONED)
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        event_dispatcher=event_dispatcher,
+    )
+
+    await cycle.run_once()
+
+    assert tracked_download_store.read_tracked_states() == {key(HASH_A): DownloadState.COMPLETED}
+    assert len(event_dispatcher.events_of(DownloadCompleted)) == 1
+    assert client.cancelled == []
+
+
+@pytest.mark.asyncio
+async def test_a_retry_of_an_abandoned_download_queues_and_starts_it_again() -> None:
+    client, download_action_store = FakeDownloadClient(), AsyncioDownloadActionStore()
+    tracked_download_store = _tracked(HASH_A, state=DownloadState.ABANDONED)
+    download_action_store.record_action(_retry(HASH_A))
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        decision_reader=FakeDecisionReader(
+            candidates=(candidate(HASH_A, target_id=TargetId("062A")),)
+        ),
+        observation_reader=FakeObservationReader(
+            observations={HASH_A: observation(HASH_A, filename="a.avi", size_bytes=100)}
+        ),
+        download_action_store=download_action_store,
+    )
+
+    await cycle.run_once()
+
+    assert tracked_download_store.read_tracked_states() == {key(HASH_A): DownloadState.QUEUED}
+    assert started(client) == [HASH_A]

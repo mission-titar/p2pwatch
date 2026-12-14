@@ -1047,6 +1047,55 @@ def _downloading(**overrides: object) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
+async def test_a_cancel_deletes_the_download_by_its_hash_never_confirming_a_completed_one(
+    enter: EnterClient,
+) -> None:
+    api = FakeAmuleApi(downloads=[_downloading()])
+    client = await enter(_client(api))
+    download_client: DownloadClient = client
+
+    await download_client.cancel(_KEY)
+
+    # Without ``confirmed_target``, amuled never deletes a completed file.
+    deletes = [request for request in api.requests if request.method == "DELETE"]
+    assert [(delete.url.path, delete.content) for delete in deletes] == [
+        (f"/api/v1/downloads/{_HASH}", b"")
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        ("waiting", "download_hashing"),
+        ("hashing", "download_hashing"),
+        ("completing", "download_completed"),
+    ],
+)
+async def test_a_cancel_amuled_refuses_meanwhile_rejects_it_and_keeps_the_download(
+    *, status: str, code: str, enter: EnterClient
+) -> None:
+    api = FakeAmuleApi(downloads=[_downloading(status=status)])
+    client = await enter(_client(api))
+
+    with pytest.raises(DownloadRejectedError, match=code) as raised:
+        await client.cancel(_KEY)
+
+    assert type(raised.value) is DownloadRejectedError
+    assert [download.file for download in await client.downloads()] == [_KEY]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_of_a_file_of_another_network_asks_nothing(enter: EnterClient) -> None:
+    api = FakeAmuleApi()
+    client = await enter(_client(api))
+
+    await client.cancel(FileKey(network=cast(Network, "soulseek"), native_id="Keroro/095.avi"))
+
+    assert [request for request in api.requests if request.method == "DELETE"] == []
+
+
+@pytest.mark.asyncio
 async def test_downloads_reads_the_whole_queue_before_the_shared_files(enter: EnterClient) -> None:
     """Queue first: a file cleared between the two reads is then in /shared, not in neither."""
     api = FakeAmuleApi(downloads=[_downloading()])

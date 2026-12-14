@@ -76,6 +76,20 @@ async def test_monitor_resurrects_a_failed_download_back_in_the_queue() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, FailureReason.ERROR], ids=["downloading", "failed"])
+async def test_an_abandoned_download_the_client_still_lists_stays_abandoned(
+    failure: FailureReason | None,
+) -> None:
+    client = FakeDownloadClient(listed=[(status(HASH_A, done=3, total=10, failure=failure),)])
+    tracked_download_store = FakeTrackedDownloadStore()
+    tracked_download_store.states[HASH_A] = DownloadState.ABANDONED
+    cycle = build_cycle(client=client, tracked_download_store=tracked_download_store)
+    await cycle.run_once()
+    assert tracked_download_store.states[HASH_A] is DownloadState.ABANDONED
+    assert tracked_download_store.failures.get(HASH_A) is None
+
+
+@pytest.mark.asyncio
 async def test_monitor_ignores_unknown_queue_entries() -> None:
     # an entry in the amuled queue but unknown to downloads (started outside crawler) is ignored.
     client = FakeDownloadClient(listed=[(status(HASH_B, done=10, total=10),)])

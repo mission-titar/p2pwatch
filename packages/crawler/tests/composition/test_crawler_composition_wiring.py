@@ -350,6 +350,24 @@ async def test_download_tracking_records_a_tracked_downloads_sources_under_the_n
         assert source_variant_node_ids(catalog) == {"wired-node"}
 
 
+def _woken_downloads_config(tmp_path: Path) -> tuple[Path, Path]:
+    """``crawler.yml`` and ``targets.yml`` of a node whose download rounds after its first start
+    on a wake alone, their poll interval past the waits below."""
+    download = {
+        "enabled": True,
+        "poll_interval_seconds": 3 * _WAIT_SECONDS,
+        "min_free_bytes": 1,
+        "lost_after_seconds": 86400,
+        "output_dir": str(tmp_path),
+        "reappeared_after_seconds": 43200,
+        "sources_interval_seconds": 300,
+    }
+    config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path, download=download))
+    targets_path = tmp_path / "targets.yml"
+    targets_path.write_text(_TARGET_062A, encoding="utf-8")
+    return config_path, targets_path
+
+
 def _has_listed_the_downloads(api: FakeAmuleApi) -> bool:
     """A round's listing, after its actions: a retry from then on waits for the next round."""
     return "/api/v1/downloads" in [request.url.path for request in api.requests]
@@ -368,19 +386,7 @@ async def test_a_retry_on_the_node_page_wakes_the_tracking_which_starts_the_file
         store = SqliteTrackedDownloadStore(local)
         store.record_queued(file, target_id=TargetId("062A"), queued_at=SystemWallClock().now())
         store.set_state(file, state=DownloadState.FAILED, failure_reason=FailureReason.REJECTED)
-    download = {
-        "enabled": True,
-        # Past the wait below: only the retry's wake starts a round in time.
-        "poll_interval_seconds": 3 * _WAIT_SECONDS,
-        "min_free_bytes": 1,
-        "lost_after_seconds": 86400,
-        "output_dir": str(tmp_path),
-        "reappeared_after_seconds": 43200,
-        "sources_interval_seconds": 300,
-    }
-    config_path = _write(tmp_path / "crawler.yml", config=_config(tmp_path, download=download))
-    targets_path = tmp_path / "targets.yml"
-    targets_path.write_text(_TARGET_062A, encoding="utf-8")
+    config_path, targets_path = _woken_downloads_config(tmp_path)
     api = FakeAmuleApi()
     default_sigterm = signal.getsignal(signal.SIGTERM)
 
@@ -406,6 +412,42 @@ async def test_a_retry_on_the_node_page_wakes_the_tracking_which_starts_the_file
         "p2pwatch.application.steps.download_action_applier",
         f"retry of file={_HASH}: its download failed as rejected is no longer tracked, the file"
         " is decided again",
+    ) in [(record.name, record.getMessage()) for record in caplog.records]
+
+
+@pytest.mark.asyncio
+async def test_an_abandon_on_the_node_page_wakes_the_tracking_which_cancels_the_file(
+    *, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    file = FileKey(network=Network.ED2K, native_id=_HASH)
+    with local_scope(tmp_path / "local.db") as local:
+        store = SqliteTrackedDownloadStore(local)
+        store.record_queued(file, target_id=TargetId("062A"), queued_at=SystemWallClock().now())
+        store.set_state(file, state=DownloadState.DOWNLOADING)
+    config_path, targets_path = _woken_downloads_config(tmp_path)
+    api = FakeAmuleApi(downloads=[{"hash": _HASH, "status": "downloading", "size_bytes": 10}])
+    default_sigterm = signal.getsignal(signal.SIGTERM)
+
+    with FakeAmuleApiServer(api) as server, caplog.at_level(logging.INFO):
+        run = _crawl(server, config_path=config_path, targets_path=targets_path)
+        assert await asyncio.to_thread(
+            server.wait_for, _has_listed_the_downloads, timeout_seconds=_WAIT_SECONDS
+        )
+        host, port = _webui_bound_address(caplog.messages)
+        async with httpx.AsyncClient() as http:
+            abandon = await http.post(
+                f"http://{host}:{port}/controls/downloads/{file.file_id.hex()}/abandon"
+            )
+        cancelled = await asyncio.to_thread(
+            server.wait_for, lambda seen: not seen.downloads, timeout_seconds=_WAIT_SECONDS
+        )
+        _send_sigterm(default_sigterm)
+        await asyncio.wait_for(run, _WAIT_SECONDS)
+
+    assert (abandon.status_code, cancelled) == (303, True)
+    assert (
+        "p2pwatch.application.steps.download_action_applier",
+        f"file={_HASH} abandoned: cancelled in the client",
     ) in [(record.name, record.getMessage()) for record in caplog.records]
 
 

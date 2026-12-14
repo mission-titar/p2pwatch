@@ -29,6 +29,7 @@ def tracked_download_from_row(row: NamedRow) -> TrackedDownload:
         state=DownloadState(row["state"]),
         queued_at=micros_to_instant(row["queued_at_micros"]),
         completed_at=_instant(row["completed_at_micros"]),
+        bytes_done=row["bytes_done"],
         latest_progress_at=_instant(row["latest_progress_at_micros"]),
         waiting_reason=_optional(WaitingReason, stored=row["waiting_reason"]),
         failure_reason=_optional(FailureReason, stored=row["failure_reason"]),

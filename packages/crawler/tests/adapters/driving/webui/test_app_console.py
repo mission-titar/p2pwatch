@@ -25,6 +25,9 @@ from p2pwatch.domain.console_query import ConsoleDatabase, QueryAnswer, QueryFai
 from p2pwatch.domain.matching.models import TargetSegment
 from p2pwatch.domain.node_state import NodeState
 from tests.fakes.adapters.driven.fake_webui_reads_scope import FakeWebuiReadsScope
+from tests.fakes.application.services.fake_abandon_download_use_case import (
+    FakeAbandonDownloadUseCase,
+)
 from tests.fakes.application.services.fake_describe_file_use_case import FakeDescribeFileUseCase
 from tests.fakes.application.services.fake_describe_node_use_case import FakeDescribeNodeUseCase
 from tests.fakes.application.services.fake_describe_source_name_use_case import (
@@ -91,13 +94,19 @@ def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
         # The console routes never restart nor retry.
         request_shutdown_use_case=FakeRequestShutdownUseCase(),
         retry_download_use_case=FakeRetryDownloadUseCase(),
+        abandon_download_use_case=FakeAbandonDownloadUseCase(),
         reads_scope=FakeWebuiReadsScope(
             WebuiReads(
                 summarize_crawl_use_case=FakeSummarizeCrawlUseCase(
                     CrawlSummary(client_summaries=(), node_state=node_state, target_coverages=())
                 ),
                 describe_node_use_case=FakeDescribeNodeUseCase(
-                    NodeDescription(node_state=node_state, open_alerts=(), download_enabled=True)
+                    NodeDescription(
+                        node_state=node_state,
+                        open_alerts=(),
+                        size_bytes_by_file={},
+                        download_enabled=True,
+                    )
                 ),
                 list_files_use_case=FakeListFilesUseCase(
                     FileListing(
