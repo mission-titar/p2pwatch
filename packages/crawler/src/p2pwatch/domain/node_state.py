@@ -20,6 +20,7 @@ class TrackedDownload:
     state: DownloadState
     queued_at: datetime
     completed_at: datetime | None
+    bytes_done: int | None  # None on a row queued before local.db's 0008 and not listed since
     latest_progress_at: datetime | None  # None until its bytes grow
     waiting_reason: WaitingReason | None
     failure_reason: FailureReason | None

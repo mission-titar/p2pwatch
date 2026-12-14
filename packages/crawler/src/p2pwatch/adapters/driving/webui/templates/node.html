@@ -52,6 +52,7 @@
         <th>Last progress</th>
         <th>Waiting</th>
         <th>Failure</th>
+        <th>Received</th>
         <th>Control</th>
       </tr>
     </thead>
@@ -66,16 +67,25 @@
         <td>{{ dl.latest_progress_at }}</td>
         <td>{{ dl.waiting_reason }}</td>
         <td>{{ dl.failure_reason }}</td>
+        <td>{{ dl.received }}</td>
         <td>
           {% for retry_url in dl.retry_urls %}
           <form method="post" action="{{ retry_url }}">
             <button type="submit">Retry</button>
           </form>
           {% endfor %}
+          {% for abandon_form in dl.abandon_forms %}
+          <details>
+            <summary>Abandon</summary>
+            <form method="post" action="{{ abandon_form.url }}">
+              <button type="submit">{{ abandon_form.confirmation }}</button>
+            </form>
+          </details>
+          {% endfor %}
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="9">No downloads.</td></tr>
+      <tr><td colspan="10">No downloads.</td></tr>
       {% endfor %}
     </tbody>
   </table>

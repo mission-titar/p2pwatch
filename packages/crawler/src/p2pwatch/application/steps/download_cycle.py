@@ -1,6 +1,6 @@
 """Download tracking: each round applies the operator's actions, such as a retry, lists the
-client's downloads, records their states and completions, queues the new candidates, then starts
-what the client does not list.
+client's downloads, records their states and completions, queues the new candidates, cancels what
+the operator abandoned, then starts what the client does not list.
 
 Three things in it are not obvious:
 
@@ -14,8 +14,8 @@ Three things in it are not obvious:
 
 Errors: ``ClientUnreachableError`` and a refused read skip the iteration, ``InaccessiblePathError``
 on the disk measurement admits no candidate, ``StoreError`` is logged and the cycle continues;
-only a round with every step done moves the downloads, as the stall watch reads them. A download
-making no progress is never abandoned.
+only a round with every step done moves the downloads, as the stall watch reads them. The node
+never abandons a download making no progress: only the operator does.
 """
 
 import asyncio
@@ -105,10 +105,10 @@ class DownloadCycle(Job):
 
         Two distinct error DOCTRINES (anti-starvation):
 
-        - An unavailable client (``ClientUnreachableError`` from step 0 or ``start_unlisted``; on
-          the read, also a refused read, ``ReadRejectedError``) = dead client → ABORT the
-          iteration ("a dead client makes everything fail"). We skip the rest; the next
-          iteration retries.
+        - An unavailable client (``ClientUnreachableError`` from step 0, a cancel or
+          ``start_unlisted``; on the read, also a refused read, ``ReadRejectedError``) = dead
+          client → ABORT the iteration ("a dead client makes everything fail"). We skip the
+          rest; the next iteration retries.
         - ``StoreError`` (persistence failure, NO client I/O) → ISOLATED PER STEP: a store
           failure in one step must NOT starve the others. Each step that can raise
           ``StoreError`` is wrapped separately (log + ``continue`` to the next step).
@@ -165,6 +165,18 @@ class DownloadCycle(Job):
             self._logger.error(
                 "output directory unmeasurable (%s): no candidate admitted, retry", error
             )
+            done = False
+        # Step 3b - CANCEL: client I/O → ClientUnreachableError = dead daemon = ABORT, as for the
+        # start; a refused cancel is logged and tried again at the next round.
+        try:
+            await self._download_action_applier.cancel_abandoned(listed_statuses)
+        except ClientUnreachableError as error:
+            self._logger.warning(
+                "download daemon unreachable (%s): iteration skipped, retry", error
+            )
+            return False
+        except StoreError as error:
+            self._logger.error("download cancel store failure (%s): step skipped, continues", error)
             done = False
         # Step 4 - START: client I/O → ClientUnreachableError = dead daemon = ABORT. Re-reads
         # ``read_tracked_states`` FRESHLY, so it runs even if step 3 partially failed.

@@ -13,8 +13,9 @@ from p2pwatch.adapters.driven.amule_api.amule_api_client import (
 )
 from p2pwatch.domain.identifiers import Channel, Keyword
 
-# The tracked downloads, their sources and an answer's files, which no setting bounds: a
-# lost-media node tracks few downloads (the operator, 2026-11-11).
+# The tracked downloads, their sources, an answer's files, and a download round's starts and
+# cancels, a call each, which no setting bounds: a lost-media node tracks few downloads (the
+# operator, 2026-11-11).
 TIME_LIMIT_MARGIN = timedelta(minutes=5)
 
 
@@ -50,7 +51,8 @@ class AmuleJobTimeLimits:
 
     def of_tracking(self) -> timedelta:
         """Download tracking's or source tracking's: the first page of the client's two lists, its
-        notifications left in the outbox, awaiting nothing."""
+        notifications left in the outbox, awaiting nothing; a round's starts and cancels in the
+        margin."""
         return 2 * self._call + TIME_LIMIT_MARGIN
 
     @property

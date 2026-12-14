@@ -64,6 +64,7 @@ SELECT
     state,
     queued_at_micros,
     completed_at_micros,
+    bytes_done,
     latest_progress_at_micros,
     waiting_reason,
     failure_reason
@@ -86,7 +87,7 @@ UPDATE downloads SET
 WHERE file_id = :file_id
 """
 
-# The non-terminal states listed here MUST stay synchronized with _TERMINAL_STATES (states.py).
+# Queued and downloading alone: the downloads a client is meant to list, whose loss is measured.
 _LATEST_SEEN_AT_BY_FILE = """
 SELECT network, native_id, COALESCE(latest_seen_at_micros, queued_at_micros) AS seen_at_micros
 FROM downloads
@@ -120,7 +121,7 @@ class SqliteTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         self,
         file: FileKey,
         *,
-        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED],
+        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED, DownloadState.ABANDONED],
         failure_reason: FailureReason | None = None,
     ) -> None:
         """Sets the state and ``failure_reason``, cleared only by another ``set_state`` or

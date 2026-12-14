@@ -48,6 +48,8 @@ def test_auth_error_is_not_an_unreachable_error() -> None:
         (409, "kad_more_exhausted", ApiKadExhaustedError),
         (404, "not_found", ApiNotFoundError),
         (400, "amuled_rejected", ApiRejectedError),
+        (409, "download_hashing", ApiRejectedError),
+        (409, "download_completed", ApiRejectedError),
     ],
 )
 def test_a_refused_operation_maps_to_its_rejection(

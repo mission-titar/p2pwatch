@@ -1,5 +1,6 @@
 """A download's lifecycle on the crawler side: ``queued`` → ``downloading`` → ``completed``, or
-``failed``; only ``queued`` and ``downloading`` count against the disk cap."""
+``failed``, or ``abandoned`` by the operator; the disk floor sums the client's list, whatever
+the states."""
 
 from enum import StrEnum
 
@@ -11,6 +12,7 @@ class DownloadState(StrEnum):
     DOWNLOADING = "downloading"
     COMPLETED = "completed"
     FAILED = "failed"
+    ABANDONED = "abandoned"
 
 
 class WaitingReason(StrEnum):

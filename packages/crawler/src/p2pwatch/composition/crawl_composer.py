@@ -360,6 +360,7 @@ class CrawlComposer:
                         download_action_writer=self._download_action_writer,
                         tracked_download_reader=self.tracked_download_store,
                         tracked_download_writer=self.tracked_download_store,
+                        download_client=self._amule_client,
                         logger=StdlibLogger(DownloadActionApplier.__module__),
                     ),
                     download_action_reader=self._download_action_reader,

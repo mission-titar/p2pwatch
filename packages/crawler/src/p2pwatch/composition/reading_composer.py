@@ -86,6 +86,7 @@ class ReadingComposer:
             describe_node_use_case=DescribeNodeService(
                 node_state_reader=self.node_state_reader,
                 open_alert_reader=self._open_alert_reader,
+                catalog_file_reader=self.catalog_file_reader,
                 download_enabled=self._crawler_config.download is not None,
             ),
             list_files_use_case=ListFilesService(self.catalog_file_reader),

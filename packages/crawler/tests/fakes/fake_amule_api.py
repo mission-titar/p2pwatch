@@ -32,6 +32,18 @@ _SEARCH_ROUTE = re.compile(r"^/api/v1/search/(\d+)/")
 _CLIENTS_ROUTE = re.compile(r"^/api/v1/downloads/([^/]+)/clients$")
 
 
+_DOWNLOAD_ROUTE = re.compile(r"^/api/v1/downloads/([^/]+)$")
+
+
+# A cancel amuled refuses, by the status of the download it names.
+_CANCEL_REFUSALS = {
+    "waiting": "download_hashing",
+    "hashing": "download_hashing",
+    "completing": "download_completed",
+    "completed": "download_completed",
+}
+
+
 _CLIENT_ROUTE = re.compile(r"^/api/v1/clients/(\d+)$")
 
 
@@ -109,6 +121,7 @@ class FakeAmuleApi:
             ("GET", "/api/v1/downloads"): self._get_downloads,
             ("GET", "/api/v1/shared"): self._get_shared,
             ("GET", "/api/v1/downloads/{hash}/clients"): self._get_clients,
+            ("DELETE", "/api/v1/downloads/{hash}"): self._cancel_download,
             ("GET", "/api/v1/clients/{ecid}"): self._get_client,
         }
 
@@ -129,6 +142,7 @@ class FakeAmuleApi:
         route = (request.method, request.url.path)
         path = _SEARCH_ROUTE.sub("/api/v1/search/{id}/", route[1])
         path = _CLIENTS_ROUTE.sub("/api/v1/downloads/{hash}/clients", path)
+        path = _DOWNLOAD_ROUTE.sub("/api/v1/downloads/{hash}", path)
         handler = self._routes[(request.method, _CLIENT_ROUTE.sub("/api/v1/clients/{ecid}", path))]
         unauthenticated = route[1] in ("/api/v1/auth/login", "/api/v1/health")
         assert unauthenticated or request.headers.get("Authorization") == f"Bearer {TOKEN}", (
@@ -195,6 +209,18 @@ class FakeAmuleApi:
     def _get_downloads(self, request: httpx.Request) -> httpx.Response:
         window = _page(request, rows=self.downloads)
         return httpx.Response(200, json={"downloads": window, "total": len(self.downloads)})
+
+    def _cancel_download(self, request: httpx.Request) -> httpx.Response:
+        match = _DOWNLOAD_ROUTE.match(request.url.path)
+        assert match is not None
+        rows = [row for row in self.downloads if row.get("hash") == match.group(1)]
+        if not rows:
+            return error(404, code="not_found", message="no download with that hash")
+        refusal = _CANCEL_REFUSALS.get(str(rows[0].get("status")))
+        if refusal is not None:
+            return error(409, code=refusal, message="not now")
+        self.downloads.remove(rows[0])
+        return httpx.Response(204)
 
     def _get_shared(self, request: httpx.Request) -> httpx.Response:
         window = _page(request, rows=self.shared)

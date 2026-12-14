@@ -12,7 +12,7 @@ class FakeNoSetStateTrackedDownloadStore(FakeTrackedDownloadStore):
         self,
         file: FileKey,
         *,
-        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED],
+        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED, DownloadState.ABANDONED],
         failure_reason: FailureReason | None = None,
     ) -> None:
         raise AssertionError("set_state must not be called")

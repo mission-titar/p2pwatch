@@ -167,7 +167,7 @@ def _of_file(observation: FileObservation, *, file: FileKey) -> FileObservation:
     return replace(observation, reported_file=replace(observation.reported_file, file=file))
 
 
-type _Read = Literal["entries", "counts", "count by tier", "history"]
+type _Read = Literal["entries", "counts", "count by tier", "history", "sizes"]
 
 
 def _read(read: _Read, *, reader: CatalogFileReader, randomness: Random) -> object:
@@ -185,6 +185,8 @@ def _read(read: _Read, *, reader: CatalogFileReader, randomness: Random) -> obje
                 since=draw_instant(randomness),
                 until=draw_instant(randomness),
             )
+        case "sizes":
+            return reader.read_file_sizes([draw_file(randomness)])
         case _:  # pragma: no cover
             assert_never(read)
 
@@ -922,6 +924,32 @@ class CatalogFileReaderContract(ABC):
         # A file is read by its id: the bytes of a held file's native id are no file's.
         for file_id in (draw_file(randomness).file_id, FileId(bytes.fromhex(held.native_id))):
             assert reader.read_file_history(file_id, since=since, until=until) is None
+
+    def test_each_file_s_size_is_the_one_first_recorded_a_file_never_recorded_left_out(
+        self,
+        *,
+        randomness: Random,
+        observation_writer: ObservationWriter,
+        reader: CatalogFileReader,
+    ) -> None:
+        first_at, latest_at = draw_instants(randomness, count=2)
+        resized, other, never_recorded = (draw_file(randomness) for _ in range(3))
+        first, other_observation = (
+            draw_file_observation(randomness, file=file, has_media=False, observed_at=first_at)
+            for file in (resized, other)
+        )
+        first_size = first.reported_file.size_bytes
+        latest = replace(
+            first,
+            reported_file=replace(first.reported_file, size_bytes=first_size + 1),
+            observed_at=latest_at,
+        )
+        for observation in (first, latest, other_observation):
+            observation_writer.record_observation(observation)
+        assert reader.read_file_sizes([resized, other, never_recorded]) == {
+            resized: first_size,
+            other: other_observation.reported_file.size_bytes,
+        }
 
     @pytest.mark.parametrize("read", get_args(_Read.__value__))
     def test_a_read_of_a_catalog_that_cannot_be_read_raises_store_error(

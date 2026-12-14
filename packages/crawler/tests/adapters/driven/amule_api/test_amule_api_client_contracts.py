@@ -44,6 +44,7 @@ _SEARCH: _Route = ("POST", "/api/v1/search")
 _STATUS: _Route = ("GET", "/api/v1/status")
 _START: _Route = ("POST", "/api/v1/downloads")
 _DOWNLOADS: _Route = ("GET", "/api/v1/downloads")
+_CANCEL: _Route = ("DELETE", f"/api/v1/downloads/{RUNNING.native_id}")
 _SOURCES: _Route = ("GET", f"/api/v1/downloads/{DOWNLOADED.native_id}/clients")
 
 
@@ -185,11 +186,11 @@ class TestAmuleApiClient(
     def unreachable_download_client(
         self, *, serve: _ServedClients, outage: _Outage
     ) -> AmuleApiClient:
-        return _unreachable(outage, serve=serve, routes=(_START, _DOWNLOADS))
+        return _unreachable(outage, serve=serve, routes=(_START, _DOWNLOADS, _CANCEL))
 
     @pytest.fixture
     def refusing_download_client(self, serve: _ServedClients) -> AmuleApiClient:
-        return serve(_refusing(_START, _DOWNLOADS))
+        return serve(_refusing(_START, _DOWNLOADS, _CANCEL))
 
     def queued(self) -> list[FileKey]:
         """The hash of each ed2k link amuleapi was given, ``ed2k://|file|<name>|<size>|<hash>|/``."""

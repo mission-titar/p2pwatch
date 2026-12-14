@@ -10,6 +10,7 @@ from p2pwatch.adapters.driving.webui.format import (
     seasonal_locator,
     short_hash,
     short_timestamp,
+    size_in_mib,
     utc_timestamp,
 )
 
@@ -84,6 +85,19 @@ def test_human_size_just_under_gib_promotes_to_gb() -> None:
 
 def test_human_size_just_under_tib_promotes_to_tb() -> None:
     assert human_size(1024**4 - 1) == "1 TB"
+
+
+@pytest.mark.parametrize(
+    ("size_bytes", "shown"),
+    [
+        (0, "0.0 MiB"),
+        (734_003_200, "700.0 MiB"),
+        # 1.4 GiB, which ``human_size``'s whole units would show as "1 GB".
+        (1_503_238_554, "1433.6 MiB"),
+    ],
+)
+def test_size_in_mib_shows_one_decimal(*, size_bytes: int, shown: str) -> None:
+    assert size_in_mib(size_bytes) == shown
 
 
 # ---------------------------------------------------------------------------

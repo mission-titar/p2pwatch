@@ -1,9 +1,10 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 from p2pwatch.application.ports.driven.catalog_file_reader import CatalogFileReader
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.file_history import FileHistory
+from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.identifiers import FileId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 
@@ -18,11 +19,13 @@ class FakeCatalogFileReader(CatalogFileReader):
         matched_and_total_file_counts: tuple[int, int] = (0, 0),
         file_count_by_tier: Mapping[DecisionTier, int] | None = None,
         file_history: FileHistory | None = None,
+        size_bytes_by_file: Mapping[FileKey, int] | None = None,
     ) -> None:
         self._catalog_entries = catalog_entries
         self._matched_and_total_file_counts = matched_and_total_file_counts
         self._file_count_by_tier = file_count_by_tier or {}
         self._file_history = file_history
+        self._size_bytes_by_file = size_bytes_by_file or {}
         self.calls: list[tuple[str, dict[str, object]]] = []
 
     def read_catalog_entries(
@@ -74,3 +77,7 @@ class FakeCatalogFileReader(CatalogFileReader):
         arguments: dict[str, object] = {"file_id": file_id, "since": since, "until": until}
         self.calls.append(("read_file_history", arguments))
         return self._file_history
+
+    def read_file_sizes(self, files: Iterable[FileKey]) -> Mapping[FileKey, int]:
+        self.calls.append(("read_file_sizes", {"files": list(files)}))
+        return self._size_bytes_by_file

@@ -73,7 +73,7 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         self,
         file: FileKey,
         *,
-        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED],
+        state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED, DownloadState.ABANDONED],
         failure_reason: FailureReason | None = None,
     ) -> None:
         if file.native_id in self._fail_set_state_for:
@@ -108,6 +108,7 @@ class FakeTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
             state=self.states[native_id],
             queued_at=self.queued_at[native_id],
             completed_at=self.completed_at.get(native_id),
+            bytes_done=self._bytes_done.get(native_id),
             latest_progress_at=self._latest_progress_at.get(native_id),
             waiting_reason=self._waiting_reasons.get(native_id),
             failure_reason=self.failures.get(native_id),

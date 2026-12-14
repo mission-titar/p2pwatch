@@ -180,6 +180,7 @@ def build_cycle(
             download_action_writer=download_action_store,
             tracked_download_reader=tracked_download_store,
             tracked_download_writer=tracked_download_store,
+            download_client=client,
             logger=logger,
         ),
         download_action_reader=download_action_store,

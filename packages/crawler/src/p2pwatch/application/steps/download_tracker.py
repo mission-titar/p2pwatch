@@ -99,15 +99,16 @@ class DownloadTracker:
         """Reconciles ``downloads`` with the client's list: a failure it reports, else DOWNLOADING.
 
         ``FAILED`` is a wall only while the client reports a failure, so an erroneous download
-        does not flap back each round; ``COMPLETED`` is one, so its notification never fires twice.
+        does not flap back each round; ``COMPLETED`` is one, so its notification never fires twice,
+        and so is ``ABANDONED``, which a completion alone leaves.
         """
         for status in listed_statuses:
             file = status.file
             current = states.get(file)
             if current is None:
                 continue  # download outside the crawler: ignored
-            if current is DownloadState.COMPLETED:
-                continue  # already notified: don't regress and don't re-fire
+            if current in {DownloadState.COMPLETED, DownloadState.ABANDONED}:
+                continue  # notified, or the operator's: the client's list moves neither
             failed = status.failure_reason is not None
             wanted_state: Literal[DownloadState.DOWNLOADING, DownloadState.FAILED] = (
                 DownloadState.FAILED if failed else DownloadState.DOWNLOADING

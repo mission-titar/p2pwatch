@@ -55,6 +55,12 @@ def human_size(size_bytes: int) -> str:
     return f"{round(size_bytes / _TIB)} TB"
 
 
+def size_in_mib(size_bytes: int) -> str:
+    """A size in binary megabytes to one decimal, such as ``1433.6 MiB`` for 1.4 GiB, where
+    ``human_size``'s whole units would round a download's progress away."""
+    return f"{size_bytes / _MIB:.1f} MiB"
+
+
 def short_timestamp(iso: str) -> str:
     """Trim an ISO-8601 UTC timestamp to ``YYYY-MM-DD HH:MM`` + a literal ``Z``.
 

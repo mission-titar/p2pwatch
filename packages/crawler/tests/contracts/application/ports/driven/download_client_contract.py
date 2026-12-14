@@ -29,8 +29,8 @@ class DownloadClientContract(ABC):
     @pytest.fixture
     @abstractmethod
     def download_client(self) -> DownloadClient:
-        """A client that queues every file requested, and knows two downloads: ``RUNNING``'s,
-        running, and ``COMPLETED``'s, completed."""
+        """A client that queues every file requested, cancels every download it runs, and knows
+        two downloads: ``RUNNING``'s, running, and ``COMPLETED``'s, completed."""
 
     @pytest.fixture
     @abstractmethod
@@ -40,7 +40,8 @@ class DownloadClientContract(ABC):
     @pytest.fixture
     @abstractmethod
     def refusing_download_client(self) -> DownloadClient:
-        """A client that refuses every file requested and every read of its downloads."""
+        """A client that refuses every file requested, every read of its downloads and the
+        cancel of ``RUNNING``'s."""
 
     @abstractmethod
     def queued(self) -> list[FileKey]:
@@ -84,3 +85,32 @@ class DownloadClientContract(ABC):
     ) -> None:
         with pytest.raises(ReadRejectedError):
             await refusing_download_client.downloads()
+
+    async def test_a_download_cancelled_is_listed_no_more(
+        self, download_client: DownloadClient
+    ) -> None:
+        await download_client.cancel(RUNNING)
+
+        assert [status.file for status in await download_client.downloads()] == [COMPLETED]
+
+    async def test_a_cancel_of_a_file_the_client_does_not_know_changes_nothing(
+        self, download_client: DownloadClient
+    ) -> None:
+        await download_client.cancel(_REQUESTED.file)
+
+        assert {status.file for status in await download_client.downloads()} == {
+            RUNNING,
+            COMPLETED,
+        }
+
+    async def test_a_cancel_on_a_client_that_does_not_answer_raises_client_unreachable(
+        self, unreachable_download_client: DownloadClient
+    ) -> None:
+        with pytest.raises(ClientUnreachableError):
+            await unreachable_download_client.cancel(RUNNING)
+
+    async def test_a_cancel_its_client_refuses_raises_download_rejected(
+        self, refusing_download_client: DownloadClient
+    ) -> None:
+        with pytest.raises(DownloadRejectedError):
+            await refusing_download_client.cancel(RUNNING)

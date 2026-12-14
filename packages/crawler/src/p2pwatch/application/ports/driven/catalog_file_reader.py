@@ -1,11 +1,12 @@
 """``CatalogFileReader``: reads the catalog's files."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 from p2pwatch.domain.catalog_entry import CatalogEntry, CatalogEntrySort, SortDirection
 from p2pwatch.domain.file_history import FileHistory
+from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.identifiers import FileId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.identifiers import TargetId
@@ -53,3 +54,8 @@ class CatalogFileReader(ABC):
     ) -> FileHistory | None:
         """The file's history, its observations from ``since`` included to ``until`` excluded;
         ``None`` for a file the catalog does not hold or never observed."""
+
+    @abstractmethod
+    def read_file_sizes(self, files: Iterable[FileKey]) -> Mapping[FileKey, int]:
+        """The size of each of ``files`` the catalog holds, as first recorded, such as a tracked
+        download's; a file the catalog does not hold is absent."""

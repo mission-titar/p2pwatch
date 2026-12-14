@@ -4,18 +4,25 @@ import pytest
 
 from p2pwatch.adapters.driven.asyncio_download_action_store import AsyncioDownloadActionStore
 from p2pwatch.application.steps.download_action_applier import DownloadActionApplier
+from p2pwatch.domain.client_errors import ClientUnreachableError, DownloadRejectedError
 from p2pwatch.domain.download.action import DownloadAction, DownloadActionKind
 from p2pwatch.domain.download.states import DownloadState, FailureReason
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.store_error import StoreError
+from tests.fakes.adapters.driven.fake_download_client import FakeDownloadClient
 from tests.fakes.adapters.driven.fake_logger import FakeLogger, LoggedLine
 from tests.fakes.adapters.driven.fake_tracked_download_store import FakeTrackedDownloadStore
-from tests.support.application.steps.download_cycle import HASH_A, HASH_B, key
+from tests.support.application.steps.download_cycle import HASH_A, HASH_B, HASH_C, key, status
 
 _QUEUED_AT = datetime(2026, 12, 14, tzinfo=UTC)
 
 
 def _retry(hash_hex: str) -> DownloadAction:
     return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.RETRY)
+
+
+def _abandon(hash_hex: str) -> DownloadAction:
+    return DownloadAction(file_id=key(hash_hex).file_id, kind=DownloadActionKind.ABANDON)
 
 
 def _track(
@@ -32,7 +39,7 @@ def _track(
     match state:
         case DownloadState.COMPLETED:
             tracked_download_store.set_completed(key(hash_hex), completed_at=_QUEUED_AT)
-        case DownloadState.DOWNLOADING | DownloadState.FAILED:
+        case DownloadState.DOWNLOADING | DownloadState.FAILED | DownloadState.ABANDONED:
             tracked_download_store.set_state(
                 key(hash_hex), state=state, failure_reason=failure_reason
             )
@@ -45,28 +52,33 @@ def _applier(
     download_action_store: AsyncioDownloadActionStore,
     tracked_download_store: FakeTrackedDownloadStore,
     logger: FakeLogger,
+    download_client: FakeDownloadClient | None = None,
 ) -> DownloadActionApplier:
     return DownloadActionApplier(
         download_action_reader=download_action_store,
         download_action_writer=download_action_store,
         tracked_download_reader=tracked_download_store,
         tracked_download_writer=tracked_download_store,
+        download_client=download_client or FakeDownloadClient(),
         logger=logger,
     )
 
 
-@pytest.mark.parametrize("failure_reason", [FailureReason.REJECTED, FailureReason.LOST], ids=str)
-def test_a_retry_of_a_download_failed_as_rejected_or_lost_untracks_it_and_is_taken(
-    failure_reason: FailureReason,
+@pytest.mark.parametrize(
+    ("state", "failure_reason", "described"),
+    [
+        (DownloadState.FAILED, FailureReason.REJECTED, "failed as rejected"),
+        (DownloadState.FAILED, FailureReason.LOST, "failed as lost"),
+        (DownloadState.ABANDONED, None, "abandoned"),
+    ],
+    ids=["failed-as-rejected", "failed-as-lost", "abandoned"],
+)
+def test_a_retry_of_a_download_abandoned_or_failed_as_rejected_or_lost_untracks_it(
+    *, state: DownloadState, failure_reason: FailureReason | None, described: str
 ) -> None:
     download_action_store, logger = AsyncioDownloadActionStore(), FakeLogger()
     tracked_download_store = FakeTrackedDownloadStore()
-    _track(
-        tracked_download_store,
-        hash_hex=HASH_A,
-        state=DownloadState.FAILED,
-        failure_reason=failure_reason,
-    )
+    _track(tracked_download_store, hash_hex=HASH_A, state=state, failure_reason=failure_reason)
     _track(tracked_download_store, hash_hex=HASH_B, state=DownloadState.DOWNLOADING)
     download_action_store.record_action(_retry(HASH_A))
     applier = _applier(
@@ -82,8 +94,8 @@ def test_a_retry_of_a_download_failed_as_rejected_or_lost_untracks_it_and_is_tak
     assert logger.lines == [
         LoggedLine(
             level="info",
-            message=f"retry of file={HASH_A}: its download failed as {failure_reason} is no"
-            " longer tracked, the file is decided again",
+            message=f"retry of file={HASH_A}: its download {described} is no longer tracked,"
+            " the file is decided again",
         )
     ]
 
@@ -174,3 +186,150 @@ def test_a_store_failure_leaves_its_retry_pending_the_others_applied() -> None:
         message=f"retry of file id {key(HASH_A).file_id.hex()}: store failure"
         f" (set_untracked({HASH_A}) failed), left pending for the next round",
     )
+
+
+@pytest.mark.parametrize("state", [DownloadState.QUEUED, DownloadState.DOWNLOADING], ids=str)
+def test_an_abandon_of_a_download_queued_or_downloading_marks_it_abandoned_and_is_taken(
+    state: DownloadState,
+) -> None:
+    download_action_store, logger = AsyncioDownloadActionStore(), FakeLogger()
+    tracked_download_store = FakeTrackedDownloadStore()
+    _track(tracked_download_store, hash_hex=HASH_A, state=state)
+    _track(tracked_download_store, hash_hex=HASH_B, state=DownloadState.DOWNLOADING)
+    download_action_store.record_action(_abandon(HASH_A))
+    applier = _applier(
+        download_action_store=download_action_store,
+        tracked_download_store=tracked_download_store,
+        logger=logger,
+    )
+
+    taken = applier.apply_pending_actions()
+
+    assert (taken, download_action_store.read_pending_actions()) == (True, ())
+    assert tracked_download_store.read_tracked_states() == {
+        key(HASH_A): DownloadState.ABANDONED,
+        key(HASH_B): DownloadState.DOWNLOADING,
+    }
+    assert logger.lines == [
+        LoggedLine(
+            level="info",
+            message=f"abandon of file={HASH_A}: its download {state} is abandoned, the client"
+            " cancels it",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("state", "failure_reason", "described"),
+    [
+        (DownloadState.FAILED, FailureReason.REJECTED, "failed as rejected"),
+        (DownloadState.COMPLETED, None, "completed"),
+        (DownloadState.ABANDONED, None, "abandoned"),
+    ],
+    ids=["failed-as-rejected", "completed", "abandoned"],
+)
+def test_an_abandon_of_a_download_the_rule_refuses_changes_nothing_and_is_taken(
+    *, state: DownloadState, failure_reason: FailureReason | None, described: str
+) -> None:
+    download_action_store, logger = AsyncioDownloadActionStore(), FakeLogger()
+    tracked_download_store = FakeTrackedDownloadStore()
+    _track(tracked_download_store, hash_hex=HASH_A, state=state, failure_reason=failure_reason)
+    download_action_store.record_action(_abandon(HASH_A))
+    before = tracked_download_store.read_tracked_download(key(HASH_A).file_id)
+    applier = _applier(
+        download_action_store=download_action_store,
+        tracked_download_store=tracked_download_store,
+        logger=logger,
+    )
+
+    taken = applier.apply_pending_actions()
+
+    assert (taken, download_action_store.read_pending_actions()) == (True, ())
+    assert tracked_download_store.read_tracked_download(key(HASH_A).file_id) == before
+    assert logger.lines == [
+        LoggedLine(
+            level="warning",
+            message=f"abandon of file={HASH_A} not applied: its download is {described}",
+        )
+    ]
+
+
+def _with_abandoned_a_downloading_b() -> FakeTrackedDownloadStore:
+    """A store tracking ``HASH_A``'s and ``HASH_C``'s downloads abandoned, ``HASH_B``'s
+    downloading."""
+    tracked_download_store = FakeTrackedDownloadStore()
+    for hash_hex, state in [
+        (HASH_A, DownloadState.ABANDONED),
+        (HASH_B, DownloadState.DOWNLOADING),
+        (HASH_C, DownloadState.ABANDONED),
+    ]:
+        _track(tracked_download_store, hash_hex=hash_hex, state=state)
+    return tracked_download_store
+
+
+@pytest.mark.asyncio
+async def test_each_abandoned_file_the_client_lists_is_cancelled_the_others_left() -> None:
+    download_client, logger = FakeDownloadClient(), FakeLogger()
+    applier = _applier(
+        download_action_store=AsyncioDownloadActionStore(),
+        tracked_download_store=_with_abandoned_a_downloading_b(),
+        logger=logger,
+        download_client=download_client,
+    )
+
+    # HASH_C abandoned and listed completed: on disk, it completes rather than be deleted.
+    await applier.cancel_abandoned((status(HASH_A), status(HASH_B), status(HASH_C, completed=True)))
+
+    assert download_client.cancelled == [key(HASH_A)]
+    assert logger.lines == [
+        LoggedLine(level="info", message=f"file={HASH_A} abandoned: cancelled in the client")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_the_client_refuses_is_logged_the_others_cancelled() -> None:
+    download_client = FakeDownloadClient(cancel_failures=[DownloadRejectedError("hashing")])
+    logger = FakeLogger()
+    applier = _applier(
+        download_action_store=AsyncioDownloadActionStore(),
+        tracked_download_store=_with_abandoned_a_downloading_b(),
+        logger=logger,
+        download_client=download_client,
+    )
+
+    await applier.cancel_abandoned((status(HASH_A), status(HASH_C)))
+
+    assert download_client.cancelled == [key(HASH_C)]
+    assert logger.lines[0] == LoggedLine(
+        level="warning",
+        message=f"cancel of abandoned file={HASH_A} refused by the client (hashing): tried again"
+        " at the next round",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_on_a_client_that_does_not_answer_raises_client_unreachable() -> None:
+    applier = _applier(
+        download_action_store=AsyncioDownloadActionStore(),
+        tracked_download_store=_with_abandoned_a_downloading_b(),
+        logger=FakeLogger(),
+        download_client=FakeDownloadClient(cancel_failures=[ClientUnreachableError("down")]),
+    )
+
+    with pytest.raises(ClientUnreachableError):
+        await applier.cancel_abandoned((status(HASH_A),))
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_whose_downloads_cannot_be_read_raises_store_error() -> None:
+    download_client = FakeDownloadClient()
+    applier = _applier(
+        download_action_store=AsyncioDownloadActionStore(),
+        tracked_download_store=FakeTrackedDownloadStore(fail_tracked_states=True),
+        logger=FakeLogger(),
+        download_client=download_client,
+    )
+
+    with pytest.raises(StoreError):
+        await applier.cancel_abandoned((status(HASH_A),))
+    assert download_client.cancelled == []
