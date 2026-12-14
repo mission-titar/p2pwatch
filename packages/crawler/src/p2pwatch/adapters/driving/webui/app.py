@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlencode
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
@@ -733,9 +734,13 @@ async def _read_console_form(request: Request) -> tuple[str, str]:
 
     Parsed with stdlib ``parse_qs`` on purpose: Starlette's ``request.form()`` would pull in
     ``python-multipart``, an extra dependency the read-only console does not need (the form is a
-    plain ``application/x-www-form-urlencoded`` submit, no file uploads)."""
+    plain ``application/x-www-form-urlencoded`` submit, no file uploads). A form not in UTF-8,
+    in its bytes or in its ``%`` escapes, answers 400."""
     raw = await request.body()
-    parsed = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+    try:
+        parsed = parse_qs(raw.decode("utf-8"), keep_blank_values=True, errors="strict")
+    except UnicodeDecodeError as error:
+        raise HTTPException(400, "The form must be encoded in UTF-8.") from error
     return parsed.get("sql", [""])[0], parsed.get("db", [""])[0]
 
 
