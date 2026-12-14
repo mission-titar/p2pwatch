@@ -16,6 +16,7 @@ from starlette.applications import Starlette
 
 import p2pwatch.adapters.driving.webui
 from p2pwatch.adapters.driven.amule_api.amule_api_client import AmuleApiClient
+from p2pwatch.adapters.driven.asyncio_download_action_store import AsyncioDownloadActionStore
 from p2pwatch.adapters.driven.asyncio_monotonic_clock import AsyncioMonotonicClock
 from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutdownRequestStore
 from p2pwatch.adapters.driven.asyncio_waker import AsyncioWaker
@@ -58,6 +59,7 @@ from p2pwatch.application.ports.driven.webui_thread import WebuiThread
 from p2pwatch.application.services.describe_health_service import DescribeHealthService
 from p2pwatch.application.services.list_node_metrics_service import ListNodeMetricsService
 from p2pwatch.application.services.request_shutdown_service import RequestShutdownService
+from p2pwatch.application.services.retry_download_service import RetryDownloadService
 from p2pwatch.application.services.run_console_query_service import RunConsoleQueryService
 from p2pwatch.application.steps.node_id_resolver import NodeIdResolver
 from p2pwatch.composition.crawl_composer import (
@@ -156,6 +158,11 @@ class ProcessComposer(AppScope, WebuiReadsScope):
             last_resort_exit=self.exit_timer,
             last_resort_delay=self.last_resort_delay,
         )
+
+    @LockedCachedProperty
+    def download_action_store(self) -> AsyncioDownloadActionStore:
+        """The operator's actions on a download, which the webui records and the crawl takes."""
+        return AsyncioDownloadActionStore()
 
     @LockedCachedProperty
     def posix_process(self) -> PosixProcess:
@@ -274,6 +281,7 @@ class ProcessComposer(AppScope, WebuiReadsScope):
             templates_directory=webui_package_directory / "templates",
             static_directory=webui_package_directory / "static",
             request_shutdown_use_case=self.request_shutdown_service,
+            retry_download_use_case=RetryDownloadService(self.download_action_store),
             reads_scope=self,
             run_console_query_use_case=self.run_console_query_service,
             list_node_metrics_use_case=ListNodeMetricsService(self.node_metric_store),
@@ -337,6 +345,8 @@ class ProcessComposer(AppScope, WebuiReadsScope):
             status_reading_writer=self.status_reading_store,
             node_metric_writer=self.node_metric_store,
             open_alert_writer=self.open_alert_store,
+            download_action_reader=self.download_action_store,
+            download_action_writer=self.download_action_store,
             shutdown_request_reader=self.shutdown_request_store,
             loop_watchdog=self.exit_timer,
             notifier=self.notifier(),

@@ -33,6 +33,11 @@ class TrackedDownloadWriter(ABC):
         """Moves ``file`` to ``state``, with its failure reason."""
 
     @abstractmethod
+    def set_untracked(self, file: FileKey) -> None:
+        """Removes ``file``'s row, such as a retry does, so that its download decision queues it
+        again; a file not tracked stays so."""
+
+    @abstractmethod
     def set_seen(self, statuses: Iterable[DownloadStatus], *, seen_at: datetime) -> None:
         """Stamps each listed download ``seen_at``, with its waiting reason; a file listed but not
         tracked stays untracked, without error."""

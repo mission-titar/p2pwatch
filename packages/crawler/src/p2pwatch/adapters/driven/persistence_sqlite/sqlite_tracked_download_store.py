@@ -1,17 +1,17 @@
 """``SqliteTrackedDownloadStore``: the state of downloads (local.db, download spec §7).
 
 Implements persistence of the downloads managed by the crawler. ``downloads`` is NOT
-append-only (mutable state, not the catalog) → UPSERT/UPDATE allowed, no triggers. Same
+append-only (mutable state, not the catalog) → UPSERT/UPDATE/DELETE allowed, no triggers. Same
 disciplines as the other stores (data-model spec §7): the given instant converted BEFORE ``BEGIN``,
 ``immediate_transaction``, ``wrap_sqlite_errors``.
 
-Methods take a ``FileKey``; rows are keyed by its ``file_id`` (stage 2 spec D19). Each write
-stores the instant its caller gives it. ``record_queued`` is dedup-safe (PK = ``file_id``,
-``ON CONFLICT DO NOTHING``); ``set_completed`` stamps ``completed_at_micros``; ``set_seen`` stamps
-``latest_seen_at_micros`` and the lifecycle columns (stage 2 spec D12), which
-``read_latest_seen_at_by_file`` reads back for the lost-download detection;
-``read_tracked_states`` returns the file→state map (the download job reconciles the client's list
-with it).
+Methods take a ``FileKey``, ``read_tracked_download`` its ``file_id`` alone; rows are keyed by
+it (stage 2 spec D19). Each write stores the instant its caller gives it. ``record_queued`` is
+dedup-safe (PK = ``file_id``, ``ON CONFLICT DO NOTHING``); ``set_completed`` stamps
+``completed_at_micros``; ``set_seen`` stamps ``latest_seen_at_micros`` and the lifecycle columns
+(stage 2 spec D12), which ``read_latest_seen_at_by_file`` reads back for the lost-download
+detection; ``read_tracked_states`` returns the file→state map (the download job reconciles the
+client's list with it); ``set_untracked`` deletes a row, which a retry queues anew.
 """
 
 import sqlite3
@@ -26,12 +26,17 @@ from p2pwatch.adapters.driven.persistence_sqlite.errors import (
 )
 from p2pwatch.adapters.driven.persistence_sqlite.immediate_transaction import immediate_transaction
 from p2pwatch.adapters.driven.persistence_sqlite.micros import instant_to_micros, micros_to_instant
+from p2pwatch.adapters.driven.persistence_sqlite.tracked_download_read import (
+    tracked_download_from_row,
+)
 from p2pwatch.application.ports.driven.tracked_download_reader import TrackedDownloadReader
 from p2pwatch.application.ports.driven.tracked_download_writer import TrackedDownloadWriter
 from p2pwatch.domain.download.states import DownloadState, FailureReason
 from p2pwatch.domain.download.status import DownloadStatus
 from p2pwatch.domain.file_key import FileKey, Network
+from p2pwatch.domain.identifiers import FileId
 from p2pwatch.domain.matching.identifiers import TargetId
+from p2pwatch.domain.node_state import TrackedDownload
 
 _INSERT_QUEUED = """
 INSERT INTO downloads
@@ -47,7 +52,24 @@ _SET_STATE_COMPLETED = """
 UPDATE downloads SET state = ?, failure_reason = NULL, completed_at_micros = ? WHERE file_id = ?
 """
 
+_SET_UNTRACKED = "DELETE FROM downloads WHERE file_id = ?"
+
 _IS_TRACKED = "SELECT 1 FROM downloads WHERE file_id = ?"
+
+_TRACKED_DOWNLOAD = """
+SELECT
+    network,
+    native_id,
+    target_id,
+    state,
+    queued_at_micros,
+    completed_at_micros,
+    latest_progress_at_micros,
+    waiting_reason,
+    failure_reason
+FROM downloads
+WHERE file_id = ?
+"""
 
 _TRACKED_STATES = "SELECT network, native_id, state FROM downloads"
 
@@ -128,6 +150,15 @@ class SqliteTrackedDownloadStore(TrackedDownloadWriter, TrackedDownloadReader):
         with wrap_sqlite_errors():
             row = self._connection.execute(_IS_TRACKED, (file.file_id,)).fetchone()
         return row is not None
+
+    def set_untracked(self, file: FileKey) -> None:
+        with wrap_sqlite_errors():
+            self._connection.execute(_SET_UNTRACKED, (file.file_id,))
+
+    def read_tracked_download(self, file_id: FileId) -> TrackedDownload | None:
+        with wrap_sqlite_errors():
+            row = self._connection.execute(_TRACKED_DOWNLOAD, (file_id,)).fetchone()
+        return None if row is None else tracked_download_from_row(row)
 
     def set_seen(self, statuses: Iterable[DownloadStatus], *, seen_at: datetime) -> None:
         """Stamps ``latest_seen_at_micros`` and the progress of each download the client lists.
