@@ -120,6 +120,10 @@ Tier Direct is not drawn: it skips Discuss, Spec and both reviews.
 - **The teammate speaks only when it stops**: a question on an adjacent defect, a blocker (a denied permission
   included), or continuous integration has started. The lead forwards the operator's answers verbatim and never answers
   such a question itself.
+- **A teammate waits in the foreground**: nothing wakes an idle teammate when its background task ends (Claude Code
+  2.1.346), so `.claude/settings.json` refuses a teammate a background command or a Monitor, and lets a foreground
+  command run 30 min before Claude Code moves it to the background. Accepted limit: a teammate's command past 30 min
+  still moves there.
 
 ### 4. Verify
 
