@@ -97,6 +97,7 @@ def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
                 list_files_use_case=FakeListFilesUseCase(
                     FileListing(
                         catalog_entries=(),
+                        page=1,
                         has_next_page=False,
                         matched_file_count=0,
                         total_file_count=0,
@@ -105,7 +106,7 @@ def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
                 ),
                 describe_file_use_case=FakeDescribeFileUseCase(None),
                 list_sources_use_case=FakeListSourcesUseCase(
-                    SourceListing(known_sources=(), has_next_page=False, source_count=0)
+                    SourceListing(known_sources=(), page=1, has_next_page=False, source_count=0)
                 ),
                 describe_source_use_case=FakeDescribeSourceUseCase(None),
                 describe_source_name_use_case=FakeDescribeSourceNameUseCase(None),

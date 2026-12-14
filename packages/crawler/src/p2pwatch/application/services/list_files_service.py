@@ -2,7 +2,7 @@
 
 from p2pwatch.application.ports.driven.catalog_file_reader import CatalogFileReader
 from p2pwatch.application.ports.driving.list_files_use_case import FileListing, ListFilesUseCase
-from p2pwatch.application.services.paging import PAGE_SIZE
+from p2pwatch.application.services.paging import PAGE_SIZE, page_to_read
 from p2pwatch.domain.catalog_entry import CatalogEntrySort, SortDirection
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.identifiers import TargetId
@@ -24,6 +24,7 @@ class ListFilesService(ListFilesUseCase):
         page: int,
     ) -> FileListing:
         reader = self._catalog_file_reader
+        page_read = page_to_read(page)
         catalog_entries = reader.read_catalog_entries(
             target_id=target_id,
             tier=tier,
@@ -32,13 +33,14 @@ class ListFilesService(ListFilesUseCase):
             sort=sort,
             direction=direction,
             limit=PAGE_SIZE,
-            offset=(page - 1) * PAGE_SIZE,
+            offset=(page_read - 1) * PAGE_SIZE,
         )
         matched_file_count, total_file_count = reader.read_matched_and_total_file_counts(
             target_id=target_id, tier=tier, search_text=search_text
         )
         return FileListing(
             catalog_entries=catalog_entries,
+            page=page_read,
             # A full page offers the next one, even when it turns out empty.
             has_next_page=len(catalog_entries) >= PAGE_SIZE,
             matched_file_count=matched_file_count,

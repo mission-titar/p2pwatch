@@ -63,7 +63,7 @@ def test_the_history_is_read_over_the_last_7_days_ending_now_to_the_second() -> 
 
     week = Interval(since=_SECOND_NOW - timedelta(days=7), until=_SECOND_NOW)
     assert description == SourceDescription(
-        source_history=_history(), has_next_page=False, interval=week, now=_SECOND_NOW
+        source_history=_history(), page=1, has_next_page=False, interval=week, now=_SECOND_NOW
     )
     window = PeriodWindow(since=week.since, until=week.until, gap=_GAP)
     assert reader.calls == [
@@ -110,9 +110,19 @@ def test_an_inverted_request_reads_the_7_days_ending_at_its_until() -> None:
 def test_a_page_starts_after_the_names_of_the_pages_before_it() -> None:
     reader = FakeSourceReader(source_history=_history())
 
-    _describe(reader, page=3)
+    description = _describe(reader, page=3)
 
     assert reader.calls[0][1]["offset"] == 2 * PAGE_SIZE == 100
+    assert description is not None and description.page == 3
+
+
+def test_a_page_past_the_largest_offset_reads_the_first() -> None:
+    reader = FakeSourceReader(source_history=_history())
+
+    description = _describe(reader, page=10**20)
+
+    assert description is not None
+    assert (reader.calls[0][1]["offset"], description.page) == (0, 1)
 
 
 def test_only_a_full_page_of_names_offers_a_next_one() -> None:

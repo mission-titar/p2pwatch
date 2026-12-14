@@ -11,7 +11,8 @@ from p2pwatch.domain.matching.identifiers import TargetId
 
 @dataclass(kw_only=True, frozen=True)
 class FileListing:
-    catalog_entries: tuple[CatalogEntry, ...]  # the page asked for
+    catalog_entries: tuple[CatalogEntry, ...]  # those of ``page``
+    page: int  # the one read, the first for a page asked past the largest offset
     has_next_page: bool  # the page is full, so the next one may hold more
     matched_file_count: int  # without ``matched_only``, as the two counts below
     total_file_count: int
