@@ -4,6 +4,7 @@ the database or the process's store the crawl writes it in."""
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from p2pwatch.adapters.driven.persistence_sqlite.sqlite_node_id_store import Sql
 from p2pwatch.adapters.driving.webui.webui_reads import WebuiReads
 from p2pwatch.composition.reading_composer import ReadingComposer
 from p2pwatch.domain.catalog_entry import CatalogEntrySort, SortDirection
-from p2pwatch.domain.crawler_config import LoadedConfig
+from p2pwatch.domain.crawler_config import DownloadConfig, LoadedConfig
 from p2pwatch.domain.identifiers import ClientName, NodeId
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.engine import MatchingEngine
@@ -45,9 +46,10 @@ _FILENAME = "Keroro N°062A Les demoiselles cambrioleuses.avi"
 _TIME = FakeTime()
 
 
-def _config(tmp_path: Path) -> LoadedConfig:
-    """The node's config files, its databases in ``tmp_path``."""
-    loaded = loaded_config()
+def _config(tmp_path: Path, *, download: DownloadConfig | None) -> LoadedConfig:
+    """The node's config files, its databases in ``tmp_path``, downloading where ``download`` is
+    given."""
+    loaded = loaded_config(download=download)
     return replace(
         loaded,
         crawler_config=replace(
@@ -83,6 +85,12 @@ def open_alert_store() -> InMemoryOpenAlertStore:
 
 
 @pytest.fixture
+def download() -> DownloadConfig | None:
+    """No download section: a test parametrizing ``download`` gives one."""
+    return None
+
+
+@pytest.fixture
 def reads(
     *,
     tmp_path: Path,
@@ -90,10 +98,11 @@ def reads(
     local: sqlite3.Connection,
     status_reading_store: InMemoryStatusReadingStore,
     open_alert_store: InMemoryOpenAlertStore,
+    download: DownloadConfig | None,
 ) -> Iterator[WebuiReads]:
     """The reads of a reading composer on this thread's read connections to the two databases
     ``catalog`` and ``local`` created."""
-    config = _config(tmp_path)
+    config = _config(tmp_path, download=download)
     with (
         reader_scope(tmp_path / "catalog.db") as catalog_reading,
         reader_scope(tmp_path / "local.db") as local_reading,
@@ -205,3 +214,26 @@ def test_the_node_s_description_reads_the_alerts_the_crawl_opens(
     node_description = reads.describe_node_use_case.describe_node()
 
     assert node_description.open_alerts == (UNREACHABLE,)
+
+
+_DOWNLOAD = DownloadConfig(
+    poll_interval_seconds=30.0,
+    min_free_bytes=1,
+    lost_after=timedelta(days=1),
+    output_directory="/data/downloads",
+    reappeared_after=timedelta(hours=12),
+    sources_interval=timedelta(minutes=5),
+)
+
+
+@pytest.mark.parametrize(
+    ("download", "download_enabled"),
+    [(_DOWNLOAD, True), (None, False)],
+    ids=["download-on", "download-off"],
+)
+def test_the_node_s_description_says_whether_the_config_turns_its_download_on(
+    *, reads: WebuiReads, download_enabled: bool
+) -> None:
+    node_description = reads.describe_node_use_case.describe_node()
+
+    assert node_description.download_enabled is download_enabled

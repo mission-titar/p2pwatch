@@ -84,7 +84,9 @@ class ReadingComposer:
                 status_interval=self._crawler_config.health.client_status_interval,
             ),
             describe_node_use_case=DescribeNodeService(
-                node_state_reader=self.node_state_reader, open_alert_reader=self._open_alert_reader
+                node_state_reader=self.node_state_reader,
+                open_alert_reader=self._open_alert_reader,
+                download_enabled=self._crawler_config.download is not None,
             ),
             list_files_use_case=ListFilesService(self.catalog_file_reader),
             describe_file_use_case=DescribeFileService(

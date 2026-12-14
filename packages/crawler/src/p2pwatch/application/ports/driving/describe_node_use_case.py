@@ -11,6 +11,7 @@ from p2pwatch.domain.node_state import NodeState
 class NodeDescription:
     node_state: NodeState
     open_alerts: tuple[OpenAlert, ...]
+    download_enabled: bool  # off, no download round applies an action on a download
 
 
 class DescribeNodeUseCase(ABC):
