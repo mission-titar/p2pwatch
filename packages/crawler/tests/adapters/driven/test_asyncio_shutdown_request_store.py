@@ -14,6 +14,7 @@ from p2pwatch.adapters.driven.asyncio_shutdown_request_store import AsyncioShutd
 from tests.contracts.application.ports.driven.shutdown_request_store_contract import (
     ShutdownRequestStoreContract,
 )
+from tests.support.wait_on_another_thread import suspended_on_another_thread
 
 
 class TestAsyncioShutdownRequestStore(ShutdownRequestStoreContract):
@@ -34,15 +35,14 @@ class TestAsyncioShutdownRequestStore(ShutdownRequestStoreContract):
         return shutdown_request_store
 
 
-@pytest.mark.asyncio
-async def test_a_request_from_another_thread_wakes_the_wait() -> None:
+def test_a_request_from_another_thread_wakes_the_wait() -> None:
     shutdown_request = AsyncioShutdownRequestStore()
-    waiting = asyncio.create_task(shutdown_request.wait_until_shutdown_requested())
-    await asyncio.sleep(0)  # noqa: TID251
+    waiting = suspended_on_another_thread(shutdown_request.wait_until_shutdown_requested())
 
-    await asyncio.to_thread(shutdown_request.set_shutdown_requested)
+    shutdown_request.set_shutdown_requested()
 
-    await asyncio.wait_for(waiting, 1.0)
+    waiting.join(1.0)
+    assert not waiting.is_alive()
 
 
 @dataclass(kw_only=True)
