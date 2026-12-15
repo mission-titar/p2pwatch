@@ -113,8 +113,7 @@ class DownloadCycle(Job):
           failure in one step must NOT starve the others. Each step that can raise
           ``StoreError`` is wrapped separately (log + ``continue`` to the next step).
           ``start_unlisted`` re-reads ``read_tracked_states`` FRESHLY, so it runs even if an
-          upstream step partially failed. "NEVER abandon a download making no progress": the
-          1→2→3→4 order is preserved, each step is best-effort.
+          upstream step partially failed: each step, 3b and 3c included, is best-effort.
 
         The stores are sync → a cancellation (the shutdown, the time limit) lands at the network
         ``await``, never mid-write.
