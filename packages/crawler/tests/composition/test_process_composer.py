@@ -2,6 +2,7 @@
 whichever thread reads it first, and the crawl's composer it builds on the run's resources."""
 
 import asyncio
+import faulthandler
 import os
 import signal
 import socket
@@ -15,6 +16,7 @@ import httpx
 import pytest
 from starlette.applications import Starlette
 
+from p2pwatch.adapters.driven.faulthandler_exit_timer import FaulthandlerExitTimer
 from p2pwatch.adapters.driven.persistence_sqlite.errors import OpeningInterruptedError
 from p2pwatch.adapters.driven.persistence_sqlite.migration_scripts import Migration
 from p2pwatch.adapters.driven.persistence_sqlite.sqlite_database_connector import (
@@ -111,6 +113,41 @@ class _ReadingOnlyProcessComposer(ProcessComposer):
             free_space_meter=free_space_meter,
             memory_releaser=FakeMemoryReleaser(),
             shutdown_request_reader=self.shutdown_request_store,
+        )
+
+
+class _RecordingDumpTracebackLater:
+    """``faulthandler.dump_traceback_later`` in name: each timer it is asked for, kept."""
+
+    def __init__(self) -> None:
+        self.timers: list[tuple[float, bool]] = []
+
+    def __call__(self, timeout: float, *, exit: bool, file: int) -> None:
+        self.timers.append((timeout, exit))
+
+
+class _RecordedExitProcessComposer(ProcessComposer):
+    """The process's composer, its exit timer set on ``dump_traceback_later``."""
+
+    def __init__(
+        self, config: LoadedConfig, *, dump_traceback_later: _RecordingDumpTracebackLater
+    ) -> None:
+        super().__init__(
+            config,
+            webui_address=("127.0.0.1", 0),
+            amule_api_address=("127.0.0.1", 9),
+            amule_api_timeout_seconds=_WAIT_SECONDS,
+        )
+        self._dump_traceback_later = dump_traceback_later
+
+    @LockedCachedProperty
+    def exit_timer(self) -> FaulthandlerExitTimer:
+        return FaulthandlerExitTimer(
+            dump_traceback_later=self._dump_traceback_later,
+            cancel_dump_traceback_later=faulthandler.cancel_dump_traceback_later,
+            monotonic_clock=self.monotonic_clock,
+            timeout=timedelta(minutes=5),
+            beat=timedelta(seconds=10),
         )
 
 
@@ -366,8 +403,11 @@ async def test_the_console_reads_each_database_the_config_names(
 
 
 @pytest.mark.asyncio
-async def test_a_restart_requests_the_node_s_shutdown(tmp_path: Path) -> None:
-    composer = _composer(tmp_path)
+async def test_a_restart_requests_the_node_s_shutdown_its_last_resort_set(tmp_path: Path) -> None:
+    dump_traceback_later = _RecordingDumpTracebackLater()
+    composer = _RecordedExitProcessComposer(
+        _config(tmp_path), dump_traceback_later=dump_traceback_later
+    )
 
     with composer.open_app() as app:
         restart = await _post(app, path="/controls/restart")
@@ -376,6 +416,7 @@ async def test_a_restart_requests_the_node_s_shutdown(tmp_path: Path) -> None:
         303,
         True,
     )
+    assert dump_traceback_later.timers == [(15.0, True)]
 
 
 @pytest.mark.asyncio
