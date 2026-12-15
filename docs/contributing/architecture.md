@@ -431,8 +431,12 @@ flowchart LR
 
 ## 7. Du téléchargement à la complétion
 
-Actif en mode téléchargement seulement. Une itération de `DownloadCycle`, un job, enchaîne trois
-étapes sur une seule session amuleapi ; `SourceWatcher`, un autre job sur la même session, relève
+Actif en mode téléchargement seulement. Une itération de `DownloadCycle`, un job, est un cycle sur
+une seule session amuleapi, dans cet ordre : appliquer les actions de l'opérateur aux lignes de
+`downloads`, lister les téléchargements du client, suivre leurs états et leurs complétions, mettre
+en file les nouveaux candidats, annuler dans aMule ce que l'opérateur a abandonné, demander les
+reprises, puis démarrer ce que le client ne liste pas. Un client injoignable met fin au cycle ; un
+échec de base n'arrête que son étape. `SourceWatcher`, un autre job sur la même session, relève
 toutes les `download.sources_interval_seconds` les sources des téléchargements du crawler (§8.3).
 
 ```mermaid
@@ -449,6 +453,18 @@ flowchart TD
   add --> mon --> comp --> done
 ```
 
+**Les actions de l'opérateur** viennent de la page Node, sur un thread de la webui, qui n'écrit
+aucune base : un clic enregistre une `DownloadAction` dans `AsyncioDownloadActionStore`, en mémoire,
+qui réveille aussitôt le cycle sur la boucle du crawler, où `DownloadActionApplier` l'applique.
+
+- « Retry », sur une ligne `abandoned`, ou `failed` avec la raison `rejected` ou `lost`, supprime la
+  ligne : le même cycle décide de nouveau du fichier.
+- « Abandon », sur une ligne `queued` ou `downloading`, la passe à `abandoned`.
+- « Resume », sur une ligne `downloading` en attente `stopped` ou `paused`, n'écrit rien : la ligne
+  suit ce que le client liste ensuite.
+
+Une action que le cycle ne peut pas appliquer attend le suivant ; un arrêt entre-temps la perd.
+
 Invariants porteurs (à ne pas violer) :
 
 - **Le crawler PROD ne lit jamais les octets téléchargés, et ne touche jamais au répertoire de sortie
@@ -464,16 +480,19 @@ Invariants porteurs (à ne pas violer) :
   antivirus : depuis la réduction de périmètre du 2026-09-13, juger si un téléchargement terminé est
   réellement l'épisode est une étape manuelle effectuée par l'opérateur sur le répertoire de sortie.
 - La décision (`decide_download`) est conservatrice : on saute si `tier != download`, si la cible est
-  `complete`, si le hash a déjà été téléchargé (dédup), ou si admettre le fichier casserait le plancher
-  disque.
+  `complete`, si le hash a déjà été téléchargé (dédup), ou si admettre un fichier qu'amuled ne liste
+  pas encore casserait le plancher disque.
   Un épisode déjà `found` **est retéléchargé** quand un *nouveau* hash lui correspond (redondance
   d'archivage délibérée).
 - Le plancher disque (`download.min_free_bytes`) est **mesuré, pas comptabilisé** (2026-09-13) : un
   candidat n'est admis que quand `free - outstanding - size >= min_free`, où `free` est un seul appel
   `shutil.disk_usage` sur `download.output_dir` et `outstanding` ce qu'il reste à transférer à la
-  file d'amuled, pris dans l'instantané de file déjà présent dans le cycle. Le cœur monte le
-  répertoire de sortie **en lecture seule**, et n'y ouvre aucun fichier : `statvfs` lit des
-  métadonnées de système de fichiers, jamais des octets. Le `ed2k/downloads` de l'hôte est monté
+  file d'amuled, pris dans l'instantané de file déjà présent dans le cycle. Le plancher ne
+  s'applique pas à un candidat qu'amuled liste déjà, comme un téléchargement abandonné puis réessayé
+  avant son annulation : il est déjà parti, le refuser ne libérerait rien et perdrait son suivi ; ce
+  qu'il lui reste est déjà dans `outstanding`. Le cœur monte le répertoire de sortie **en lecture
+  seule**, et n'y ouvre aucun fichier : `statvfs` lit des métadonnées de système de fichiers, jamais
+  des octets. Le `ed2k/downloads` de l'hôte est monté
   **en entier**, pas comme ses deux sous-répertoires, précisément pour que ce `statvfs` mesure le
   système de fichiers qui se remplit plutôt que la couche inscriptible du conteneur. Le cœur ne
   mesure qu'un répertoire de sortie, celui d'aMule.
@@ -496,11 +515,13 @@ Invariants porteurs (à ne pas violer) :
   complète notifie, même `failed`.
 - Le plancher ne supprime jamais rien, et `is_tracked()` reste aveugle à l'état : une ligne
   `failed` continue de bloquer la remise en file automatique, donc les fichiers terminés
-  s'accumulent toujours sans borne et une nouvelle tentative manuelle passe par la suppression de la
+  s'accumulent toujours sans borne et une nouvelle tentative passe par « Retry », qui supprime la
   ligne.
 
-`DownloadState` est une enum fermée : `queued -> downloading -> completed`, ou `failed`. `completed`
-est terminal ; `failed` n'est terminal que jusqu'à ce qu'amuled en décide autrement.
+`DownloadState` est une enum fermée : `queued -> downloading -> completed`, ou `failed`, ou
+`abandoned`. `completed` est terminal ; `failed` n'est terminal que jusqu'à ce qu'amuled en décide
+autrement ; `abandoned` l'est jusqu'à « Retry » : seule une complétion l'en sort d'elle-même, et
+chaque cycle annule dans aMule le fichier abandonné qu'il liste encore.
 
 ## 8. Persistance : deux bases, deux rôles
 
@@ -1032,8 +1053,8 @@ du tiers du délai, si bien que des itérations saines n'alertent pas.
 | Câblage | `composition/main.py` (`main`, la sous-commande lue, ses seuls objets construits), `composition/crawler_composition.py` (`CrawlerComposition`), `composition/job_time_limits.py` (`AmuleJobTimeLimits`, la limite de temps de chaque job), `composition/process_composer.py` (`ProcessComposer`, ce qui vit autant que le processus), `composition/crawl_composer.py` (`CrawlComposer`, ce qui vit tant que les ressources du crawl sont ouvertes, chaque job du `Supervisor` compris), `composition/reading_composer.py` (`ReadingComposer`, ce qui vit autant que la requête d'une page de la webui, ses lectures sur ses deux connexions), `composition/locked_cached_property.py` (`LockedCachedProperty`, la propriété des composeurs, construite une fois même lue d'abord par deux threads) |
 | Démarrage et supervision | `application/crawler_lifecycle.py` (`CrawlerLifecycle`), `adapters/driven/faulthandler_exit_timer.py` (`FaulthandlerExitTimer`, le chien de garde de sa boucle et le dernier recours de l'arrêt), `application/steps/supervisor.py` (`Supervisor`), `application/steps/job.py` (`Job`, `SupervisedJob`) |
 | Ligne de commande | `__main__.py`, `adapters/driving/cli/` (`crawl`, `validate-config`, `merge`, `health` : chaque sous-commande lue, son issue en lignes et en code de sortie) |
-| Les jobs | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un job, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un job), `download_cycle.py` (`DownloadCycle`, un job, et ses étapes `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un job), `webui_thread_watch.py` (`WebuiThreadWatch`, un job), `stall_watch.py` (`StallWatch`, un job), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
-| Services | `application/services/` : les pages (`summarize_crawl_service.py`, `describe_*_service.py`, `list_*_service.py`, `run_console_query_service.py`), le contrôle de redémarrage (`request_shutdown_service.py`), le healthcheck (`check_health_service.py`), `validate_config_service.py`, `merge_catalogs_service.py` ; leurs cas d'usage sous `application/ports/driving/` |
+| Les jobs | `application/steps/` : `keyword_search.py` (`KeywordSearch`, un job, sur les `SearchWorker` de `search_worker.py`, leur `BackoffRegistry` de `backoff_registry.py` et leur `BackoffSaver` de `backoff_saver.py`), `status_watcher.py` (`StatusWatcher`, un job), `download_cycle.py` (`DownloadCycle`, un job, et ses étapes `download_action_applier.py`, `download_tracker.py`, `download_decider.py`, `download_starter.py`), `source_watcher.py` (`SourceWatcher`, un job), `webui_thread_watch.py` (`WebuiThreadWatch`, un job), `stall_watch.py` (`StallWatch`, un job), `download_labeler.py` (qui nomme un téléchargement dans les notifications des deux) |
+| Services | `application/services/` : les pages (`summarize_crawl_service.py`, `describe_*_service.py`, `list_*_service.py`, `run_console_query_service.py`), le contrôle de redémarrage (`request_shutdown_service.py`), ceux d'un téléchargement (`retry_download_service.py`, `abandon_download_service.py`, `resume_download_service.py`), le healthcheck (`check_health_service.py`), `validate_config_service.py`, `merge_catalogs_service.py` ; leurs cas d'usage sous `application/ports/driving/` |
 | Config | `adapters/driven/config/` (lit les trois fichiers, résout `${VAR}`, les contrôle par leurs schémas pydantic et construit les objets du domaine), `domain/crawler_config.py` (les objets de `crawler.yml` et ses règles entre valeurs) |
 | Recherche (pure) | `domain/search/` (`backoff`, `answer`, `latest_search_start`) |
 | Matching | `domain/matching/` (moteur + politique `deploy/matcher.yml`) |
