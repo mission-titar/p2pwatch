@@ -19,12 +19,10 @@ An agent adds an entry only after the operator has agreed to it.
 
 - **v5 release readiness**: the thematic lots below, merged in this order, then release candidates checked on the
   operator's node. Umbrella spec: `agents/specs/2026-11-04-v5-release-readiness.md`.
-  - **Lot 5, the webui**: database reads off the event loop, abandon and retry from the Node page, the heavy file page
-    out of v5. D14 to D16 of the umbrella spec.
   - **Lot 6, the release chain**: release candidates as GitHub prereleases with their own image tags, never `latest`.
     D17, D18 and D23 of the umbrella spec.
   - **Lot 7, the migration guide and the docs**: rewritten last, against the behaviour lots 1 to 6 and the two composition
-    lots leave, the last-resort exit and a webui serving nothing while a database is unreadable included. D19 and D20 of the umbrella spec.
+    lots leave, the last-resort exit included, the port 8080 warnings first: whoever reaches it can now delete a download. D19 and D20 of the umbrella spec, section 6 of `agents/specs/2026-12-14-v5-lot-5-webui.md`.
 
 - **The Grype scan back on p2pwatch right after the v5.0.0 tag**, once `latest` is published: one leg per image, `p2pwatch` and `p2pwatch-amule`, each with
   its versioned VEX and signed by `mission-titar/p2pwatch`, in place of v4's `mulewatch` leg. `.github/workflows/grype-scan.yml`, D21 of `agents/specs/2026-11-04-v5-release-readiness.md`.
@@ -42,6 +40,15 @@ An agent adds an entry only after the operator has agreed to it.
 - **The webui in the visitor's time zone**: UTC rendered, the browser converts each date with JavaScript; needs
   `.claude/CLAUDE.md`'s "Python only" amended and a JS test chain. Section 6's "Adjacent backlog items" of `agents/specs/2026-10-13-append-only-source-points.md`.
 
+- **The file page's history grouped**: consecutive identical readings in one row with their span and count, so that a
+  file followed for long stays light; its display to settle first. D7 of `agents/specs/2026-12-14-v5-lot-5-webui.md`.
+
+- **p2pwatch's downloads in a category of their own in each client**: a file the operator adds there by hand is then
+  never taken for p2pwatch's. Section 6 of `agents/specs/2026-12-14-v5-lot-5-webui.md`.
+
+- **The abandon confirmed in JavaScript** rather than in two clicks of plain HTML; needs `.claude/CLAUDE.md`'s "Python
+  only" amended and a JS test chain. Section 6 of `agents/specs/2026-12-14-v5-lot-5-webui.md`.
+
 ## Technical improvements
 
 - **`merge` refuses a source whose schema is not the node's**: a catalog at the current version whose declarations
@@ -55,6 +62,9 @@ An agent adds an entry only after the operator has agreed to it.
 
 - **A generic way to write the tests' stubs and spies**: one typed mechanism for all of them, where a call no stub
   expects fails the test, in place of a class per port and of the fakes' callback hooks, which keep their `Protocol` till then (D6 of `agents/specs/2026-12-11-callback-protocols.md`). Candidates measured in `agents/reference/2026-10-25-stub-and-spy-libraries.md`.
+
+- **The usual web protections, after the OWASP recommendations**: cross-site request forgery first, a page the operator
+  visits being able to send the webui a control. Section 6 of `agents/specs/2026-12-14-v5-lot-5-webui.md`.
 
 ## Postponed
 
