@@ -1,18 +1,18 @@
 # Handoff: v5 lot 5, the webui (tier Spec)
 
 Drafted in block 50 from the block reports (#967, #968, #970 to #973, the collapsed "Block report" of each pull request
-body), corrected in the closing block 60 with the holistic review's findings and their exits.
+body), corrected in the closing blocks 60 and 70 with the holistic review's findings and their exits.
 Spec: `agents/specs/2026-12-14-v5-lot-5-webui.md`, decisions D1 to D8, settled with the operator on 2026-12-14; it
 implements D14 to D16 of the umbrella `agents/specs/2026-11-04-v5-release-readiness.md` and replaces the decisions its
 section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` still is (2026-12-15).
 
 ## Current state
 
-- **The stack is open**, stack #969: #967 (10), #968 (20), #970 (25), #971 (30), #972 (40), #973 (50), then the closing
-  block 60. Runs (`gh run list --branch <head>`, 2026-12-15), each `success`: `49390635013` at
-  `5b644520`, `49392138852` at `0d7cee56`, `49394425862` at `827f0b89`, `49402431040` at `88cad653` (block 30's first
-  run, `49399867152` at `e39a20bd`, cancelled by the push of the change below), `49412242765` at `a252be53`,
-  `49522095606` at `80dcd749`.
+- **The stack is open**, stack #969: #967 (10), #968 (20), #970 (25), #971 (30), #972 (40), #973 (50), #974 (60), then
+  the closing block 70, which holds this handoff. Runs (`gh run list --branch <head>`, 2026-12-15), each `success`:
+  `49390635013` at `5b644520`, `49392138852` at `0d7cee56`, `49394425862` at `827f0b89`, `49402431040` at `88cad653`
+  (block 30's first run, `49399867152` at `e39a20bd`, cancelled by the push of the change below), `49412242765` at
+  `a252be53`, `49522095606` at `80dcd749`; #974's, `49646962480` at `04e0d6a1`, was running when this was written.
 - **Each page reads on two connections of its own, in Starlette's thread pool** (D1, block 10): the eight reading
   pages are `def`, each opening `WebuiReadsScope.open_reads()` (an abstract class of the webui adapter, implemented by
   `ProcessComposer`) and closing both connections with its request. `/health`, `/metrics`, the controls and the
@@ -33,8 +33,9 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
   was recorded since its previous return, so a pending action never spins the cycle.
 - **"Retry"** (D4, blocks 30 and 40) on a row abandoned, or failed as `rejected` or `lost` (`can_retry`): the round
   removes the row (`TrackedDownloadWriter.set_untracked`), so the same round queues the file again if its latest
-  decision is still `download` and the decider admits it. A candidate aMule already lists, such as an abandoned file
-  whose cancel it refused, counts for 0 bytes in the disk floor (block 60).
+  decision is still `download` and the decider admits it. The disk floor does not apply to a candidate aMule already
+  lists, such as an abandoned file whose cancel it refused (`decide_download`'s `already_listed`, block 60): that
+  download has started, so refusing it would free nothing and lose its tracking.
 - **"Abandon"** (D5, D8, block 40) on a queued or downloading row (`can_abandon`), confirmed by a second click naming
   the bytes received ("Confirm: aMule deletes the 700.0 MiB received"): the row becomes `abandoned`, a terminal state
   the tracker leaves alone; each round then cancels (`DELETE /downloads/{hash}`) every abandoned file aMule still
@@ -52,18 +53,19 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
 ## The holistic review's findings and their exits
 
 `.reviews/v5-lot5-holistic.md`, over `git diff origin/main...origin/feat/resume-a-stopped-download` at `80dcd749`:
-0 CRITICAL, 2 MAJOR, 7 MINOR. Each is fixed in the closing block but the sixth, written for lot 7; none refused.
+0 CRITICAL, 2 MAJOR, 7 MINOR. Each is fixed in the closing blocks, 60 for the code and 70 for `docs/contributing/`, but
+the sixth, written for lot 7; none refused.
 
 | # | Severity | Finding | Exit |
 |---|---|---|---|
-| 1 | MAJOR | a "Retry" on an abandoned file aMule still lists counted its bytes twice: near the floor it was refused, its row gone | fixed, the operator's decision of 2026-12-15: `queue_new_candidates` takes the listed files, one of them counts for 0 bytes |
+| 1 | MAJOR | a "Retry" on an abandoned file aMule still lists counted its bytes twice: near the floor it was refused, its row gone | fixed in 60, the operator's decision of 2026-12-15 ("b ok"): the disk floor does not apply to a candidate aMule already lists, nor is its size added to the outstanding bytes |
 | 2 | MAJOR | the store's wake from another thread held by no test, nor its model's, `AsyncioShutdownRequestStore` | fixed: each wait runs on a loop of its own, in debug mode, in another thread (`tests/support/wait_on_another_thread.py`) |
 | 3 | MINOR | nothing proved that the composer arms the last-resort exit with its delay | fixed: the restart's test reads the timer set, 15.0 s, `exit=True` |
 | 4 | MINOR | a refused resume logged `file id <uuid5>` | fixed: `file=<native_id>` |
 | 5 | MINOR | `architecture.md`'s section 7 and its two rows without the controls | fixed |
 | 6 | MINOR | the operator's pages understate what port 8080 allows | their lines listed in the spec's section 6 for lot 7, the two warnings first |
 | 7 | MINOR | an unrequested guard for a file of another network in `AmuleApiClient` | deleted with its test |
-| 8 | MINOR | texts the lot made stale | reworded |
+| 8 | MINOR | texts the lot made stale | reworded, `docs/contributing/testing.md`'s in 70 |
 | 9 | MINOR | comments ending on "(lot 5, ...)" | parentheses dropped |
 
 - **Finding 2 departs from the report's suggestion**, `set_debug(True)` on the test's own loop: with the mutation, the
@@ -78,6 +80,12 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
   - **The choices of blocks 40 and 50** (the cancel as step 3b, the resume as step 3c, a refusal leaving the round
     done, a store failure on the resume's row going up to the cycle, one adapter call for both): each holds.
 
+## `BACKLOG.md`
+
+Reconciled in block 70 with the wording the operator agreed to ("ça me va", 2026-12-15): the lot 5 sub-entry deleted;
+lot 7's corrected, the port 8080 warnings first; four entries added, the file page's history grouped (D7), p2pwatch's
+downloads in a category of their own, the abandon confirmed in JavaScript, the usual web protections after OWASP.
+
 ## The operator's decisions during Act
 
 - **Block 10, the test through "a connector whose read-write openings raise"** (appendix B): a test-only subclass of
@@ -88,8 +96,9 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
   opened, while it was the top of the stack. A POST sent by hand on such a node is still recorded and never applied,
   an accepted limit of section 6.
 - **Block 50 past the line bound too**, 751 lines ("Ok", 2026-12-15; `adeae812`, the spec's row corrected).
-- **At Wrap, a candidate aMule already lists counts for 0 bytes** in the download decision (2026-12-15; `6ca2f903`, the
-  spec's lines marked "(Corrected: ...)").
+- **At Wrap, the disk floor and a candidate aMule already lists** (2026-12-15, the spec's lines marked "(Corrected:
+  ...)"): first counted for 0 bytes (`6ca2f903`), then, a probe showing that a disk already under its floor still
+  refused it, exempted from the floor ("b ok", `02e10d01`).
 
 ## What was built, block by block
 
@@ -101,7 +110,8 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
 | 30 | #971 | `feat/retry-a-failed-download` | the actions' store, "Retry" on `rejected` and `lost`, no control with the download off | 1509, 40 (1085, 34) |
 | 40 | #972 | `feat/abandon-a-download` | `abandoned`, the cancel at each round, "Retry" on it, the confirmation, the bytes received | 1311, 59 (960, 50) |
 | 50 | #973 | `feat/resume-a-stopped-download` | `stopped` read as it is, "Resume" | 751, 32 (490, 28) |
-| 60 | (closing) | `docs/v5-lot-5-wrap` | the review's fixes, `BACKLOG.md`, this handoff | |
+| 60 | #974 | `docs/v5-lot-5-wrap` | closing: the review's fixes in the code | 283, 18 (260, 18) |
+| 70 | (this one) | `docs/v5-lot-5-backlog-and-handoff` | closing: the review's fixes in `docs/contributing/`, `BACKLOG.md`, this handoff | 49, 3 (60, 3) |
 
 - **Each measured by the workflow's commands against its parent branch**, as its report states; the estimates are the
   spec's section 5.
@@ -148,6 +158,8 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
     waiting stopped"); the contract's "resumed" case reads a `stopped_download_client` fixture of its own, leaving the
     other cases' assertions as they were; `FakeTrackedDownloadStore` gains `fail_read_tracked_download`.
   - **60**: the tests of finding 2, not as the report suggested (above).
+  - **The closing block split in two**: with `BACKLOG.md` it reached 20 files, past the strict bound; 60 keeps the code,
+    70 the documents.
 
 ## The tests watched failing
 
@@ -159,7 +171,7 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
 | 30 | `can_retry` stubbed `False`; the store's contract against three stubs (`assert () == (...)`, `assert not True`, `assert False`); the tracked download contract's two new methods; the applier stubbed `return True`; the cycle ignoring its new arguments (`{a: FAILED} == {a: QUEUED}`, `TimeoutError` on the wake); the route redirecting without calling; the composer on a store of its own; the end-to-end retry `assert (303, False) == (303, True)` twice; the download-off flag through the service, the composer and the page, each `assert True is False` or `'<form' not in ...` | the contract's null cases; the negative page cases; the row conversion, a pure move |
 | 40 | `can_retry` and `can_abandon` stubbed; the readers' `bytes_done` stubbed `None`; the client's `cancel` stubbed `pass` (`Left contains one more item`, `DID NOT RAISE ...`), both `409` codes `ApiUnreachableError is ApiRejectedError`; the service; the applier's `ABANDON` arm and `cancel_abandoned` stubbed; the tracker; the cycle not calling the cancel; `read_file_sizes` stubbed `{}`; `size_in_mib` `'' == '700.0 MiB'`; the page and route (`assert 0 == 1`, `KeyError: 'location'`, `assert 200 == 404`) | the contract's `set_state` to `abandoned`; an abandoned file listed completed completes; a retry of an abandoned row queues it; the composition tests, written after the wiring, the process composer's red on a mutation (`assert (303, ()) == (303, (DownloadAction(... ABANDON),))`); the integration test, after the code |
 | 50 | the mapper: `assert <WaitingReason.PAUSED: 'paused'> is <WaitingReason.STOPPED: 'stopped'>`; the contract on both clients, `resume` stubbed `pass`: `assert (FileKey(...), True) == (FileKey(...), False)`, `DID NOT RAISE ClientUnreachableError`, `DID NOT RAISE DownloadRejectedError`; `can_resume` stubbed `False`: `assert False is (DOWNLOADING is DOWNLOADING and PAUSED in {...})`; the service stubbed `pass`: `assert () == (DownloadAction(... RESUME),)`; the applier's `resume_pending` stubbed `pass`, 7 cases: `assert ([], (DownloadAction(... RESUME),)) == ([FileKey(...)], ())` and the not-applied ones on the action left pending; the cycle without its step, 4 cases: `(STOPPED, []) == (STOPPED, [FileKey(...)])`, `[] == [FileKey(...)]`, `assert not True` twice; the page and route stubs: the form absent, `(303, '/node') == (303, '/node?done=resumed')`, `(303, []) == (404, [])` | the contract's resume of a file the client does not know; no "Resume" on a row the rule refuses, nor on a node whose download is off; the process composer's test, written after the wiring, red on a mutation (`assert (303, ()) == (303, (DownloadAction(... RESUME),))`); the integration test, after the code, red when the client's resume is a no-op (`'stopped' != 'downloading'`) |
-| 60 | `listed_files` taken and ignored: the decider `{b: QUEUED} == {a: QUEUED, b: QUEUED}`, the cycle `{} == {a: QUEUED}`; the refused resume's line `'resume of file id 8a42...' != 'resume of file=aaaa...'`. Tests of code already right, red on a mutation: `set()` in place of `call_soon_threadsafe(...)` in both stores, `RuntimeError: Non-thread-safe operation invoked on an event loop other than the current one`; the composer's delay at 365 days, `[(31536000.0, True)] == [(15.0, True)]` | |
+| 60 | the floor, `already_listed` taken and ignored: the policy `SKIP_DISK_CAP is DOWNLOAD`, the decider `{} == {a: QUEUED}`, the cycle (abandoned, its cancel refused, retried below the floor) `{} == {a: QUEUED}`; a listed candidate's size counted twice: the decider `{b: QUEUED} == {a: QUEUED, b: QUEUED}`; the refused resume's line `'resume of file id 8a42...' != 'resume of file=aaaa...'`. Tests of code already right, red on a mutation: `set()` in place of `call_soon_threadsafe(...)` in both stores, `RuntimeError: Non-thread-safe operation invoked on an event loop other than the current one`; the composer's delay at 365 days, `[(31536000.0, True)] == [(15.0, True)]` | a listed candidate whose target is complete is refused: the rule precedes the floor |
 
 ## Appendix B, where each row is held
 
@@ -192,19 +204,21 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
     waits `stopped`, so it covers "Resume" too; the applier tests' `_track` records each row seen with its waiting
     reason (`None` for the existing cases, whose log lines are unchanged).
   - **60**: the refused resume's log line; the two stores' tests of a wake from another thread, on a loop of its own;
-    the restart's test also reads the last resort set.
+    the restart's test also reads the last resort set; `test_policy.py`'s direct call gains `already_listed=False`.
 - **The operator's surfaces**: the Node page's "Received" and "Control" columns, the three controls and their
-  banners, the states `abandoned` and the waiting reason `stopped` in `local.db`, the console's refusals and `400`;
-  no route's URL changed. `docs/` is lot 7's: `docs/operate.md` still lists `paused` without `stopped`, and
-  `docs/troubleshooting.md` its two hand edits of `local.db` (section 6, "Adjacent backlog items").
+  banners, the state `abandoned` and the waiting reason `stopped` in `local.db`, the console's refusals and `400`;
+  no route's URL changed. `docs/` is lot 7's, `docs/contributing/` aside: `docs/operate.md` still lists `paused`
+  without `stopped`, and `docs/troubleshooting.md` its two hand edits of `local.db` (section 6, "Adjacent backlog
+  items").
 
 ## The lot's counts
 
 - **Fixes made to a lower block: none.** Block 30's change for the download off (`88cad653`) was made while 30 was the
   top of the stack (`git reflog`: `feat/abandon-a-download` was created from it); the review's findings are fixed in
-  the closing block.
-- **Cascaded rebases: none.**
-- **Runs re-triggered: one**, block 30's first run cancelled by that change's push (`49399867152`), for seven blocks.
+  the closing blocks.
+- **Cascaded rebases: none.** Block 60's top commits were rewritten before their first push, when the closing block was
+  split.
+- **Runs re-triggered: one**, block 30's first run cancelled by that change's push (`49399867152`), for eight blocks.
 - **No body called unreadable** so far: the operator has not read the stack yet.
 
 ## Pitfalls learned
@@ -247,15 +261,16 @@ section 6 lists. The lot's base is `main` at `8a9e41ab`, which `origin/main` sti
 - **The controls on a real node**: appendix B's row abandoned then retried at rc, on the operator's node, stopped
   until v5.
 - **A real amuled refusing a cancel with `409`** while it hashes or completes (40): read in amuleapi's reference and
-  sources, answered by `FakeAmuleApi` alone; so is the retry of a file it still lists after that refusal (60). **Nor a
-  real amuled refusing a resume** (50): the contract's refusal goes through a `400 amuled_rejected` override.
+  sources, answered by `FakeAmuleApi` alone; the retry of a file it still lists after that refusal (60) is scripted in
+  `FakeDownloadClient`. **Nor a real amuled refusing a resume** (50): the contract's refusal goes through a `400
+  amuled_rejected` override.
 - **A failed completion resumed through the crawler** (50): C3's probe alone, an accepted limit of section 6; nor a
   file in error resumed, read in aMule's sources only (C4), nor a paused file resumed by a real amuled (the
   integration test stops the file).
 
 ## Next step
 
-The operator reads the stack, #967 to the closing block's pull request, the lead having rebased it onto the current
-`main`, and merges it with `gh stack merge --rebase`. Then lot 6, the release chain, and lot 7, the migration guide and
-the docs, whose entry in `BACKLOG.md` names what this lot leaves it. A release is the operator's decision, v5 planned
-after both.
+The operator reads the stack, #967 to this block's pull request. The lead then rebases it onto the current `main`
+(`gh stack rebase`, `gh stack push`) and waits for every run to be green again, and the operator merges with
+`gh stack merge --rebase`. Then lot 6, the release chain, and lot 7, the migration guide and the docs, whose entry in
+`BACKLOG.md` points at what this lot leaves it. A release is the operator's decision, v5 planned after both.
