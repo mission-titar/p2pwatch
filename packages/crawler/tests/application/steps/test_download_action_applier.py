@@ -411,7 +411,7 @@ async def test_a_resume_the_client_refuses_is_logged_left_pending_then_tried_aga
     )
     assert logger.lines[0] == LoggedLine(
         level="warning",
-        message=f"resume of file id {key(HASH_A).file_id.hex()} refused by the client"
+        message=f"resume of file={HASH_A} refused by the client"
         " (amuled_rejected), left pending for the next round",
     )
 

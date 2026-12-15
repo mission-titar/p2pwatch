@@ -163,20 +163,11 @@ class DownloadActionApplier:
             if action.kind is not DownloadActionKind.RESUME:
                 continue
             download = self._tracked_download(action)
-            try:
-                if download is not None:
-                    await self._resume(download)
-            except DownloadRejectedError as error:
-                self._logger.warning(
-                    "resume of file id %s refused by the client (%s), left pending for the next"
-                    " round",
-                    action.file_id.hex(),
-                    error,
-                )
-                continue
-            self._download_action_writer.set_action_taken(action)
+            if download is None or await self._resume(download):
+                self._download_action_writer.set_action_taken(action)
 
-    async def _resume(self, download: TrackedDownload) -> None:
+    async def _resume(self, download: TrackedDownload) -> bool:
+        """Returns whether the action is taken, the client asked or the resume not applying."""
         native_id = download.file.native_id
         if not can_resume(download.state, waiting_reason=download.waiting_reason):
             self._logger.warning(
@@ -184,10 +175,19 @@ class DownloadActionApplier:
                 native_id,
                 _described(download),
             )
-            return
-        await self._download_client.resume(download.file)
+            return True
+        try:
+            await self._download_client.resume(download.file)
+        except DownloadRejectedError as error:
+            self._logger.warning(
+                "resume of file=%s refused by the client (%s), left pending for the next round",
+                native_id,
+                error,
+            )
+            return False
         self._logger.info(
             "resume of file=%s: the client resumes its download %s",
             native_id,
             _described(download),
         )
+        return True
