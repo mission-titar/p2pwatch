@@ -820,9 +820,10 @@ async def test_a_retry_of_an_abandoned_download_queues_and_starts_it_again() -> 
 
 
 @pytest.mark.asyncio
-async def test_a_retry_of_an_abandoned_download_amuled_still_lists_is_queued_near_the_floor() -> (
+async def test_a_retry_of_an_abandoned_download_amuled_still_lists_is_queued_below_the_floor() -> (
     None
 ):
+    # 150 free, 90 still coming for the file: 60 under a floor of 100.
     client = FakeDownloadClient(
         listed=[(status(HASH_A, done=10, total=100),)] * 2,
         cancel_failures=[DownloadRejectedError("409 download_hashing")],
@@ -840,7 +841,7 @@ async def test_a_retry_of_an_abandoned_download_amuled_still_lists_is_queued_nea
             observations={HASH_A: observation(HASH_A, filename="a.avi", size_bytes=100)}
         ),
         free=150,
-        min_free=0,
+        min_free=100,
         download_action_store=download_action_store,
     )
 
