@@ -15,6 +15,7 @@ from p2pwatch.application.steps.download_tracker import DownloadTracker
 from p2pwatch.application.steps.node_health import NodeHealth
 from p2pwatch.domain.download.disk_space import DISK_SPACE_LOW
 from p2pwatch.domain.download.policy import DownloadVerdict, decide_download
+from p2pwatch.domain.file_key import FileKey
 from p2pwatch.domain.health.external_dependency import ExternalDependency
 from p2pwatch.domain.matching.decision_tier import DecisionTier
 from p2pwatch.domain.matching.identifiers import TargetId
@@ -68,11 +69,14 @@ class DownloadDecider:
         self._download_disk_dependency = download_disk_dependency
         self._logger = logger
 
-    def queue_new_candidates(self, outstanding_bytes: int) -> None:
+    def queue_new_candidates(
+        self, outstanding_bytes: int, *, listed_files: frozenset[FileKey]
+    ) -> None:
         """Replays tier=download decisions missing from ``downloads``.
 
         ``outstanding_bytes`` is what the client still has to transfer, measured from the cycle's
-        snapshot; ``free_bytes`` is read once here. Both are MEASURED, never declared.
+        snapshot; ``free_bytes`` is read once here. Both are MEASURED, never declared. A candidate
+        among ``listed_files``, such as an abandoned download retried, adds no byte to it.
         """
         free_bytes = self._free_space_meter.free_bytes(self._output_directory)
         self._event_dispatcher.dispatch(FreeSpaceSampled(free_bytes=free_bytes))
@@ -91,14 +95,15 @@ class DownloadDecider:
                     candidate.file.native_id,
                 )
                 continue
-            size_bytes = observation.reported_file.size_bytes
+            listed = candidate.file in listed_files
+            added_bytes = 0 if listed else observation.reported_file.size_bytes
             verdict = decide_download(
                 tier=DecisionTier.DOWNLOAD,
                 target_status=_target_status(self._targets, target_id=candidate.target_id),
                 already_tracked=False,
                 free_bytes=free_bytes,
                 outstanding_bytes=outstanding_bytes,
-                size_bytes=size_bytes,
+                size_bytes=added_bytes,
                 min_free_bytes=self._min_free_bytes,
             )
             if verdict is not DownloadVerdict.DOWNLOAD:
@@ -116,6 +121,6 @@ class DownloadDecider:
                 queued_at=self._wall_clock.now(),
             )
             self._download_tracker.reset_loss_deadline(candidate.file)
-            outstanding_bytes += size_bytes  # the client does not list it yet
+            outstanding_bytes += added_bytes
             self._logger.info("candidate file=%s queued for download", candidate.file.native_id)
             self._event_dispatcher.dispatch(DownloadQueued(target_id=candidate.target_id))
