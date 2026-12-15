@@ -178,6 +178,36 @@ async def test_outstanding_queue_bytes_are_charged_against_the_floor() -> None:
 
 
 @pytest.mark.asyncio
+async def test_under_the_floor_a_candidate_the_client_already_lists_is_queued_alone() -> None:
+    # 150 free, 90 still coming for A: 60 under a floor of 100, before any candidate.
+    client = FakeDownloadClient(listed=[(status(HASH_A, done=10, total=100),)])
+    tracked_download_store = FakeTrackedDownloadStore()
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        decision_reader=FakeDecisionReader(
+            candidates=(
+                candidate(HASH_A, target_id=TargetId("062A")),
+                candidate(HASH_B, target_id=TargetId("062A")),
+            )
+        ),
+        observation_reader=FakeObservationReader(
+            observations={
+                HASH_A: observation(HASH_A, filename="a", size_bytes=100),
+                HASH_B: observation(HASH_B, filename="b", size_bytes=1),
+            }
+        ),
+        free=150,
+        min_free=100,
+    )
+
+    await cycle.run_once()
+
+    assert tracked_download_store.states == {HASH_A: DownloadState.QUEUED}
+    assert started(client) == []
+
+
+@pytest.mark.asyncio
 async def test_a_candidate_the_client_already_lists_is_charged_its_remaining_bytes_alone() -> None:
     # 150 free, 90 left of A's 100: 60 for B, which A charged its 100 again would leave without.
     client = FakeDownloadClient(listed=[(status(HASH_A, done=10, total=100),)])

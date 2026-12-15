@@ -9,8 +9,8 @@ Guard order (spec §6): a non-``download`` is a conservative guard (DECISION D5:
 never download; the application should not call the policy outside download, but we do
 not crash); a ``complete`` target no longer needs the file; an already-tracked file is
 deduplicated; a candidate that would push the filesystem below its free-space floor is
-DEFERRED (the decision stays in the journal, retried when space frees up, spec §7);
-otherwise we download.
+DEFERRED (the decision stays in the journal, retried when space frees up, spec §7), unless
+the client already lists it; otherwise we download.
 """
 
 from enum import StrEnum
@@ -32,6 +32,7 @@ def decide_download(
     tier: DecisionTier,
     target_status: str,
     already_tracked: bool,
+    already_listed: bool,
     free_bytes: int,
     outstanding_bytes: int,
     size_bytes: int,
@@ -41,12 +42,14 @@ def decide_download(
 
     Both space terms are MEASURED, never declared (2026-09-13 spec §1). ``free_bytes`` = what
     the filesystem reports free; ``outstanding_bytes`` = what the client's queue still has to
-    transfer; ``size_bytes`` = what the candidate adds to it, its size, or 0 if the client already
-    lists it; ``min_free_bytes`` = the configured floor, an inclusive MIN (landing exactly on it
-    is allowed).
+    transfer; ``size_bytes`` = the candidate's size; ``min_free_bytes`` = the configured floor,
+    an inclusive MIN (landing exactly on it is allowed).
 
     Free space alone would be wrong: ten downloads totalling 20 GB with 2 GB written look cheap
     to the filesystem, which knows nothing of the 18 GB still coming.
+
+    The floor keeps a download from starting: one ``already_listed`` by the client has started,
+    so refusing it would free nothing and lose its tracking.
     """
     if tier is not DecisionTier.DOWNLOAD:
         return DownloadVerdict.SKIP_COMPLETE  # conservative guard (DECISION D5)
@@ -54,6 +57,6 @@ def decide_download(
         return DownloadVerdict.SKIP_COMPLETE
     if already_tracked:
         return DownloadVerdict.SKIP_DEDUP
-    if free_bytes - outstanding_bytes - size_bytes < min_free_bytes:
+    if not already_listed and free_bytes - outstanding_bytes - size_bytes < min_free_bytes:
         return DownloadVerdict.SKIP_DISK_CAP
     return DownloadVerdict.DOWNLOAD

@@ -7,6 +7,7 @@ def _verdict(
     tier: DecisionTier = DecisionTier.DOWNLOAD,
     target_status: str = "lost",
     already_downloaded: bool = False,
+    already_listed: bool = False,
     free_bytes: int = 10_000,
     outstanding_bytes: int = 0,
     file_size: int = 100,
@@ -16,6 +17,7 @@ def _verdict(
         tier=tier,
         target_status=target_status,
         already_tracked=already_downloaded,
+        already_listed=already_listed,
         free_bytes=free_bytes,
         outstanding_bytes=outstanding_bytes,
         size_bytes=file_size,
@@ -101,6 +103,18 @@ def test_outstanding_bytes_count_against_the_floor() -> None:
     )
 
 
+def test_the_floor_does_not_refuse_a_candidate_the_client_already_lists() -> None:
+    # It has started already: refusing it would free nothing and lose its tracking.
+    assert (
+        _verdict(already_listed=True, free_bytes=500, min_free_bytes=1_000)
+        is DownloadVerdict.DOWNLOAD
+    )
+
+
+def test_a_complete_target_refuses_a_candidate_the_client_already_lists() -> None:
+    assert _verdict(already_listed=True, target_status="complete") is DownloadVerdict.SKIP_COMPLETE
+
+
 def test_complete_takes_precedence_over_dedup() -> None:
     # complete target: we skip for COMPLETE even if already downloaded (status wins the order).
     assert (
@@ -116,6 +130,7 @@ def test_found_target_still_downloads_a_new_file() -> None:
         tier=DecisionTier.DOWNLOAD,
         target_status="found",
         already_tracked=False,
+        already_listed=False,
         free_bytes=100_000_000_000,
         outstanding_bytes=0,
         size_bytes=100_000_000,

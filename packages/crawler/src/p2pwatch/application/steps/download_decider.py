@@ -33,8 +33,8 @@ def _target_status(targets: Sequence[TargetSegment], *, target_id: TargetId) -> 
 
 
 class DownloadDecider:
-    """Queues each download decision the disk floor admits, and records at each free-space
-    reading whether the disk is under its floor."""
+    """Queues each download decision the disk floor admits or the client already lists, and records
+    at each free-space reading whether the disk is under its floor."""
 
     def __init__(
         self,
@@ -76,7 +76,7 @@ class DownloadDecider:
 
         ``outstanding_bytes`` is what the client still has to transfer, measured from the cycle's
         snapshot; ``free_bytes`` is read once here. Both are MEASURED, never declared. A candidate
-        among ``listed_files``, such as an abandoned download retried, adds no byte to it.
+        among ``listed_files``, such as an abandoned download retried, escapes the disk floor.
         """
         free_bytes = self._free_space_meter.free_bytes(self._output_directory)
         self._event_dispatcher.dispatch(FreeSpaceSampled(free_bytes=free_bytes))
@@ -95,15 +95,16 @@ class DownloadDecider:
                     candidate.file.native_id,
                 )
                 continue
+            size_bytes = observation.reported_file.size_bytes
             listed = candidate.file in listed_files
-            added_bytes = 0 if listed else observation.reported_file.size_bytes
             verdict = decide_download(
                 tier=DecisionTier.DOWNLOAD,
                 target_status=_target_status(self._targets, target_id=candidate.target_id),
                 already_tracked=False,
+                already_listed=listed,
                 free_bytes=free_bytes,
                 outstanding_bytes=outstanding_bytes,
-                size_bytes=added_bytes,
+                size_bytes=size_bytes,
                 min_free_bytes=self._min_free_bytes,
             )
             if verdict is not DownloadVerdict.DOWNLOAD:
@@ -121,6 +122,7 @@ class DownloadDecider:
                 queued_at=self._wall_clock.now(),
             )
             self._download_tracker.reset_loss_deadline(candidate.file)
-            outstanding_bytes += added_bytes
+            if not listed:  # else its remaining bytes are counted already
+                outstanding_bytes += size_bytes
             self._logger.info("candidate file=%s queued for download", candidate.file.native_id)
             self._event_dispatcher.dispatch(DownloadQueued(target_id=candidate.target_id))
