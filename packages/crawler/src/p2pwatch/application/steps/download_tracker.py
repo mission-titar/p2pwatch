@@ -177,7 +177,7 @@ class DownloadTracker:
         deadlines = self._loss_deadline_by_file
         latest_seen_at_by_file = self._tracked_download_reader.read_latest_seen_at_by_file()
         for file in deadlines.keys() - latest_seen_at_by_file.keys():
-            del deadlines[file]  # terminal now, or a row the operator deleted for a manual retry
+            del deadlines[file]  # terminal now, or a row the operator's retry removed
         for file, latest_seen_at in latest_seen_at_by_file.items():
             if file in listed_files:
                 deadlines[file] = monotonic_now + self._lost_after
@@ -191,8 +191,8 @@ class DownloadTracker:
         """Fails each download the client has not listed for ``lost_after``.
 
         It bounds a client that accepts ``start()`` without ever listing the download.
-        ``is_tracked`` stays state-blind, so a ``failed`` row still blocks automatic re-queuing;
-        the manual retry is deleting the row.
+        ``is_tracked`` stays state-blind, so a ``failed`` row still blocks automatic re-queuing,
+        until the operator's "Retry" removes it.
         """
         monotonic_now = self._monotonic_clock.now()
         self._reconcile_loss_deadlines(listed_files, monotonic_now=monotonic_now)

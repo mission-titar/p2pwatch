@@ -102,8 +102,8 @@ class _DeleteStatuses:
 async def test_a_file_cancelled_is_listed_no_more_then_added_again_and_cancelled_once(
     amuled: ApiEndpoint,
 ) -> None:
-    """amuled accepts again a link it cancelled, whatever its doc says of ``canceledfiles``
-    (lot 5, C2); a cancel of a file it no longer holds is a ``404`` the client absorbs."""
+    """amuled accepts again a link it cancelled, whatever its doc says of ``canceledfiles``;
+    a cancel of a file it no longer holds is a ``404`` the client absorbs."""
     delete_statuses = _DeleteStatuses()
     file = FileKey(network=Network.ED2K, native_id=_CANCELLED_HASH)
     request = DownloadRequest(file=file, filename="probe-cancel.bin", size_bytes=_SIZE)
@@ -137,7 +137,7 @@ async def _listed_status(http: httpx.AsyncClient, *, file: FileKey) -> object:
 async def test_a_file_stopped_reads_stopped_then_resumed_is_listed_downloading(
     amuled: ApiEndpoint,
 ) -> None:
-    """amuleapi's ``stopped`` reads as itself, and a resume restarts the file (lot 5, D6)."""
+    """amuleapi's ``stopped`` reads as itself, and a resume restarts the file."""
     file = FileKey(network=Network.ED2K, native_id=_RESUMED_HASH)
     request = DownloadRequest(file=file, filename="probe-resume.bin", size_bytes=_SIZE)
     base_url = f"http://{amuled.host}:{amuled.port}/api/v1"

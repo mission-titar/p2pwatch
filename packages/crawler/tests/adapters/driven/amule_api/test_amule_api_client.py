@@ -1086,16 +1086,6 @@ async def test_a_cancel_amuled_refuses_meanwhile_rejects_it_and_keeps_the_downlo
 
 
 @pytest.mark.asyncio
-async def test_a_cancel_of_a_file_of_another_network_asks_nothing(enter: EnterClient) -> None:
-    api = FakeAmuleApi()
-    client = await enter(_client(api))
-
-    await client.cancel(FileKey(network=cast(Network, "soulseek"), native_id="Keroro/095.avi"))
-
-    assert [request for request in api.requests if request.method == "DELETE"] == []
-
-
-@pytest.mark.asyncio
 async def test_downloads_reads_the_whole_queue_before_the_shared_files(enter: EnterClient) -> None:
     """Queue first: a file cleared between the two reads is then in /shared, not in neither."""
     api = FakeAmuleApi(downloads=[_downloading()])

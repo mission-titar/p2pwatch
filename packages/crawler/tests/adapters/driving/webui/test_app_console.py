@@ -94,7 +94,7 @@ def _build(run_console_query_use_case: FakeRunConsoleQueryUseCase) -> Starlette:
         target_segments=_targets(),
         templates_directory=templates_directory,
         static_directory=static_directory,
-        # The console routes never restart nor retry.
+        # The console routes call none of the controls.
         request_shutdown_use_case=FakeRequestShutdownUseCase(),
         retry_download_use_case=FakeRetryDownloadUseCase(),
         abandon_download_use_case=FakeAbandonDownloadUseCase(),

@@ -2055,7 +2055,7 @@ async def test_each_control_followed_lands_on_its_dashboard_banner(
     assert len(controls.calls) == 1
 
 
-# The retry control (lot 5, D4): a form on each row the rule admits, its POST redirecting to /node.
+# The retry control: a form on each row the rule admits, its POST redirecting to /node.
 _RETRY_URL = f"/controls/downloads/{_DOWNLOAD.file.file_id.hex()}/retry"
 _RETRIED = (
     "Retry requested. The next download round removes the download, then queues the file again"
@@ -2161,7 +2161,7 @@ async def test_a_retry_of_a_malformed_file_id_is_a_404_that_asks_for_nothing(
     assert controls.calls == []
 
 
-# The abandon control (lot 5, D5, D8): a <details> on a queued or downloading row, its button
+# The abandon control: a <details> on a queued or downloading row, its button
 # naming the bytes received; the bytes received of the size on each row.
 _ABANDON_URL = f"/controls/downloads/{_DOWNLOAD.file.file_id.hex()}/abandon"
 _ABANDONED = (
@@ -2276,7 +2276,7 @@ async def test_an_abandon_of_a_malformed_file_id_is_a_404_that_asks_for_nothing(
     assert controls.calls == []
 
 
-# The resume control (lot 5, D6): a form on a downloading row waiting stopped or paused.
+# The resume control: a form on a downloading row waiting stopped or paused.
 _RESUME_URL = f"/controls/downloads/{_DOWNLOAD.file.file_id.hex()}/resume"
 
 
