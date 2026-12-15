@@ -153,7 +153,9 @@ class DownloadCycle(Job):
         done = self._download_tracker.track(listed_statuses) and actions_taken
         # Step 3 - CANDIDATES: no client I/O; a refused measure admits nothing, the cycle goes on.
         try:
-            self._download_decider.queue_new_candidates(outstanding_bytes)
+            self._download_decider.queue_new_candidates(
+                outstanding_bytes, listed_files=listed_files
+            )
         except StoreError as error:
             self._logger.error(
                 "download candidates store failure (%s): step skipped, continues", error

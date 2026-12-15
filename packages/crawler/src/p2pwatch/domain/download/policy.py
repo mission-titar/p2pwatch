@@ -41,8 +41,9 @@ def decide_download(
 
     Both space terms are MEASURED, never declared (2026-09-13 spec §1). ``free_bytes`` = what
     the filesystem reports free; ``outstanding_bytes`` = what the client's queue still has to
-    transfer; ``size_bytes`` = the candidate's size; ``min_free_bytes`` = the configured floor,
-    an inclusive MIN (landing exactly on it is allowed).
+    transfer; ``size_bytes`` = what the candidate adds to it, its size, or 0 if the client already
+    lists it; ``min_free_bytes`` = the configured floor, an inclusive MIN (landing exactly on it
+    is allowed).
 
     Free space alone would be wrong: ten downloads totalling 20 GB with 2 GB written look cheap
     to the filesystem, which knows nothing of the 18 GB still coming.

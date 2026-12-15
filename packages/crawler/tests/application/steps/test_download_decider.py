@@ -178,6 +178,39 @@ async def test_outstanding_queue_bytes_are_charged_against_the_floor() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_candidate_the_client_already_lists_is_charged_its_remaining_bytes_alone() -> None:
+    # 150 free, 90 left of A's 100: 60 for B, which A charged its 100 again would leave without.
+    client = FakeDownloadClient(listed=[(status(HASH_A, done=10, total=100),)])
+    tracked_download_store = FakeTrackedDownloadStore()
+    cycle = build_cycle(
+        client=client,
+        tracked_download_store=tracked_download_store,
+        decision_reader=FakeDecisionReader(
+            candidates=(
+                candidate(HASH_A, target_id=TargetId("062A")),
+                candidate(HASH_B, target_id=TargetId("062A")),
+            )
+        ),
+        observation_reader=FakeObservationReader(
+            observations={
+                HASH_A: observation(HASH_A, filename="a", size_bytes=100),
+                HASH_B: observation(HASH_B, filename="b", size_bytes=60),
+            }
+        ),
+        free=150,
+        min_free=0,
+    )
+
+    await cycle.run_once()
+
+    assert tracked_download_store.states == {
+        HASH_A: DownloadState.QUEUED,
+        HASH_B: DownloadState.QUEUED,
+    }
+    assert started(client) == [HASH_B]
+
+
+@pytest.mark.asyncio
 async def test_a_nascent_queue_entry_commits_nothing() -> None:
     # size_full == 0: amuled does not know the total yet. Charging size_full - size_done would
     # be NEGATIVE and invent free space, so the entry contributes zero and the candidate fits.
