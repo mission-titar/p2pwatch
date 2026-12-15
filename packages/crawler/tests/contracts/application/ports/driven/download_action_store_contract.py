@@ -1,7 +1,7 @@
 """The promise of the ``DownloadActionReader`` and ``DownloadActionWriter`` pair.
 
-An action is read pending from its record until it is taken; a wait returns once per record made
-since the previous wait returned.
+An action is read pending from its record until it is taken; a wait returns at once if an action was
+recorded since the previous one returned, however many were.
 """
 
 import asyncio
@@ -14,6 +14,7 @@ from p2pwatch.application.ports.driven.download_action_reader import DownloadAct
 from p2pwatch.application.ports.driven.download_action_writer import DownloadActionWriter
 from p2pwatch.domain.download.action import DownloadAction, DownloadActionKind
 from tests.support.domain.observation import draw_file
+from tests.support.wait_on_another_thread import suspended_on_another_thread
 
 
 def _draw_retry(randomness: Random) -> DownloadAction:
@@ -63,12 +64,10 @@ class DownloadActionStoreContract(ABC):
         self, *, randomness: Random, writer: DownloadActionWriter, reader: DownloadActionReader
     ) -> None:
         action = _draw_retry(randomness)
-        waiting = asyncio.create_task(reader.wait_until_action_recorded())
-        await _a_few_loop_turns()
-        assert not waiting.done()
-        await asyncio.to_thread(writer.record_action, action)
-        await asyncio.wait_for(waiting, 1.0)
-        assert reader.read_pending_actions() == (action,)
+        waiting = suspended_on_another_thread(reader.wait_until_action_recorded())
+        writer.record_action(action)
+        waiting.join(1.0)
+        assert (waiting.is_alive(), reader.read_pending_actions()) == (False, (action,))
 
     async def test_an_action_recorded_before_any_wait_ends_the_first_at_once(
         self, *, randomness: Random, writer: DownloadActionWriter, reader: DownloadActionReader
